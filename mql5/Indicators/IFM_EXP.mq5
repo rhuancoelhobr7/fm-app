@@ -43,7 +43,7 @@ input int             InpEMAFallbackLen = 21;       // Market Profile Fallback E
 input group           "═══════ Painel ═══════"
 input int             InpFont           = 9;        // Fonte do painel
 input bool            InpShowMatrix     = true;     // Mostrar Matriz 8x8 ao lado
-input int             InpRefreshSec     = 60;       // Atualizacao automatica (segundos)
+input int             InpRefreshSec     = 10;       // Atualizacao automatica (segundos; piso interno 10)
 
 input group           "═══════ Metricas (V2) ═══════"
 input int             InpMetVelK    = 6;            // k da VEL/ACEL exibidas

@@ -16,7 +16,7 @@
 
 #include <StateExport.mqh>
 
-input int InpPeriodSec = 2;    // intervalo entre exports (segundos)
+input int InpPeriodSec = 1;    // intervalo entre exports (segundos)
 
 //+------------------------------------------------------------------+
 string PositionsJson()

@@ -42,7 +42,7 @@ input int   InpY          = 28;                        // Posição Y (pixels)
 input int   InpTableW     = 480;                       // Largura da tabela (pixels)
 input int   InpRowH       = 18;                        // Altura da linha (pixels)
 input int   InpFontSize   = 9;                         // Tamanho da fonte
-input int   InpRefreshSec = 5;                         // Atualiza a cada X segundos
+input int   InpRefreshSec = 2;                         // Atualiza a cada X segundos
 input color InpTextColor  = clrWhite;                  // Cor do texto
 input color InpHeaderBg   = clrDimGray;                // Cor de fundo do cabeçalho
 

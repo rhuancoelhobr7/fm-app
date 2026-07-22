@@ -128,6 +128,25 @@ async def api_ping(request: Request):
     return {"ok": True}
 
 
+def _payload_sig(state: dict, account: dict) -> tuple:
+    """Assinatura barata p/ detectar mudança real (evita reenviar frame igual).
+    Muda quando um exporter reescreve (ts do dado) ou o P&L/posições mexem."""
+    parts = []
+    for key in ("css", "ifm", "atr"):
+        d = (state.get("sources", {}).get(key) or {}).get("data")
+        parts.append(d.get("ts") if isinstance(d, dict) else None)
+    acc = account.get("account") or {}
+    parts.append((acc.get("equity"), acc.get("profit"), acc.get("balance")))
+    parts.append(tuple(p.get("ticket") for p in (account.get("positions") or [])))
+    return tuple(parts)
+
+
+# Cadência do WS: verifica os arquivos a cada POLL s e empurra na hora que
+# mudam; um HEARTBEAT garante que a idade/staleness na tela continua viva.
+_WS_POLL_S = 0.3
+_WS_HEARTBEAT_S = 2.0
+
+
 @app.websocket("/ws")
 async def ws_endpoint(ws: WebSocket):
     token = ws.query_params.get("token")
@@ -135,12 +154,19 @@ async def ws_endpoint(ws: WebSocket):
         await ws.close(code=4401)
         return
     await ws.accept()
+    last_sig = None
+    last_push = 0.0
     try:
         while True:
             account = read_account()
-            payload = {"state": read_state(), "account": account, "day": read_day(account)}
-            await ws.send_text(json.dumps(payload))
-            await asyncio.sleep(2.0)
+            state = read_state()
+            sig = _payload_sig(state, account)
+            now = asyncio.get_event_loop().time()
+            if sig != last_sig or (now - last_push) >= _WS_HEARTBEAT_S:
+                payload = {"state": state, "account": account, "day": read_day(account)}
+                await ws.send_text(json.dumps(payload))
+                last_sig, last_push = sig, now
+            await asyncio.sleep(_WS_POLL_S)
     except WebSocketDisconnect:
         pass
 

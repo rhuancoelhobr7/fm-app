@@ -1254,7 +1254,7 @@ void OnTimer()
    if(!gReady){ gReady=Compute(); if(++tr>15) gReady=true; if(!gReady) return; }
    static datetime seLast=0;
    datetime now=TimeCurrent();
-   if(now - seLast >= 5){ seLast = now; SE_ExportCSS(); }
+   if(now - seLast >= 2){ seLast = now; SE_ExportCSS(); }
 }
 //+------------------------------------------------------------------+
 // v2.34: move o cursor de replay. barsDelta>0 = volta no tempo (mais
