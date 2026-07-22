@@ -118,6 +118,38 @@ deles junto; se não quiser, tire os `.mq5` proprietários antes de mandar.)
 > conta/credenciais/ordens dele sob sua responsabilidade. Fugimos disso de
 > propósito.
 
+## 6. Auto-deploy (ligado ao GitHub)
+
+Cada instância se atualiza sozinha: um timer systemd checa o GitHub a cada
+2 min e, quando o branch de deploy (`master`) tem commit novo, puxa e
+reinicia o backend. Merge um PR → em ~2 min a sua máquina E a do amigo já
+estão no mesmo commit, sem webhook.
+
+Instalar (uma vez, em cada máquina — precisa ter clonado o repo, não serve o
+zip; e `gh auth login` feito):
+
+```bash
+cd ~/Documentos/fm-app
+cp deploy/fm-app-update.service deploy/fm-app-update.timer ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now fm-app-update.timer
+systemctl --user list-timers fm-app-update.timer   # confere o próximo disparo
+journalctl --user -u fm-app-update.service -f       # acompanha os updates
+```
+
+Regras de segurança do `deploy/update.sh`: usa `--ff-only` (nunca sobrescreve
+commit local; se divergir, aborta e loga), reinicia só o backend, e **não
+mexe no MT5**. Se o merge mudou um `.mq5` (indicador/EA), ele só AVISA no log —
+recompile no MT5 e re-anexe à mão (mexer em EA com posição aberta é sensível).
+
+Pausar o auto-update a qualquer momento:
+`systemctl --user stop fm-app-update.timer` (religa com `start`).
+
+> Trading ao vivo + auto-deploy: um bug mergeado chega automático nas duas
+> instâncias. As travas da fase 3 (kill switch, dry-run, confirmação) impedem
+> disparo automático de ordem, mas revise os merges com cuidado. Na dúvida,
+> pause o timer antes de operar.
+
 ## Diagnóstico rápido
 
 | Sintoma | Causa provável |
