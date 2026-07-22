@@ -1,14 +1,17 @@
-"""Conta e posições via biblioteca oficial MetaTrader5 (só Windows).
+"""Conta e posições: lib oficial MetaTrader5 (Windows) OU account_state.json
+escrito pelo serviço MQL5 AccountExport (Linux/Wine — caso desta máquina).
 
-Fase 1: SOMENTE LEITURA. Nenhuma função de ordem existe neste módulo —
-execução entra na fase 3, atrás de dry-run + kill switch (ver CLAUDE.md).
+SOMENTE LEITURA. Nenhuma função de ordem existe neste módulo — execução
+entra na fase 3, atrás de dry-run + kill switch (ver CLAUDE.md).
 
-Se a lib não estiver instalada (dev em outro SO) ou o terminal não abrir,
-devolve {"connected": false} e o app mostra o painel de conta como offline.
+Ordem de resolução em modo real: lib instalada → lib; senão → arquivo;
+senão → {"connected": false} e o app mostra o painel de conta offline.
 """
 from __future__ import annotations
 
+import json
 import time
+from pathlib import Path
 from typing import Any
 
 from .config import settings
@@ -59,9 +62,35 @@ def _mock_account() -> dict[str, Any]:
     }
 
 
+def _read_account_file() -> dict[str, Any] | None:
+    """account_state.json do serviço MQL5 AccountExport (mesma pasta app_state)."""
+    if not settings.mt5_files_dir:
+        return None
+    path = Path(settings.mt5_files_dir) / "account_state.json"
+    try:
+        age = time.time() - path.stat().st_mtime
+        data = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    # serviço parado/terminal fechado => arquivo envelhece => offline
+    connected = bool(data.get("connected")) and age <= settings.stale_account
+    return {
+        "connected": connected,
+        "mock": False,
+        "account": data.get("account"),
+        "positions": data.get("positions") or [],
+        "closed_today": data.get("closed_today"),
+    }
+
+
 def read_account() -> dict[str, Any]:
     if settings.mock:
         return _mock_account()
+    if mt5 is None:
+        from_file = _read_account_file()
+        if from_file is not None:
+            return from_file
+        return {"connected": False, "mock": False, "account": None, "positions": []}
     if not _ensure_init():
         return {"connected": False, "mock": False, "account": None, "positions": []}
 

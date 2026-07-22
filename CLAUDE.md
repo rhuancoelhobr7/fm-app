@@ -17,8 +17,9 @@ Na prática o MT5 roda NESTA máquina, via Wine em modo portátil:
 `~/.wine/drive_c/Program Files/MetaTrader 5/` (MQL5/ fica aí dentro; o
 backend Linux lê `MQL5/Files/app_state/` nativamente — ver `backend/.env`).
 Compilar indicadores daqui: `wine MetaEditor64.exe /portable /compile:...`.
-(*) A lib Python MetaTrader5 é só-Windows; painel de Conta fica offline até
-decidirmos entre Python-no-Wine ou um exporter de conta em MQL5.
+(*) Conta: a lib Python MetaTrader5 é só-Windows, então a conta vem do
+serviço MQL5 `AccountExport` (account_state.json, mesmo padrão dos
+indicadores). O backend usa a lib se ela existir; senão, lê o arquivo.
 
 - Os indicadores `.mq5` em `mql5/Indicators/` são os originais do usuário
   **patchados** com funções `SE_Export*()` que escrevem JSON atômico
@@ -64,6 +65,7 @@ Tailscale, inicialização automática).
 ```
 mql5/Include/StateExport.mqh         helper de export JSON (compartilhado)
 mql5/Indicators/*_EXP.mq5           indicadores patchados (canônicos do projeto)
+mql5/Services/AccountExport.mq5     serviço: conta+posições+fechados do dia
 backend/app/config.py              settings (.env)
 backend/app/state_reader.py        lê/funde app_state/*.json (tolera parcial)
 backend/app/mt5_client.py          conta+posições (read-only nesta fase)
@@ -92,6 +94,12 @@ inteiro. Não introduzir bundler/framework sem o usuário pedir.
   (M5..D1, mesmos números do RenderMetrics; NaN vira null).
 - `atr_state.json`: `{ts, tf, windows, warn_pct, danger_pct,
   rows:[{sym, ok, orc, andou, saldo, net, pips, uso, status}]}`.
+- `account_state.json` (serviço AccountExport): `{ts, ts_local, connected,
+  account:{login, server, currency, balance, equity, margin, margin_free,
+  profit, leverage}, positions:[{ticket, symbol, type, volume, price_open,
+  price_current, sl, tp, profit, time}], closed_today:[{ticket, symbol,
+  type, volume, profit, time}]}` — `type` do fechado é a direção da posição
+  ORIGINAL (deal de saída invertido); profit do fechado inclui comissão+swap.
 
 Mudou um exporter? Atualizar TAMBÉM o mock correspondente e este contrato.
 

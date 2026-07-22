@@ -146,9 +146,13 @@ def _mock_closed() -> list[dict[str, Any]]:
     ]
 
 
-def _closed_today() -> list[dict[str, Any]]:
+def _closed_today(account: dict[str, Any]) -> list[dict[str, Any]]:
     if settings.mock:
         return _mock_closed()
+    # serviço AccountExport (Linux/Wine) já manda os fechados prontos
+    ct = account.get("closed_today")
+    if ct is not None:
+        return ct
     global _closed_cache
     ts, cached = _closed_cache
     if time.time() - ts < _CLOSED_TTL_S:
@@ -182,7 +186,7 @@ def _closed_today() -> list[dict[str, Any]]:
 
 def read_day(account: dict[str, Any]) -> dict[str, Any]:
     """Monta o bloco `day` a partir da conta já lida (evita 2ª ida ao MT5)."""
-    closed = _closed_today()
+    closed = _closed_today(account)
     positions = account.get("positions") or []
     _eq_load_once()
     return {

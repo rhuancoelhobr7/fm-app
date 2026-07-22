@@ -1,17 +1,28 @@
-# Setup — PC de casa (Windows) + iPhone
+# Setup — MT5 (Windows nativo OU Linux via Wine) + iPhone
+
+> Nesta máquina (Linux) o MT5 roda via Wine em **modo portátil**: a pasta de
+> dados é a própria pasta do programa,
+> `~/.wine/drive_c/Program Files/MetaTrader 5/MQL5/`. Dá pra compilar sem
+> abrir o MetaEditor:
+> `cd ".../MetaTrader 5" && wine MetaEditor64.exe /portable /compile:"MQL5\Indicators\X.mq5" /log`
 
 ## 1. Indicadores no MT5
 
 1. No MT5: `Arquivo → Abrir Pasta de Dados` → entra em `MQL5\`.
 2. Copiar `mql5/Include/StateExport.mqh` para `MQL5\Include\`.
-3. Copiar os 3 arquivos de `mql5/Indicators/` para `MQL5\Indicators\`.
+3. Copiar os 3 arquivos de `mql5/Indicators/` para `MQL5\Indicators\`
+   e o `mql5/Services/AccountExport.mq5` para `MQL5\Services\`.
 4. Abrir cada um no MetaEditor (F4) e compilar (F7). Zero erros esperado.
 5. Colocar os 3 indicadores **_EXP** num gráfico qualquer (pode ser o mesmo
    gráfico dos originais; os _EXP substituem os originais — mesmo visual,
    só ganham o export).
-6. Conferir: em `MQL5\Files\app_state\` devem aparecer
-   `css_state.json`, `ifm_state.json`, `atr_state.json` atualizando
-   (CSS a cada ~5s, ATR a cada refresh do painel, IFM a cada refresh/60s).
+6. Iniciar o serviço de conta: `Navegador (Ctrl+N) → Serviços →
+   AccountExport → botão direito → Adicionar serviço → OK`. Ele roda sem
+   gráfico e sobrevive a restart do terminal.
+7. Conferir: em `MQL5\Files\app_state\` devem aparecer
+   `css_state.json`, `ifm_state.json`, `atr_state.json` e
+   `account_state.json` atualizando (CSS a cada ~5s, ATR a cada refresh do
+   painel, IFM a cada refresh/60s, conta a cada ~2s).
 
 > O terminal MT5 precisa ficar aberto com o gráfico carregado. Indicador só
 > roda com o terminal aberto — colocar o MT5 na inicialização do Windows.

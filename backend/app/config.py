@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     stale_css: int = 30
     stale_ifm: int = 240
     stale_atr: int = 30
+    # Idade máxima do account_state.json (serviço AccountExport) p/ "connected"
+    stale_account: int = 30
 
 
 settings = Settings()
