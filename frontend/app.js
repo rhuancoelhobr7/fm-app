@@ -39,6 +39,7 @@ $("gate-go").addEventListener("click", async () => {
     $("gate").classList.remove("show");
     connect();
     initExec();
+    initCssControls();
   } else {
     $("gate-err").textContent = "Token recusado.";
   }
@@ -186,13 +187,17 @@ const tlabel = (ts, spanS) => spanS > 3 * 86400
   : hhmm(ts);
 
 /* Gráfico navegável: SVG largo (px fixos por barra) dentro de um contêiner
-   com scroll horizontal; separadores onde muda o período (dia/mês/ano). */
-function cssChart(hist, box, smax, tfName) {
+   com scroll horizontal; separadores onde muda o período (dia/mês/ano).
+   opts: {scrollId, H, PX, shiftPx, minW} — shiftPx = margem vazia à direita
+   (o "chart shift" do MT5); as linhas de nível seguem até a margem. */
+function cssChart(hist, box, smax, tfName, opts = {}) {
   if (!hist || !hist.t || hist.t.length < 2 || !hist.vals) return "";
   const n = hist.t.length;
-  const PX = 8, H = 170, P = 4, FOOT = 16;
-  const W = Math.max(540, n * PX);
-  const x = (j) => (P + (W - 2 * P) * j / (n - 1)).toFixed(1);
+  const H = opts.H || 170, PX = opts.PX || 8, P = 4, FOOT = 16;
+  const shift = Math.max(0, opts.shiftPx || 0);
+  const dataW = Math.max(opts.minW || 540, n * PX);   // largura só dos dados
+  const W = dataW + shift;                             // + margem vazia à direita
+  const x = (j) => (P + (dataW - 2 * P) * j / (n - 1)).toFixed(1);
   const y = (v) => (P + (H - FOOT - 2 * P) * (1 - (Math.max(-smax, Math.min(smax, v)) / smax + 1) / 2)).toFixed(1);
   const yB0 = y(box), yB1 = y(-box), yMid = y(0), yBot = H - FOOT;
 
@@ -226,8 +231,9 @@ function cssChart(hist, box, smax, tfName) {
     const pts = s.map((v, j) => `${x(j)},${y(v)}`).join(" ");
     lines += `<polyline points="${pts}" fill="none" stroke="${CCY_COLORS[c]}" stroke-width="1.5" opacity=".92"/>`;
   }
+  const sid = opts.scrollId || "css-scroll";
   return `
-    <div class="css-scroll" id="css-scroll">
+    <div class="css-scroll" id="${sid}">
       <svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
         <rect x="0" y="${yB0}" width="${W}" height="${(yB1 - yB0).toFixed(1)}" fill="rgba(124,133,152,.13)"/>
         <line x1="0" y1="${yB0}" x2="${W}" y2="${yB0}" stroke="var(--line-2)" stroke-dasharray="3 3"/>
@@ -242,17 +248,73 @@ function cssChart(hist, box, smax, tfName) {
     </div>`;
 }
 
+/* margem à direita (chart shift) e estado de tela cheia */
+let cssShiftPx = parseInt(localStorage.getItem("css_shift") || "0", 10) || 0;
+let cssFs = false, cssFsRotate = null;   // null = automático (gira se retrato)
+
 /* preserva a posição de rolagem entre re-renders (encostado à direita = segue) */
-let cssScrollLeft = null, cssPinRight = true, cssLastTf = "";
-function restoreCssScroll(tf) {
-  const el = $("css-scroll");
+const cssScroll = { inline: { left: null, pin: true, tf: "" }, fs: { left: null, pin: true, tf: "" } };
+function keepScroll(elId, key, tf) {
+  const el = $(elId);
   if (!el) return;
-  if (tf !== cssLastTf) { cssLastTf = tf; cssPinRight = true; cssScrollLeft = null; }
-  el.scrollLeft = cssPinRight ? el.scrollWidth : (cssScrollLeft ?? el.scrollWidth);
+  const st = cssScroll[key];
+  if (tf !== st.tf) { st.tf = tf; st.pin = true; st.left = null; }
+  el.scrollLeft = st.pin ? el.scrollWidth : (st.left ?? el.scrollWidth);
   el.addEventListener("scroll", () => {
-    cssScrollLeft = el.scrollLeft;
-    cssPinRight = el.scrollLeft + el.clientWidth >= el.scrollWidth - 8;
+    st.left = el.scrollLeft;
+    st.pin = el.scrollLeft + el.clientWidth >= el.scrollWidth - 8;
   }, { passive: true });
+}
+
+/* tela cheia: no retrato, gira 90° pra ganhar o eixo maior (feel do MT5) */
+function fsDims() {
+  const rot = cssFsRotate === null ? (window.innerWidth < window.innerHeight) : cssFsRotate;
+  return rot
+    ? { rot, L: window.innerHeight, S: window.innerWidth }
+    : { rot, L: window.innerWidth, S: window.innerHeight };
+}
+function renderCssFs(hist, box, smax) {
+  const stage = $("chart-fs-stage");
+  if (!stage) return;
+  const { rot, L, S } = fsDims();
+  stage.className = "chart-fs-stage" + (rot ? " rot" : "");
+  stage.style.width = L + "px";
+  stage.style.height = S + "px";
+  stage.innerHTML = cssChart(hist, box, smax, cssTf,
+    { scrollId: "css-scroll-fs", H: S, minW: L, shiftPx: cssShiftPx });
+  keepScroll("css-scroll-fs", "fs", cssTf + "|fs");
+}
+function openCssFs() {
+  cssFs = true;
+  $("chart-fs").classList.add("on");
+  document.body.style.overflow = "hidden";
+  window.addEventListener("resize", onFsResize);
+  render(last);
+}
+function closeCssFs() {
+  cssFs = false;
+  $("chart-fs").classList.remove("on");
+  document.body.style.overflow = "";
+  window.removeEventListener("resize", onFsResize);
+}
+function onFsResize() { if (cssFs) render(last); }
+function setCssShift(px) {
+  cssShiftPx = Math.max(0, Math.min(1400, px));
+  localStorage.setItem("css_shift", String(cssShiftPx));
+  render(last);
+}
+function initCssControls() {
+  $("css-shift-dec").onclick = () => setCssShift(cssShiftPx - 40);
+  $("css-shift-inc").onclick = () => setCssShift(cssShiftPx + 40);
+  $("css-fs").onclick = openCssFs;
+  $("fs-shift-dec").onclick = () => setCssShift(cssShiftPx - 40);
+  $("fs-shift-inc").onclick = () => setCssShift(cssShiftPx + 40);
+  $("fs-close").onclick = closeCssFs;
+  $("fs-rotate").onclick = () => {
+    const cur = cssFsRotate === null ? (window.innerWidth < window.innerHeight) : cssFsRotate;
+    cssFsRotate = !cur;
+    render(last);
+  };
 }
 
 function renderCSS(src) {
@@ -267,8 +329,9 @@ function renderCSS(src) {
   const block = data.tfs.find((t) => t.tf === cssTf);
   const box = data.box || 0.2;
   const smax = data.scale_max || 1.0;
-  $("css-chart").innerHTML = cssChart(block.hist, box, smax, cssTf);
-  restoreCssScroll(cssTf);
+  $("css-chart").innerHTML = cssChart(block.hist, box, smax, cssTf, { shiftPx: cssShiftPx });
+  keepScroll("css-scroll", "inline", cssTf);
+  if (cssFs) renderCssFs(block.hist, box, smax);
   const rows = CCY_ORDER
     .map((c) => ({ c, v: block.vals[c] ?? 0, d: (block.dir || {})[c] ?? 0 }))
     .sort((a, b) => b.v - a.v);
@@ -545,6 +608,6 @@ async function initExec() {
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
 
 (async () => {
-  if (token && (await tryToken(token).catch(() => false))) { connect(); initExec(); }
+  if (token && (await tryToken(token).catch(() => false))) { connect(); initExec(); initCssControls(); }
   else showGate();
 })();
