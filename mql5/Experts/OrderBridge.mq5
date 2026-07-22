@@ -1,0 +1,454 @@
+//+------------------------------------------------------------------+
+//|  OrderBridge.mq5 — EA ponte de execução do FM App (fase 3)         |
+//|                                                                  |
+//|  Anexar num gráfico qualquer com AutoTrading LIGADO. Ele NÃO      |
+//|  opera sozinho: só executa comandos escritos pelo backend em      |
+//|  MQL5/Files/app_cmd/order_request.txt e responde em              |
+//|  app_cmd/order_result.json.                                      |
+//|                                                                  |
+//|  Camadas de segurança (regra 3 do CLAUDE.md — nenhuma opcional):  |
+//|   (a) dry-run: acao=plan só CALCULA; nada executa sem um comando |
+//|       execute separado referenciando o plano.                    |
+//|   (b) kill switch: se app_cmd/kill.txt existir, TODO comando é   |
+//|       recusado (o backend cria/remove o arquivo; persiste).      |
+//|   (c) exposição: recusa executar se já houver mais de            |
+//|       InpMaxOpenPairsPerCcy posições em pares da moeda; risco    |
+//|       clampado em InpMaxRiskPct.                                 |
+//|   (d) confirmação: o app só manda execute após confirmação        |
+//|       explícita do usuário.                                      |
+//|                                                                  |
+//|  Montador: cesta = moeda+direção → pares dela no Market Watch;   |
+//|  TP = pips restantes do orçamento ATR (réplica EXATA do          |
+//|  ComputeBudget do ATR_Orcamento, TF selecionável), SL = TP/RR,   |
+//|  risco% da conta dividido igualmente entre os pares válidos.     |
+//+------------------------------------------------------------------+
+#property version   "1.00"
+#property description "Ponte de execucao do FM App: le app_cmd/order_request.txt, responde order_result.json"
+
+#include <Trade\Trade.mqh>
+#include <StateExport.mqh>     // SE_Num / SE_JsonEsc / SE_Head
+
+input long   InpMagic              = 20260722;  // magic number das ordens do app
+input int    InpDeviationPts       = 20;        // desvio máximo (points)
+input int    InpMaxPlanAgeSec      = 180;       // validade de um plano (s)
+input double InpMaxRiskPct         = 2.0;       // teto de risco% por cesta
+input int    InpMaxOpenPairsPerCcy = 2;         // exposição: máx. posições já abertas na moeda
+input string InpWindows            = "4,12,26,52,104,156"; // janelas do orçamento (= ATR_Orcamento)
+
+#define CMD_DIR   "app_cmd\\"
+#define REQ_FILE  CMD_DIR + "order_request.txt"
+#define RES_FILE  "order_result.json"
+#define DONE_FILE CMD_DIR + "last_done.txt"
+#define KILL_FILE CMD_DIR + "kill.txt"
+
+string CUR[8] = {"USD","EUR","GBP","JPY","CHF","CAD","AUD","NZD"};
+CTrade gTrade;
+
+//---- plano corrente (só o último; execute referencia por id)
+#define MAXLEGS 16
+string   gPlanId = "";
+datetime gPlanTime = 0;
+string   gPlanCcy = "", gPlanDir = "";
+int      gPlanN = 0;
+string   gLegSym[MAXLEGS];
+int      gLegSide[MAXLEGS];         // +1 buy, -1 sell
+double   gLegLot[MAXLEGS], gLegSL[MAXLEGS], gLegTP[MAXLEGS];
+
+//+------------------------------------------------------------------+
+//| Réplica EXATA do ComputeBudget do ATR_Orcamento_EXP.mq5 (mesmas  |
+//| janelas via InpWindows), com o TF como parâmetro. Fórmula        |
+//| intocada — só muda de arquivo.                                   |
+//+------------------------------------------------------------------+
+int gWins[];
+void BuildWindows()
+{
+   ArrayResize(gWins, 0);
+   string parts[];
+   int n = StringSplit(InpWindows, ',', parts);
+   for(int i = 0; i < n; i++)
+   {
+      int v = (int)StringToInteger(parts[i]);
+      if(v > 0) { int k = ArraySize(gWins); ArrayResize(gWins, k + 1); gWins[k] = v; }
+   }
+}
+
+bool ComputeBudget(const string sym, ENUM_TIMEFRAMES tf, double &orcPct, double &andouPct,
+                   double &saldoPct, double &saldoPips, double &usoPct, double &netPct)
+{
+   int maxw = 0;
+   for(int i = 0; i < ArraySize(gWins); i++) if(gWins[i] > maxw) maxw = gWins[i];
+   if(maxw == 0) maxw = 14;
+   int need = maxw + 2;
+
+   MqlRates r[];
+   ArraySetAsSeries(r, true);
+   int got = CopyRates(sym, tf, 0, need, r);
+   if(got < 3) return false;
+
+   double price = r[0].close;
+   if(price <= 0) return false;
+
+   double point  = SymbolInfoDouble(sym, SYMBOL_POINT);
+   int    digits = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
+   double pip    = point;
+   if(digits == 3 || digits == 5) pip = point * 10.0;
+   if(pip <= 0) pip = (point > 0) ? point : 0.0001;
+
+   double wkOpen = r[0].open, wkHigh = r[0].high, wkLow = r[0].low;
+   if(wkOpen <= 0) return false;
+   andouPct = (wkHigh - wkLow) / wkOpen * 100.0;
+   netPct   = (price - wkOpen) / wkOpen * 100.0;
+
+   double sumPct = 0; int cnt = 0;
+   for(int k = 0; k < ArraySize(gWins); k++)
+   {
+      int w = gWins[k];
+      if(got < w + 2) continue;
+      double s = 0;
+      for(int i = 1; i <= w; i++)
+      {
+         double hl = r[i].high - r[i].low;
+         double hc = MathAbs(r[i].high - r[i + 1].close);
+         double lc = MathAbs(r[i].low  - r[i + 1].close);
+         s += MathMax(hl, MathMax(hc, lc));
+      }
+      sumPct += (s / w) / price * 100.0;
+      cnt++;
+   }
+   if(cnt == 0) return false;
+
+   orcPct    = sumPct / cnt;
+   saldoPct  = orcPct - andouPct;
+   if(saldoPct < 0) saldoPct = 0;
+   usoPct    = (orcPct > 0) ? andouPct / orcPct * 100.0 : 0;
+   saldoPips = (saldoPct / 100.0 * price) / pip;
+   return true;
+}
+
+//+------------------------------------------------------------------+
+//| Infra: request key=valor, result JSON atômico, kill, last id     |
+//+------------------------------------------------------------------+
+string gReqKeys[], gReqVals[];
+
+bool ReadRequest()
+{
+   int h = FileOpen(REQ_FILE, FILE_READ | FILE_TXT | FILE_ANSI);
+   if(h == INVALID_HANDLE) return false;
+   ArrayResize(gReqKeys, 0); ArrayResize(gReqVals, 0);
+   while(!FileIsEnding(h))
+   {
+      string line = FileReadString(h);
+      int eq = StringFind(line, "=");
+      if(eq <= 0) continue;
+      int n = ArraySize(gReqKeys);
+      ArrayResize(gReqKeys, n + 1); ArrayResize(gReqVals, n + 1);
+      gReqKeys[n] = StringSubstr(line, 0, eq);
+      gReqVals[n] = StringSubstr(line, eq + 1);
+   }
+   FileClose(h);
+   return ArraySize(gReqKeys) > 0;
+}
+
+string Req(const string key, const string def = "")
+{
+   for(int i = 0; i < ArraySize(gReqKeys); i++)
+      if(gReqKeys[i] == key) return gReqVals[i];
+   return def;
+}
+
+void WriteResult(const string json)
+{
+   string tmp = CMD_DIR + RES_FILE + ".tmp";
+   int h = FileOpen(tmp, FILE_WRITE | FILE_TXT | FILE_ANSI);
+   if(h == INVALID_HANDLE) return;
+   FileWriteString(h, json);
+   FileClose(h);
+   FileMove(tmp, 0, CMD_DIR + RES_FILE, FILE_REWRITE);
+}
+
+string LastDone()
+{
+   int h = FileOpen(DONE_FILE, FILE_READ | FILE_TXT | FILE_ANSI);
+   if(h == INVALID_HANDLE) return "";
+   string s = FileReadString(h);
+   FileClose(h);
+   return s;
+}
+
+void SetDone(const string id)
+{
+   int h = FileOpen(DONE_FILE, FILE_WRITE | FILE_TXT | FILE_ANSI);
+   if(h != INVALID_HANDLE) { FileWriteString(h, id); FileClose(h); }
+}
+
+bool KillOn() { return FileIsExist(KILL_FILE); }
+
+void Fail(const string id, const string stage, const string msg)
+{
+   WriteResult("{" + SE_Head() + ",\"id\":\"" + SE_JsonEsc(id) + "\",\"ok\":false" +
+               ",\"stage\":\"" + stage + "\",\"kill\":" + (KillOn() ? "true" : "false") +
+               ",\"error\":\"" + SE_JsonEsc(msg) + "\"}");
+}
+
+//+------------------------------------------------------------------+
+//| Pares da moeda no Market Watch (G8 x G8, dedup)                  |
+//+------------------------------------------------------------------+
+int BuildPairs(const string ccy, string &syms[], int &sides[], const string dir)
+{
+   ArrayResize(syms, 0); ArrayResize(sides, 0);
+   bool seen[64];
+   for(int s = 0; s < 64; s++) seen[s] = false;
+   int total = SymbolsTotal(false);
+   for(int s = 0; s < total; s++)
+   {
+      string sym = SymbolName(s, false);
+      string b = SymbolInfoString(sym, SYMBOL_CURRENCY_BASE);
+      string q = SymbolInfoString(sym, SYMBOL_CURRENCY_PROFIT);
+      int bi = -1, qi = -1;
+      for(int c = 0; c < 8; c++) { if(CUR[c] == b) bi = c; if(CUR[c] == q) qi = c; }
+      if(bi < 0 || qi < 0 || bi == qi) continue;
+      if(b != ccy && q != ccy) continue;
+      int key = (bi < qi) ? bi * 8 + qi : qi * 8 + bi;
+      if(seen[key]) continue;
+      if(!SymbolSelect(sym, true)) continue;
+      seen[key] = true;
+      int n = ArraySize(syms);
+      ArrayResize(syms, n + 1); ArrayResize(sides, n + 1);
+      syms[n] = sym;
+      // vender NZD: NZD base => sell; NZD quote => buy (e vice-versa)
+      int want = (dir == "sell") ? -1 : 1;
+      sides[n] = (b == ccy) ? want : -want;
+   }
+   return ArraySize(syms);
+}
+
+int OpenPairsOfCcy(const string ccy)
+{
+   int n = 0;
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+   {
+      ulong t = PositionGetTicket(i);
+      if(t == 0) continue;
+      string sym = PositionGetString(POSITION_SYMBOL);
+      string b = SymbolInfoString(sym, SYMBOL_CURRENCY_BASE);
+      string q = SymbolInfoString(sym, SYMBOL_CURRENCY_PROFIT);
+      if(b == ccy || q == ccy) n++;
+   }
+   return n;
+}
+
+double NormalizeLot(const string sym, double lot)
+{
+   double mn = SymbolInfoDouble(sym, SYMBOL_VOLUME_MIN);
+   double mx = SymbolInfoDouble(sym, SYMBOL_VOLUME_MAX);
+   double st = SymbolInfoDouble(sym, SYMBOL_VOLUME_STEP);
+   if(st > 0) lot = MathFloor(lot / st) * st;
+   if(lot < mn) return 0.0;          // risco não comporta nem o lote mínimo
+   if(lot > mx) lot = mx;
+   return lot;
+}
+
+//+------------------------------------------------------------------+
+//| plan: monta a cesta (dry-run) e guarda como plano corrente        |
+//+------------------------------------------------------------------+
+void DoPlan(const string id)
+{
+   string ccy = Req("ccy"), dir = Req("dir");
+   double rr = StringToDouble(Req("rr", "2"));
+   double riskPct = StringToDouble(Req("risk_pct", "1"));
+   ENUM_TIMEFRAMES tf = (Req("tf", "D1") == "W1") ? PERIOD_W1 : PERIOD_D1;
+   bool okCcy = false;
+   for(int c = 0; c < 8; c++) if(CUR[c] == ccy) okCcy = true;
+   if(!okCcy || (dir != "buy" && dir != "sell")) { Fail(id, "plan", "ccy/dir inválidos"); return; }
+   if(rr < 0.5 || rr > 10) { Fail(id, "plan", "RR fora de 0.5..10"); return; }
+   if(riskPct <= 0) { Fail(id, "plan", "risco <= 0"); return; }
+   if(riskPct > InpMaxRiskPct) riskPct = InpMaxRiskPct;   // camada (c): teto
+
+   string syms[]; int sides[];
+   int n = BuildPairs(ccy, syms, sides, dir);
+   if(n < 2) { Fail(id, "plan", "menos de 2 pares de " + ccy + " no Market Watch"); return; }
+
+   double equity = AccountInfoDouble(ACCOUNT_EQUITY);
+
+   // 1a passada: quais pares têm orçamento válido
+   double tpPips[]; ArrayResize(tpPips, n);
+   bool   okB[];    ArrayResize(okB, n);
+   string why[];    ArrayResize(why, n);
+   int valid = 0;
+   for(int i = 0; i < n; i++)
+   {
+      double orc, andou, saldo, pips, uso, net;
+      okB[i] = ComputeBudget(syms[i], tf, orc, andou, saldo, pips, uso, net);
+      if(!okB[i]) { why[i] = "sem dados"; continue; }
+      if(pips < 5) { okB[i] = false; why[i] = "orçamento esgotado"; continue; }
+      tpPips[i] = pips;
+      valid++;
+   }
+   if(valid == 0) { Fail(id, "plan", "nenhum par com orçamento válido"); return; }
+
+   double riskLeg = equity * riskPct / 100.0 / valid;
+
+   gPlanN = 0;
+   string legs = "", skipped = "";
+   double riskTotal = 0;
+   for(int i = 0; i < n && gPlanN < MAXLEGS; i++)
+   {
+      if(!okB[i])
+      {
+         if(skipped != "") skipped += ",";
+         skipped += "{\"sym\":\"" + SE_JsonEsc(syms[i]) + "\",\"reason\":\"" + SE_JsonEsc(why[i]) + "\"}";
+         continue;
+      }
+      string sym = syms[i];
+      double point = SymbolInfoDouble(sym, SYMBOL_POINT);
+      int digits = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
+      double pip = (digits == 3 || digits == 5) ? point * 10.0 : point;
+      double tickVal = SymbolInfoDouble(sym, SYMBOL_TRADE_TICK_VALUE);
+      double tickSz  = SymbolInfoDouble(sym, SYMBOL_TRADE_TICK_SIZE);
+      if(tickVal <= 0 || tickSz <= 0 || pip <= 0)
+      {
+         if(skipped != "") skipped += ",";
+         skipped += "{\"sym\":\"" + SE_JsonEsc(sym) + "\",\"reason\":\"sem tick value\"}";
+         continue;
+      }
+      double pipValue = tickVal * (pip / tickSz);        // $ por pip por 1.0 lote
+      double slPips = tpPips[i] / rr;
+      double lot = NormalizeLot(sym, riskLeg / (slPips * pipValue));
+      if(lot <= 0)
+      {
+         if(skipped != "") skipped += ",";
+         skipped += "{\"sym\":\"" + SE_JsonEsc(sym) + "\",\"reason\":\"risco menor que lote mínimo\"}";
+         continue;
+      }
+      double ask = SymbolInfoDouble(sym, SYMBOL_ASK), bid = SymbolInfoDouble(sym, SYMBOL_BID);
+      double price = (sides[i] > 0) ? ask : bid;
+      double sl = (sides[i] > 0) ? price - slPips * pip : price + slPips * pip;
+      double tp = (sides[i] > 0) ? price + tpPips[i] * pip : price - tpPips[i] * pip;
+      sl = NormalizeDouble(sl, digits); tp = NormalizeDouble(tp, digits);
+      double riskMoney = lot * slPips * pipValue;
+      riskTotal += riskMoney;
+
+      gLegSym[gPlanN] = sym; gLegSide[gPlanN] = sides[i];
+      gLegLot[gPlanN] = lot; gLegSL[gPlanN] = sl; gLegTP[gPlanN] = tp;
+      gPlanN++;
+
+      if(legs != "") legs += ",";
+      legs += "{\"sym\":\"" + SE_JsonEsc(sym) + "\"" +
+              ",\"side\":\"" + (sides[i] > 0 ? "buy" : "sell") + "\"" +
+              ",\"lot\":" + SE_Num(lot, 2) +
+              ",\"price\":" + SE_Num(price, digits) +
+              ",\"sl\":" + SE_Num(sl, digits) +
+              ",\"tp\":" + SE_Num(tp, digits) +
+              ",\"tp_pips\":" + SE_Num(tpPips[i], 0) +
+              ",\"sl_pips\":" + SE_Num(slPips, 0) +
+              ",\"risk_money\":" + SE_Num(riskMoney, 2) + "}";
+   }
+   if(gPlanN == 0) { Fail(id, "plan", "nenhuma perna executável (lotes abaixo do mínimo?)"); return; }
+
+   gPlanId = id; gPlanTime = TimeCurrent(); gPlanCcy = ccy; gPlanDir = dir;
+
+   WriteResult("{" + SE_Head() + ",\"id\":\"" + SE_JsonEsc(id) + "\",\"ok\":true,\"stage\":\"plan\"" +
+               ",\"kill\":" + (KillOn() ? "true" : "false") +
+               ",\"plan\":{\"plan_id\":\"" + SE_JsonEsc(id) + "\"" +
+               ",\"ccy\":\"" + ccy + "\",\"dir\":\"" + dir + "\"" +
+               ",\"rr\":" + SE_Num(rr, 2) + ",\"risk_pct\":" + SE_Num(riskPct, 2) +
+               ",\"tf\":\"" + SE_TfName(tf) + "\"" +
+               ",\"equity\":" + SE_Num(equity, 2) +
+               ",\"risk_total\":" + SE_Num(riskTotal, 2) +
+               ",\"open_pairs_ccy\":" + IntegerToString(OpenPairsOfCcy(ccy)) +
+               ",\"legs\":[" + legs + "],\"skipped\":[" + skipped + "]}}");
+}
+
+//+------------------------------------------------------------------+
+//| execute: dispara o plano corrente (após confirmação no app)       |
+//+------------------------------------------------------------------+
+void DoExecute(const string id)
+{
+   string pid = Req("plan_id");
+   if(pid == "" || pid != gPlanId) { Fail(id, "execute", "plano desconhecido/expirado — monte de novo"); return; }
+   if(TimeCurrent() - gPlanTime > InpMaxPlanAgeSec) { Fail(id, "execute", "plano velho demais — monte de novo"); return; }
+   // camada (c): exposição por moeda
+   int openPairs = OpenPairsOfCcy(gPlanCcy);
+   if(openPairs > InpMaxOpenPairsPerCcy)
+   { Fail(id, "execute", StringFormat("exposição: já há %d posições em pares de %s (máx %d)",
+                                      openPairs, gPlanCcy, InpMaxOpenPairsPerCcy)); return; }
+   if(!TerminalInfoInteger(TERMINAL_TRADE_ALLOWED)) { Fail(id, "execute", "AutoTrading desligado no terminal"); return; }
+
+   gTrade.SetExpertMagicNumber(InpMagic);
+   gTrade.SetDeviationInPoints(InpDeviationPts);
+   string fills = "";
+   int okCount = 0;
+   for(int i = 0; i < gPlanN; i++)
+   {
+      bool ok;
+      string comment = "FMAPP:" + gPlanCcy + (gPlanDir == "sell" ? "-" : "+");
+      if(gLegSide[i] > 0) ok = gTrade.Buy(gLegLot[i], gLegSym[i], 0, gLegSL[i], gLegTP[i], comment);
+      else                ok = gTrade.Sell(gLegLot[i], gLegSym[i], 0, gLegSL[i], gLegTP[i], comment);
+      uint rc = gTrade.ResultRetcode();
+      if(ok) okCount++;
+      if(fills != "") fills += ",";
+      fills += "{\"sym\":\"" + SE_JsonEsc(gLegSym[i]) + "\",\"ok\":" + (ok ? "true" : "false") +
+               ",\"retcode\":" + IntegerToString(rc) +
+               ",\"ticket\":" + IntegerToString((long)gTrade.ResultOrder()) +
+               ",\"price\":" + SE_Num(gTrade.ResultPrice(), 5) + "}";
+   }
+   string oldPlan = gPlanId;
+   gPlanId = "";   // plano consumido: nunca executa duas vezes
+   WriteResult("{" + SE_Head() + ",\"id\":\"" + SE_JsonEsc(id) + "\",\"ok\":" + (okCount > 0 ? "true" : "false") +
+               ",\"stage\":\"executed\",\"kill\":false" +
+               ",\"plan_id\":\"" + SE_JsonEsc(oldPlan) + "\"" +
+               ",\"filled\":" + IntegerToString(okCount) + ",\"total\":" + IntegerToString(gPlanN) +
+               ",\"fills\":[" + fills + "]}");
+}
+
+//+------------------------------------------------------------------+
+//| close_basket: fecha as posições DO APP (magic) em pares da moeda |
+//+------------------------------------------------------------------+
+void DoClose(const string id)
+{
+   string ccy = Req("ccy");
+   gTrade.SetExpertMagicNumber(InpMagic);
+   gTrade.SetDeviationInPoints(InpDeviationPts);
+   int closed = 0, failed = 0;
+   for(int i = PositionsTotal() - 1; i >= 0; i--)
+   {
+      ulong t = PositionGetTicket(i);
+      if(t == 0) continue;
+      if(PositionGetInteger(POSITION_MAGIC) != InpMagic) continue;   // só ordens do app
+      string sym = PositionGetString(POSITION_SYMBOL);
+      string b = SymbolInfoString(sym, SYMBOL_CURRENCY_BASE);
+      string q = SymbolInfoString(sym, SYMBOL_CURRENCY_PROFIT);
+      if(b != ccy && q != ccy) continue;
+      if(gTrade.PositionClose(t)) closed++; else failed++;
+   }
+   WriteResult("{" + SE_Head() + ",\"id\":\"" + SE_JsonEsc(id) + "\",\"ok\":" + (failed == 0 ? "true" : "false") +
+               ",\"stage\":\"closed\",\"kill\":false" +
+               ",\"ccy\":\"" + SE_JsonEsc(ccy) + "\"" +
+               ",\"closed\":" + IntegerToString(closed) + ",\"failed\":" + IntegerToString(failed) + "}");
+}
+
+//+------------------------------------------------------------------+
+void OnTimer()
+{
+   if(!ReadRequest()) return;
+   string id = Req("id");
+   if(id == "" || id == LastDone()) return;
+   SetDone(id);                       // marca ANTES: nunca reprocessa em erro
+
+   string action = Req("action");
+   if(KillOn()) { Fail(id, action, "KILL SWITCH ativo"); return; }
+   if(action == "plan")            DoPlan(id);
+   else if(action == "execute")    DoExecute(id);
+   else if(action == "close_basket") DoClose(id);
+   else Fail(id, action, "ação desconhecida");
+}
+
+int OnInit()
+{
+   BuildWindows();
+   EventSetTimer(1);
+   Print("OrderBridge: pronto. Aguardando comandos em MQL5/Files/app_cmd/.");
+   return INIT_SUCCEEDED;
+}
+
+void OnDeinit(const int reason) { EventKillTimer(); }

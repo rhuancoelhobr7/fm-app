@@ -29,5 +29,13 @@ class Settings(BaseSettings):
     # Idade máxima do account_state.json (serviço AccountExport) p/ "connected"
     stale_account: int = 30
 
+    # ---- fase 3 (execução) — ver regra 3 do CLAUDE.md ----
+    # Execução real desligada por padrão; ligar com EXEC_ENABLED=1 no .env
+    exec_enabled: bool = False
+    # Teto de risco% por cesta (o EA também clampa do lado dele)
+    max_risk_pct: float = 2.0
+    # Exposição: recusa executar se já houver mais que isto de posições na moeda
+    max_open_pairs_per_ccy: int = 2
+
 
 settings = Settings()

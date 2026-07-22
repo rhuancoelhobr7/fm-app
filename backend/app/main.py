@@ -24,6 +24,7 @@ from .config import settings
 from .day import equity_sample, read_day
 from .mt5_client import read_account
 from .state_reader import read_state
+from . import exec_bridge
 
 _EQ_SAMPLE_S = 30.0
 
@@ -41,6 +42,7 @@ async def _equity_sampler() -> None:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    exec_bridge.kill_sync()   # espelha o kill switch persistido no MT5
     sampler = asyncio.create_task(_equity_sampler())
     yield
     sampler.cancel()
@@ -76,6 +78,48 @@ async def api_account(request: Request):
 async def api_day(request: Request):
     _check_token(_token_from(request))
     return read_day(read_account())
+
+
+# ---- fase 3: execução (dry-run, kill switch, exposição, confirmação) ----
+
+@app.get("/api/exec/status")
+async def api_exec_status(request: Request):
+    _check_token(_token_from(request))
+    return exec_bridge.status()
+
+
+@app.post("/api/exec/kill")
+async def api_exec_kill(request: Request):
+    _check_token(_token_from(request))
+    body = await request.json()
+    exec_bridge.kill_set(bool(body.get("engaged")))
+    return {"kill": exec_bridge.kill_get()}
+
+
+@app.post("/api/exec/plan")
+async def api_exec_plan(request: Request):
+    _check_token(_token_from(request))
+    b = await request.json()
+    return await asyncio.to_thread(
+        exec_bridge.plan, b.get("ccy", ""), b.get("dir", ""),
+        float(b.get("rr", 2)), float(b.get("risk_pct", 1)), b.get("tf", "D1"))
+
+
+@app.post("/api/exec/execute")
+async def api_exec_execute(request: Request):
+    _check_token(_token_from(request))
+    b = await request.json()
+    account = read_account()
+    return await asyncio.to_thread(
+        exec_bridge.execute, b.get("plan_id", ""),
+        account.get("positions") or [], b.get("ccy", ""))
+
+
+@app.post("/api/exec/close")
+async def api_exec_close(request: Request):
+    _check_token(_token_from(request))
+    b = await request.json()
+    return await asyncio.to_thread(exec_bridge.close_basket, b.get("ccy", ""))
 
 
 @app.get("/api/ping")

@@ -1,0 +1,82 @@
+"""Fase 3: kill switch, gates de execução e protocolo de comando."""
+import json
+
+import pytest
+
+from app import exec_bridge
+from app.config import settings
+
+
+@pytest.fixture()
+def bridge(tmp_path, monkeypatch):
+    monkeypatch.setattr(exec_bridge, "_KILL_FILE", tmp_path / "kill_switch.json")
+    monkeypatch.setattr(settings, "mt5_files_dir", str(tmp_path / "Files" / "app_state"))
+    monkeypatch.setattr(settings, "exec_enabled", True)
+    return tmp_path
+
+
+def test_kill_persistido_e_espelhado(bridge):
+    assert exec_bridge.kill_get() is False
+    exec_bridge.kill_set(True)
+    assert exec_bridge.kill_get() is True
+    assert (bridge / "Files" / "app_cmd" / "kill.txt").exists()
+    exec_bridge.kill_set(False)
+    assert not (bridge / "Files" / "app_cmd" / "kill.txt").exists()
+
+
+def test_kill_bloqueia_tudo(bridge):
+    exec_bridge.kill_set(True)
+    assert exec_bridge.plan("NZD", "sell", 2, 1, "D1")["error"] == "kill switch ativo"
+    assert exec_bridge.execute("x", [], "NZD")["error"] == "kill switch ativo"
+    assert exec_bridge.close_basket("NZD")["error"] == "kill switch ativo"
+
+
+def test_exec_desligada_bloqueia(bridge, monkeypatch):
+    monkeypatch.setattr(settings, "exec_enabled", False)
+    assert "desligada" in exec_bridge.execute("x", [], "NZD")["error"]
+    assert "desligada" in exec_bridge.close_basket("NZD")["error"]
+
+
+def test_exposicao_bloqueia_execute(bridge, monkeypatch):
+    monkeypatch.setattr(settings, "max_open_pairs_per_ccy", 2)
+    pos = [{"symbol": "NZDUSD"}, {"symbol": "AUDNZD"}, {"symbol": "NZDJPY"}]
+    r = exec_bridge.execute("x", pos, "NZD")
+    assert r["ok"] is False and "exposição" in r["error"]
+
+
+def test_plan_escreve_request_e_le_result(bridge, monkeypatch):
+    monkeypatch.setattr(exec_bridge, "_RESULT_TIMEOUT_S", 0.5)
+    cmd = bridge / "Files" / "app_cmd"
+
+    real_wait = exec_bridge._wait_result
+
+    def fake_wait(rid, timeout=0.5):
+        req = (cmd / "order_request.txt").read_text()
+        assert f"id={rid}" in req and "action=plan" in req and "ccy=NZD" in req
+        assert "risk_pct=1.00" in req and "tf=D1" in req
+        (cmd / "order_result.json").write_text(json.dumps({"id": rid, "ok": True, "stage": "plan"}))
+        return real_wait(rid, timeout=1.0)
+
+    monkeypatch.setattr(exec_bridge, "_wait_result", fake_wait)
+    r = exec_bridge.plan("NZD", "sell", 2, 1, "D1")
+    assert r["ok"] is True and r["stage"] == "plan"
+
+
+def test_plan_clampa_risco(bridge, monkeypatch):
+    monkeypatch.setattr(settings, "max_risk_pct", 2.0)
+    captured = {}
+
+    def fake_wait(rid, timeout=1.0):
+        captured["req"] = (bridge / "Files" / "app_cmd" / "order_request.txt").read_text()
+        return {"id": rid, "ok": True, "stage": "plan"}
+
+    monkeypatch.setattr(exec_bridge, "_wait_result", fake_wait)
+    exec_bridge.plan("EUR", "buy", 2, 9.9, "W1")
+    assert "risk_pct=2.00" in captured["req"]
+
+
+def test_valida_entradas(bridge):
+    assert exec_bridge.plan("XXX", "sell", 2, 1, "D1")["ok"] is False
+    assert exec_bridge.plan("EUR", "lado", 2, 1, "D1")["ok"] is False
+    assert exec_bridge.plan("EUR", "buy", 2, 1, "H4")["ok"] is False
+    assert exec_bridge.close_basket("XXX")["ok"] is False

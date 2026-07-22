@@ -66,6 +66,8 @@ Tailscale, inicialização automática).
 mql5/Include/StateExport.mqh         helper de export JSON (compartilhado)
 mql5/Indicators/*_EXP.mq5           indicadores patchados (canônicos do projeto)
 mql5/Services/AccountExport.mq5     serviço: conta+posições+fechados do dia
+mql5/Experts/OrderBridge.mq5        EA fase 3: executa comandos de app_cmd/
+backend/app/exec_bridge.py         fase 3: kill switch, gates, protocolo
 backend/app/config.py              settings (.env)
 backend/app/state_reader.py        lê/funde app_state/*.json (tolera parcial)
 backend/app/mt5_client.py          conta+posições (read-only nesta fase)
@@ -82,11 +84,11 @@ inteiro. Não introduzir bundler/framework sem o usuário pedir.
 ## Formato dos estados (contrato entre MQL e Python)
 
 - `css_state.json`: `{ts, box, scale_max, tfs:[{tf, good, vals:{USD..NZD},
-  dir:{USD..NZD}, hist:{t:[48 ts], vals:{USD..NZD:[48]}}}]}` — slope TMA
-  normalizado, barra fechada (kShift=1), 5 TFs do painel; `hist` são as
-  48 barras fechadas mais recentes (plotagem das linhas no app).
+  dir:{USD..NZD}, hist:{t:[160 ts], vals:{USD..NZD:[160]}}}]}` — slope TMA
+  normalizado, barra fechada (kShift=1); TFs = M5/M15/M30 fixos + os 5 do
+  painel (dedup); `hist` são as 160 barras fechadas mais recentes.
 - `ifm_state.json`: `{ts, active:{sym,ifm,rank,conf}, gate_rank, gate_conf,
-  tfs:[{tf, good, vals:{USD..NZD}}], metrics:{vel_k, zvel_n,
+  tfs:[{tf, good, vals:{USD..NZD}} p/ M5..D1], metrics:{vel_k, zvel_n,
   thr:{zs,zvel,cesta}, late_hour, score_cut, by_ccy:{CCY:{zmov, zhist,
   consumo, score, rank_h1, cesta_tot, leader}}, tfs:[{tf, tarde,
   rows:{CCY:{s, zs, vel, zvel, acel, cesta, mtf, veto, cand, alerta}}}]}}`
@@ -110,9 +112,16 @@ Mudou um exporter? Atualizar TAMBÉM o mock correspondente e este contrato.
   cesta agrupado por (moeda, direção) em `day.py`, equity intraday amostrado
   a 30s (persiste em `backend/data/`, fora do git). Rota `/api/day` + WS.
   Mudou o shell do frontend? Bump da versão do cache em `sw.js`.
-- [ ] **Fase 3 — Execução da cesta**: montador (moeda+direção → 7 pares,
-  lote por risco%, SL/TP derivados do Saldo/Pips do ATR), dry-run,
-  kill switch, confirmação. Ver regras invioláveis acima.
+- [x] **Fase 3 — Execução da cesta**: EA `OrderBridge` (Experts/) executa;
+  backend só orquestra via `MQL5/Files/app_cmd/` (order_request.txt →
+  order_result.json). Montador no EA: moeda+direção → pares do Market
+  Watch; TP = pips do orçamento ATR (réplica do ComputeBudget, TF D1/W1),
+  SL = TP/RR, risco% ÷ pares válidos. As 4 camadas da regra 3 estão em
+  `exec_bridge.py` + EA: dry-run (plan ≠ execute), kill switch persistido
+  (backend/data/kill_switch.json ⇄ app_cmd/kill.txt), exposição
+  (max_open_pairs_per_ccy + teto de risco%), confirmação no app.
+  EXEC_ENABLED=0 no .env mantém só o dry-run. Exceção à regra 5: o
+  backend ESCREVE em app_cmd/ (comandos); app_state/ segue só-leitura.
 - [ ] **Fase 4 — Alertas**: regras (fora da box + IFM alinhado + orçamento OK)
   → web push (iOS ≥16.4 suporta push em PWA instalada).
 

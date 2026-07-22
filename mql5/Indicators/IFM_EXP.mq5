@@ -2168,9 +2168,11 @@ string SE_MetricsJson()
 void SE_ExportIFM()
 {
    if(g_replayOn) return;
-   ENUM_TIMEFRAMES tfs[3]; tfs[0]=PERIOD_H1; tfs[1]=PERIOD_H4; tfs[2]=PERIOD_D1;
+   ENUM_TIMEFRAMES tfs[6];
+   tfs[0]=PERIOD_M5; tfs[1]=PERIOD_M15; tfs[2]=PERIOD_M30;
+   tfs[3]=PERIOD_H1; tfs[4]=PERIOD_H4;  tfs[5]=PERIOD_D1;
    string body = "";
-   for(int t = 0; t < 3; t++)
+   for(int t = 0; t < 6; t++)
    {
       double S[8]; ArrayInitialize(S, 50);
       int good = ComputeCurrencyStrength(tfs[t], 0, S);

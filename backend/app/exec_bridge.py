@@ -1,0 +1,158 @@
+"""Fase 3 — ponte de execução com o EA OrderBridge (via arquivos).
+
+O backend NÃO fala com o MT5 diretamente e NÃO calcula ordem nenhuma:
+escreve um comando em MQL5/Files/app_cmd/order_request.txt e espera o
+order_result.json que o EA responde. Toda a matemática de lote/SL/TP é do
+EA (réplica do orçamento ATR).
+
+Camadas de segurança (regra 3 do CLAUDE.md):
+ (a) dry-run: plan() nunca executa; execute() é chamada separada.
+ (b) kill switch persistido em backend/data/kill_switch.json e espelhado
+     em app_cmd/kill.txt — com ele ativo o EA recusa TUDO.
+ (c) exposição: recusa execute/close se a moeda já tem posições demais.
+ (d) confirmação: o frontend só chama execute após confirmação explícita.
+"""
+from __future__ import annotations
+
+import json
+import time
+import uuid
+from pathlib import Path
+from typing import Any
+
+from .config import settings
+
+_KILL_FILE = Path(__file__).resolve().parent.parent / "data" / "kill_switch.json"
+_RESULT_TIMEOUT_S = 10.0
+
+CCYS = {"USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD"}
+
+
+def _cmd_dir() -> Path:
+    # MT5_FILES_DIR = .../MQL5/Files/app_state -> app_cmd é irmã
+    return Path(settings.mt5_files_dir).parent / "app_cmd"
+
+
+# ---------------- kill switch ----------------
+
+def kill_get() -> bool:
+    try:
+        return bool(json.loads(_KILL_FILE.read_text())["engaged"])
+    except (OSError, json.JSONDecodeError, KeyError):
+        return False
+
+
+def kill_set(engaged: bool) -> None:
+    _KILL_FILE.parent.mkdir(exist_ok=True)
+    _KILL_FILE.write_text(json.dumps({"engaged": engaged, "ts": time.time()}))
+    _mirror_kill(engaged)
+
+
+def _mirror_kill(engaged: bool) -> None:
+    try:
+        flag = _cmd_dir() / "kill.txt"
+        if engaged:
+            flag.parent.mkdir(parents=True, exist_ok=True)
+            flag.write_text("KILL")
+        elif flag.exists():
+            flag.unlink()
+    except OSError:
+        pass
+
+
+def kill_sync() -> None:
+    """No boot: garante que o espelho no MT5 reflete o estado persistido."""
+    _mirror_kill(kill_get())
+
+
+# ---------------- comando/resposta ----------------
+
+def _write_request(fields: dict[str, Any]) -> str:
+    d = _cmd_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    rid = f"{int(time.time())}-{uuid.uuid4().hex[:8]}"
+    lines = [f"id={rid}"] + [f"{k}={v}" for k, v in fields.items()]
+    tmp = d / "order_request.txt.tmp"
+    tmp.write_text("\n".join(lines) + "\n", encoding="ascii")
+    tmp.replace(d / "order_request.txt")
+    return rid
+
+
+def _wait_result(rid: str, timeout: float = _RESULT_TIMEOUT_S) -> dict[str, Any]:
+    path = _cmd_dir() / "order_result.json"
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+            if data.get("id") == rid:
+                return data
+        except (OSError, json.JSONDecodeError):
+            pass
+        time.sleep(0.25)
+    return {"id": rid, "ok": False, "stage": "timeout",
+            "error": "EA não respondeu — OrderBridge está num gráfico com AutoTrading ligado?"}
+
+
+# ---------------- exposição (camada c, lado backend) ----------------
+
+def open_pairs_of_ccy(positions: list[dict[str, Any]], ccy: str) -> int:
+    n = 0
+    for p in positions:
+        s = "".join(ch for ch in p.get("symbol", "") if ch.isalpha()).upper()
+        if len(s) >= 6 and (s[:3] == ccy or s[3:6] == ccy):
+            n += 1
+    return n
+
+
+# ---------------- ações ----------------
+
+def status(positions: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    out = {"kill": kill_get(), "exec_enabled": settings.exec_enabled,
+           "max_risk_pct": settings.max_risk_pct,
+           "max_open_pairs_per_ccy": settings.max_open_pairs_per_ccy}
+    try:
+        res = json.loads((_cmd_dir() / "order_result.json").read_text())
+        out["last_result"] = res
+    except (OSError, json.JSONDecodeError):
+        out["last_result"] = None
+    return out
+
+
+def plan(ccy: str, direction: str, rr: float, risk_pct: float, tf: str) -> dict[str, Any]:
+    if kill_get():
+        return {"ok": False, "stage": "plan", "error": "kill switch ativo"}
+    if ccy not in CCYS or direction not in ("buy", "sell"):
+        return {"ok": False, "stage": "plan", "error": "ccy/dir inválidos"}
+    if tf not in ("D1", "W1"):
+        return {"ok": False, "stage": "plan", "error": "tf deve ser D1 ou W1"}
+    risk_pct = min(float(risk_pct), settings.max_risk_pct)
+    rid = _write_request({"action": "plan", "ccy": ccy, "dir": direction,
+                          "rr": f"{float(rr):.2f}", "risk_pct": f"{risk_pct:.2f}", "tf": tf})
+    return _wait_result(rid)
+
+
+def execute(plan_id: str, positions: list[dict[str, Any]], ccy: str) -> dict[str, Any]:
+    if kill_get():
+        return {"ok": False, "stage": "execute", "error": "kill switch ativo"}
+    if not settings.exec_enabled:
+        return {"ok": False, "stage": "execute",
+                "error": "execução desligada (EXEC_ENABLED=0 no .env)"}
+    n_open = open_pairs_of_ccy(positions, ccy)
+    if n_open > settings.max_open_pairs_per_ccy:
+        return {"ok": False, "stage": "execute",
+                "error": f"exposição: {n_open} posições já abertas em pares de {ccy} "
+                         f"(máx {settings.max_open_pairs_per_ccy})"}
+    rid = _write_request({"action": "execute", "plan_id": plan_id})
+    return _wait_result(rid, timeout=20.0)
+
+
+def close_basket(ccy: str) -> dict[str, Any]:
+    if kill_get():
+        return {"ok": False, "stage": "close", "error": "kill switch ativo"}
+    if not settings.exec_enabled:
+        return {"ok": False, "stage": "close",
+                "error": "execução desligada (EXEC_ENABLED=0 no .env)"}
+    if ccy not in CCYS:
+        return {"ok": False, "stage": "close", "error": "ccy inválida"}
+    rid = _write_request({"action": "close_basket", "ccy": ccy})
+    return _wait_result(rid, timeout=20.0)

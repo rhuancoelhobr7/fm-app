@@ -1127,7 +1127,7 @@ void OnDeinit(const int reason){ EventKillTimer(); Comment(""); ObjectsDeleteAll
 //| ComputeAt(tf,k) para todo k. out achatado: out[c*SE_HIST+j],     |
 //| j=0 = mais antigo (shift SE_HIST) ... j=SE_HIST-1 (shift 1).     |
 //+------------------------------------------------------------------+
-#define SE_HIST 48
+#define SE_HIST 160
 
 int SE_ComputeSeries(ENUM_TIMEFRAMES tf, double &out[], long &tt[])
 {
@@ -1192,9 +1192,18 @@ int SE_ComputeSeries(ENUM_TIMEFRAMES tf, double &out[], long &tt[])
 void SE_ExportCSS()
 {
    if(gReplayTime > 0) return;
-   ENUM_TIMEFRAMES tfs[5]; tfs[0]=InpTF1; tfs[1]=InpTF2; tfs[2]=InpTF3; tfs[3]=InpTF4; tfs[4]=InpTF5;
+   // M5/M15/M30 fixos no export + os 5 TFs do painel (sem duplicar)
+   ENUM_TIMEFRAMES want[8], tfs[8]; int ntf = 0;
+   want[0]=PERIOD_M5; want[1]=PERIOD_M15; want[2]=PERIOD_M30;
+   want[3]=InpTF1; want[4]=InpTF2; want[5]=InpTF3; want[6]=InpTF4; want[7]=InpTF5;
+   for(int i = 0; i < 8; i++)
+   {
+      bool dup = false;
+      for(int j2 = 0; j2 < ntf; j2++) if(tfs[j2] == want[i]) dup = true;
+      if(!dup) tfs[ntf++] = want[i];
+   }
    string body = "";
-   for(int t = 0; t < 5; t++)
+   for(int t = 0; t < ntf; t++)
    {
       double V[8]; int dir[8]; ArrayInitialize(V, 0);
       int good = ComputeAt(tfs[t], 1, V);

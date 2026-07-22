@@ -121,9 +121,41 @@ main { padding: 14px 12px; display: grid; gap: 14px; max-width: 720px; margin: 0
 .gauge .fill.neg { background: var(--dn); }
 .gauge .fill.inbox { opacity: .38; }
 
-/* ---- CSS: gráfico de linhas ---- */
-.css-chart svg { width: 100%; height: 140px; display: block; background: rgba(0,0,0,.18); border-radius: 8px; }
+/* ---- CSS: gráfico de linhas navegável ---- */
+.css-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; background: rgba(0,0,0,.18); border-radius: 8px; }
+.css-scroll svg { display: block; }
 .css-chart { margin-bottom: 10px; }
+
+/* ---- Execução (fase 3) ---- */
+.kill {
+  font-family: var(--mono); font-size: 11px; font-weight: 700; letter-spacing: .08em;
+  color: var(--dn); background: none; border: 1px solid var(--dn); border-radius: 6px;
+  padding: 4px 10px; cursor: pointer;
+}
+.kill.on { color: var(--bg); background: var(--dn); }
+.exec-row { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; padding: 3px 0; }
+.exec-row > label { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--mut); width: 52px; flex: none; }
+.exec-row .pick {
+  font-family: var(--mono); font-size: 11px; color: var(--dim);
+  background: none; border: 1px solid var(--line-2); border-radius: 6px;
+  padding: 4px 8px; cursor: pointer;
+}
+.exec-row .pick.on { color: var(--bg); background: var(--accent); border-color: var(--accent); font-weight: 700; }
+.exec-actions { display: flex; gap: 8px; margin: 10px 0 4px; }
+.exec-actions button {
+  flex: 1; padding: 10px; border-radius: 9px; border: 0; cursor: pointer;
+  background: var(--accent); color: var(--bg); font-weight: 700; font-size: 13px;
+}
+.exec-actions button:disabled { opacity: .35; cursor: default; }
+.exec-actions .ghost { background: none; border: 1px solid var(--line-2); color: var(--dim); }
+.plan-head {
+  display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px;
+  font-family: var(--mono); font-size: 12px; padding: 8px 0 4px; border-top: 1px solid var(--line); margin-top: 8px;
+}
+#btn-exec.danger {
+  width: 100%; margin-top: 10px; padding: 12px; border: 0; border-radius: 9px; cursor: pointer;
+  background: var(--dn); color: #fff; font-weight: 800; font-size: 13px; letter-spacing: .04em;
+}
 
 /* ---- IFM ---- */
 .ml-card {

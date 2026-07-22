@@ -38,6 +38,7 @@ $("gate-go").addEventListener("click", async () => {
     localStorage.setItem("app_token", t);
     $("gate").classList.remove("show");
     connect();
+    initExec();
   } else {
     $("gate-err").textContent = "Token recusado.";
   }
@@ -184,33 +185,74 @@ const tlabel = (ts, spanS) => spanS > 3 * 86400
   ? new Date(ts * 1000).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })
   : hhmm(ts);
 
-function cssChart(hist, box, smax) {
+/* Gráfico navegável: SVG largo (px fixos por barra) dentro de um contêiner
+   com scroll horizontal; separadores onde muda o período (dia/mês/ano). */
+function cssChart(hist, box, smax, tfName) {
   if (!hist || !hist.t || hist.t.length < 2 || !hist.vals) return "";
-  const W = 600, H = 150, P = 4;
   const n = hist.t.length;
+  const PX = 8, H = 170, P = 4, FOOT = 16;
+  const W = Math.max(540, n * PX);
   const x = (j) => (P + (W - 2 * P) * j / (n - 1)).toFixed(1);
-  const y = (v) => (H / 2 - (Math.max(-smax, Math.min(smax, v)) / smax) * (H / 2 - P)).toFixed(1);
-  const yB0 = y(box), yB1 = y(-box);
+  const y = (v) => (P + (H - FOOT - 2 * P) * (1 - (Math.max(-smax, Math.min(smax, v)) / smax + 1) / 2)).toFixed(1);
+  const yB0 = y(box), yB1 = y(-box), yMid = y(0), yBot = H - FOOT;
+
+  // separadores: MN=ano, D1/W1=mês, intraday=dia (datas do servidor/UTC)
+  const unit = tfName === "MN" ? "y" : (tfName === "D1" || tfName === "W1") ? "m" : "d";
+  const key = (ts) => {
+    const d = new Date(ts * 1000);
+    return unit === "y" ? d.getUTCFullYear()
+      : unit === "m" ? d.getUTCFullYear() * 12 + d.getUTCMonth()
+      : Math.floor(ts / 86400);
+  };
+  const seplabel = (ts) => {
+    const d = new Date(ts * 1000);
+    const p2 = (v) => String(v).padStart(2, "0");
+    return unit === "y" ? String(d.getUTCFullYear())
+      : unit === "m" ? `${p2(d.getUTCMonth() + 1)}/${String(d.getUTCFullYear()).slice(2)}`
+      : `${p2(d.getUTCDate())}/${p2(d.getUTCMonth() + 1)}`;
+  };
+  let seps = "";
+  for (let j = 1; j < n; j++) {
+    if (key(hist.t[j]) === key(hist.t[j - 1])) continue;
+    const xs = x(j);
+    seps += `<line x1="${xs}" y1="0" x2="${xs}" y2="${yBot}" stroke="var(--line-2)" stroke-dasharray="2 4"/>` +
+            `<text x="${xs}" y="${H - 4}" fill="var(--mut)" font-size="9" font-family="monospace" text-anchor="middle">${seplabel(hist.t[j])}</text>`;
+  }
+
   let lines = "";
   for (const c of CCY_ORDER) {
     const s = hist.vals[c];
     if (!s || s.length !== n) continue;
     const pts = s.map((v, j) => `${x(j)},${y(v)}`).join(" ");
-    lines += `<polyline points="${pts}" fill="none" stroke="${CCY_COLORS[c]}" stroke-width="1.6" opacity=".92"/>`;
+    lines += `<polyline points="${pts}" fill="none" stroke="${CCY_COLORS[c]}" stroke-width="1.5" opacity=".92"/>`;
   }
-  const span = hist.t[n - 1] - hist.t[0];
   return `
-    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
-      <rect x="0" y="${yB0}" width="${W}" height="${(yB1 - yB0).toFixed(1)}" fill="rgba(124,133,152,.13)"/>
-      <line x1="0" y1="${yB0}" x2="${W}" y2="${yB0}" stroke="var(--line-2)" stroke-dasharray="3 3"/>
-      <line x1="0" y1="${yB1}" x2="${W}" y2="${yB1}" stroke="var(--line-2)" stroke-dasharray="3 3"/>
-      <line x1="0" y1="${H / 2}" x2="${W}" y2="${H / 2}" stroke="var(--line-2)"/>
-      ${lines}
-    </svg>
+    <div class="css-scroll" id="css-scroll">
+      <svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
+        <rect x="0" y="${yB0}" width="${W}" height="${(yB1 - yB0).toFixed(1)}" fill="rgba(124,133,152,.13)"/>
+        <line x1="0" y1="${yB0}" x2="${W}" y2="${yB0}" stroke="var(--line-2)" stroke-dasharray="3 3"/>
+        <line x1="0" y1="${yB1}" x2="${W}" y2="${yB1}" stroke="var(--line-2)" stroke-dasharray="3 3"/>
+        <line x1="0" y1="${yMid}" x2="${W}" y2="${yMid}" stroke="var(--line-2)"/>
+        ${seps}${lines}
+      </svg>
+    </div>
     <div class="eq-legend">
-      <span>${tlabel(hist.t[0], span)} → ${tlabel(hist.t[n - 1], span)}</span>
+      <span>${hhmm(hist.t[0])} → ${hhmm(hist.t[n - 1])}</span>
       <span>${n} barras · box ±${fmt(box, 2)}</span>
     </div>`;
+}
+
+/* preserva a posição de rolagem entre re-renders (encostado à direita = segue) */
+let cssScrollLeft = null, cssPinRight = true, cssLastTf = "";
+function restoreCssScroll(tf) {
+  const el = $("css-scroll");
+  if (!el) return;
+  if (tf !== cssLastTf) { cssLastTf = tf; cssPinRight = true; cssScrollLeft = null; }
+  el.scrollLeft = cssPinRight ? el.scrollWidth : (cssScrollLeft ?? el.scrollWidth);
+  el.addEventListener("scroll", () => {
+    cssScrollLeft = el.scrollLeft;
+    cssPinRight = el.scrollLeft + el.clientWidth >= el.scrollWidth - 8;
+  }, { passive: true });
 }
 
 function renderCSS(src) {
@@ -225,7 +267,8 @@ function renderCSS(src) {
   const block = data.tfs.find((t) => t.tf === cssTf);
   const box = data.box || 0.2;
   const smax = data.scale_max || 1.0;
-  $("css-chart").innerHTML = cssChart(block.hist, box, smax);
+  $("css-chart").innerHTML = cssChart(block.hist, box, smax, cssTf);
+  restoreCssScroll(cssTf);
   const rows = CCY_ORDER
     .map((c) => ({ c, v: block.vals[c] ?? 0, d: (block.dir || {})[c] ?? 0 }))
     .sort((a, b) => b.v - a.v);
@@ -381,10 +424,127 @@ function render(payload) {
   renderATR(s.atr);
 }
 
+/* ---------- execução (fase 3): dry-run -> confirmação -> execute ---------- */
+const ex = { ccy: "NZD", dir: "sell", rr: 2, risk: 1, tf: "D1", plan: null, kill: false, enabled: false };
+
+async function api(path, body) {
+  const r = await fetch(`${path}?token=${encodeURIComponent(token)}`, body ? {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  } : undefined);
+  return r.json();
+}
+
+function pickerRow(el, label, opts, get, set, fmtOpt = (o) => o) {
+  const html = `<label>${label}</label>` + opts.map((o) =>
+    `<button class="pick ${String(o) === String(get()) ? "on" : ""}" data-v="${o}">${fmtOpt(o)}</button>`).join("");
+  el.innerHTML = html;
+  el.querySelectorAll("button").forEach((b) => b.onclick = () => { set(b.dataset.v); renderExecPickers(); });
+}
+
+function renderExecPickers() {
+  pickerRow($("exec-ccy"), "Moeda", CCY_ORDER, () => ex.ccy, (v) => ex.ccy = v);
+  pickerRow($("exec-dir"), "Lado", ["sell", "buy"], () => ex.dir, (v) => ex.dir = v,
+    (o) => o === "sell" ? "▼ Vender" : "▲ Comprar");
+  pickerRow($("exec-rr"), "RR", [1, 1.5, 2, 3], () => ex.rr, (v) => ex.rr = parseFloat(v), (o) => `${o}:1`);
+  pickerRow($("exec-risk"), "Risco", [0.25, 0.5, 1, 2], () => ex.risk, (v) => ex.risk = parseFloat(v), (o) => `${o}%`);
+  pickerRow($("exec-tf"), "TF orç.", ["D1", "W1"], () => ex.tf, (v) => ex.tf = v);
+}
+
+function execMsg(txt, bad = false) {
+  const el = $("exec-msg");
+  el.innerHTML = txt ? `<span class="${bad ? "stale" : ""}">${txt}</span>` : "";
+}
+
+function renderKill() {
+  const b = $("kill-btn");
+  b.textContent = ex.kill ? "KILL ATIVO" : "KILL";
+  b.className = "kill" + (ex.kill ? " on" : "");
+  $("btn-plan").disabled = ex.kill;
+}
+
+function renderPlan(res) {
+  const el = $("exec-plan");
+  const p = res && res.plan;
+  if (!p) { el.innerHTML = ""; return; }
+  ex.plan = p;
+  const legs = p.legs.map((l) => `
+    <div class="pos">
+      <span><span class="sym">${l.sym}</span> <span class="side-${l.side}">${l.side === "buy" ? "▲ BUY" : "▼ SELL"}</span> ${fmt(l.lot, 2)}</span>
+      <span class="sub2">TP ${fmt(l.tp_pips, 0)}p · SL ${fmt(l.sl_pips, 0)}p</span>
+      <span class="dn">-${fmt(l.risk_money, 2)}</span>
+      <span class="sub">@ ${l.price} · SL ${l.sl} · TP ${l.tp}</span>
+    </div>`).join("");
+  const skipped = (p.skipped || []).map((s) => `<span class="stale">${s.sym}: ${s.reason}</span>`).join(" · ");
+  el.innerHTML = `
+    <div class="plan-head">
+      <span><b>${p.ccy}</b> <span class="side-${p.dir}">${p.dir === "sell" ? "▼ VENDER" : "▲ COMPRAR"}</span>
+        · RR ${fmt(p.rr, 1)}:1 · TF ${p.tf}</span>
+      <span>risco <b class="dn">${fmt(p.risk_total, 2)}</b> (${fmt(p.risk_pct, 2)}%)</span>
+    </div>
+    ${legs}
+    ${skipped ? `<div class="meta">${skipped}</div>` : ""}
+    <button id="btn-exec" class="danger">EXECUTAR ${p.legs.length} ORDENS REAIS</button>`;
+  $("btn-exec").onclick = confirmExecute;
+}
+
+async function doPlan() {
+  execMsg("montando cesta (dry-run)…");
+  $("exec-plan").innerHTML = "";
+  const res = await api("/api/exec/plan", { ccy: ex.ccy, dir: ex.dir, rr: ex.rr, risk_pct: ex.risk, tf: ex.tf });
+  if (!res.ok) { execMsg(`plano falhou: ${res.error || res.stage}`, true); return; }
+  execMsg(`plano pronto — dry-run, NADA foi enviado. Posições abertas em ${ex.ccy}: ${res.plan.open_pairs_ccy}`);
+  renderPlan(res);
+}
+
+async function confirmExecute() {
+  const p = ex.plan;
+  if (!p) return;
+  const txt = `EXECUTAR DE VERDADE?\n\n${p.dir === "sell" ? "VENDER" : "COMPRAR"} cesta ${p.ccy}` +
+    `\n${p.legs.length} ordens a mercado\nrisco total ${fmt(p.risk_total, 2)} (${fmt(p.risk_pct, 2)}% da conta)` +
+    `\nRR ${fmt(p.rr, 1)}:1 · orçamento ${p.tf}`;
+  if (!window.confirm(txt)) { execMsg("execução cancelada."); return; }
+  execMsg("enviando ordens…");
+  const res = await api("/api/exec/execute", { plan_id: p.plan_id, ccy: p.ccy });
+  if (!res.ok) { execMsg(`execução falhou: ${res.error || res.stage}`, true); return; }
+  ex.plan = null;
+  $("exec-plan").innerHTML = "";
+  execMsg(`executado: ${res.filled}/${res.total} ordens preenchidas.`);
+}
+
+async function doClose() {
+  if (!window.confirm(`Fechar TODAS as posições do app na cesta ${ex.ccy}?`)) return;
+  execMsg("fechando cesta…");
+  const res = await api("/api/exec/close", { ccy: ex.ccy });
+  if (res.ok) execMsg(`fechadas ${res.closed} posições de ${ex.ccy}.`);
+  else execMsg(`fechar falhou: ${res.error || res.stage}${res.closed != null ? ` (fechou ${res.closed}, falhou ${res.failed})` : ""}`, true);
+}
+
+async function toggleKill() {
+  const to = !ex.kill;
+  if (to && !window.confirm("Ativar KILL SWITCH? Todo comando de ordem será recusado até desativar.")) return;
+  if (!to && !window.confirm("Desativar o kill switch e voltar a aceitar comandos?")) return;
+  const res = await api("/api/exec/kill", { engaged: to });
+  ex.kill = res.kill;
+  renderKill();
+}
+
+async function initExec() {
+  renderExecPickers();
+  $("btn-plan").onclick = doPlan;
+  $("btn-close").onclick = doClose;
+  $("kill-btn").onclick = toggleKill;
+  try {
+    const st = await api("/api/exec/status");
+    ex.kill = st.kill; ex.enabled = st.exec_enabled;
+    renderKill();
+    if (!st.exec_enabled) execMsg("modo dry-run: execução real desligada (EXEC_ENABLED=0).");
+  } catch (e) { /* backend antigo */ }
+}
+
 /* ---------- boot ---------- */
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
 
 (async () => {
-  if (token && (await tryToken(token).catch(() => false))) connect();
+  if (token && (await tryToken(token).catch(() => false))) { connect(); initExec(); }
   else showGate();
 })();
