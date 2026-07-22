@@ -1,0 +1,7 @@
+[Unit]
+Description=FM App — puxa atualizações do GitHub e reinicia o backend
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=%h/Documentos/fm-app/deploy/update.sh

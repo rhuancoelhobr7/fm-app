@@ -1,0 +1,11 @@
+[Unit]
+Description=FM App — checa o GitHub por atualizações a cada 2 min
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=2min
+# não acumula disparos perdidos enquanto a máquina esteve desligada
+Persistent=false
+
+[Install]
+WantedBy=timers.target
