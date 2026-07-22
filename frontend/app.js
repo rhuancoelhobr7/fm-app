@@ -5,12 +5,18 @@
 
 const $ = (id) => document.getElementById(id);
 const CCY_ORDER = ["USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD"];
+/* mesmas cores das linhas no indicador MT5 (identidade visual) */
+const CCY_COLORS = {
+  USD: "#32e132", EUR: "#1e90ff", GBP: "#ff4a4a", JPY: "#ff4aff",
+  CHF: "#c0c0c0", CAD: "#ffa500", AUD: "#ffd700", NZD: "#00e5e5",
+};
 
 let token = localStorage.getItem("app_token") || "";
 let ws = null;
 let retryMs = 1000;
 let cssTf = localStorage.getItem("css_tf") || "H4";
 let ifmTf = localStorage.getItem("ifm_tf") || "H4";
+let metTf = localStorage.getItem("met_tf") || "M30";
 let last = null;
 
 /* ---------- gate ---------- */
@@ -173,7 +179,40 @@ function renderDay(day) {
     </div>`).join("") : `<div class="empty">Nenhum fechamento hoje.</div>`;
 }
 
-/* ---------- render: CSS ---------- */
+/* ---------- render: CSS (linhas + gauges) ---------- */
+const tlabel = (ts, spanS) => spanS > 3 * 86400
+  ? new Date(ts * 1000).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })
+  : hhmm(ts);
+
+function cssChart(hist, box, smax) {
+  if (!hist || !hist.t || hist.t.length < 2 || !hist.vals) return "";
+  const W = 600, H = 150, P = 4;
+  const n = hist.t.length;
+  const x = (j) => (P + (W - 2 * P) * j / (n - 1)).toFixed(1);
+  const y = (v) => (H / 2 - (Math.max(-smax, Math.min(smax, v)) / smax) * (H / 2 - P)).toFixed(1);
+  const yB0 = y(box), yB1 = y(-box);
+  let lines = "";
+  for (const c of CCY_ORDER) {
+    const s = hist.vals[c];
+    if (!s || s.length !== n) continue;
+    const pts = s.map((v, j) => `${x(j)},${y(v)}`).join(" ");
+    lines += `<polyline points="${pts}" fill="none" stroke="${CCY_COLORS[c]}" stroke-width="1.6" opacity=".92"/>`;
+  }
+  const span = hist.t[n - 1] - hist.t[0];
+  return `
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+      <rect x="0" y="${yB0}" width="${W}" height="${(yB1 - yB0).toFixed(1)}" fill="rgba(124,133,152,.13)"/>
+      <line x1="0" y1="${yB0}" x2="${W}" y2="${yB0}" stroke="var(--line-2)" stroke-dasharray="3 3"/>
+      <line x1="0" y1="${yB1}" x2="${W}" y2="${yB1}" stroke="var(--line-2)" stroke-dasharray="3 3"/>
+      <line x1="0" y1="${H / 2}" x2="${W}" y2="${H / 2}" stroke="var(--line-2)"/>
+      ${lines}
+    </svg>
+    <div class="eq-legend">
+      <span>${tlabel(hist.t[0], span)} → ${tlabel(hist.t[n - 1], span)}</span>
+      <span>${n} barras · box ±${fmt(box, 2)}</span>
+    </div>`;
+}
+
 function renderCSS(src) {
   $("css-meta").innerHTML = metaLine(src, "CSS");
   const data = src && src.data;
@@ -186,6 +225,7 @@ function renderCSS(src) {
   const block = data.tfs.find((t) => t.tf === cssTf);
   const box = data.box || 0.2;
   const smax = data.scale_max || 1.0;
+  $("css-chart").innerHTML = cssChart(block.hist, box, smax);
   const rows = CCY_ORDER
     .map((c) => ({ c, v: block.vals[c] ?? 0, d: (block.dir || {})[c] ?? 0 }))
     .sort((a, b) => b.v - a.v);
@@ -201,7 +241,7 @@ function renderCSS(src) {
     const arrow = d > 0 ? "↑" : d < 0 ? "↓" : "·";
     return `
       <div class="ccy-row">
-        <span class="code">${c}</span>
+        <span class="code" style="color:${CCY_COLORS[c]}">${c}</span>
         <div class="gauge">
           <div class="track"></div>
           <div class="boxzone" style="left:${50 - boxPct}%;width:${2 * boxPct}%"></div>
@@ -245,10 +285,65 @@ function renderIFM(src) {
     const col = v >= 55 ? "var(--up)" : v <= 45 ? "var(--dn)" : "var(--mut)";
     return `
       <div class="ifm-row">
-        <span class="code">${c}</span>
+        <span class="code" style="color:${CCY_COLORS[c]}">${c}</span>
         <div class="bar"><i style="width:${Math.max(2, Math.min(100, v))}%;background:${col}"></i></div>
         <span class="val">${fmt(v, 1)}</span>
       </div>`;
+  }).join("");
+
+  renderMetrics(data);
+}
+
+/* ---------- render: métricas-Z (IFM) ---------- */
+const metNum = (v, d, sign = true) => (v == null ? "—" : (sign && v > 0 ? "+" : "") + fmt(v, d));
+const metCls = (v) => (v == null ? "nd" : v >= 0 ? "up" : "dn");
+
+function renderMetrics(data) {
+  const m = data && data.metrics;
+  const wrap = $("met-wrap");
+  if (!m || !m.tfs || !m.tfs.length) { wrap.style.display = "none"; return; }
+  wrap.style.display = "";
+
+  const tfs = m.tfs.map((t) => t.tf);
+  if (!tfs.includes(metTf)) metTf = tfs.includes("M30") ? "M30" : tfs[0];
+  tfTabs($("met-tabs"), tfs, metTf, (tf) => { metTf = tf; localStorage.setItem("met_tf", tf); render(last); });
+
+  const blk = m.tfs.find((t) => t.tf === metTf);
+  const thr = m.thr || { zs: 1, zvel: 2, cesta: 5 };
+  const cut = m.score_cut ?? 3.4;
+  const rows = CCY_ORDER
+    .map((c) => ({ c, r: (blk.rows || {})[c] || {}, g: (m.by_ccy || {})[c] || {} }))
+    .sort((a, b) => ((b.r.s ?? -1e9) - (a.r.s ?? -1e9)));
+
+  $("met-body").innerHTML = rows.map(({ c, r, g }, i) => {
+    const side = r.s == null ? 0 : Math.sign(r.s - 50);
+    const rowCls = r.cand ? (side > 0 ? "met-cand-up" : "met-cand-dn")
+      : r.alerta ? (blk.tarde ? "met-al-late" : side > 0 ? "met-al-up" : "met-al-dn") : "";
+    const zvelCls = r.zvel != null && Math.abs(r.zvel) >= thr.zvel ? "gold" : metCls(r.zvel);
+    const zhistCls = g.zhist != null && Math.abs(g.zhist) >= 2 ? "gold" : metCls(g.zhist);
+    const zmovCls = g.leader ? "gold" : metCls(g.zmov);
+    const acelArr = r.acel == null ? "" : r.acel >= 0 ? "↑" : "↓";
+    const mtf = r.mtf == null ? "—"
+      : (side >= 0 ? "▲".repeat(r.mtf) + "△".repeat(4 - r.mtf)
+                   : "▼".repeat(r.mtf) + "▽".repeat(4 - r.mtf));
+    const diaCls = g.consumo == null ? "nd"
+      : g.consumo >= 75 ? "dn" : g.consumo >= 50 ? "gold" : g.consumo >= 25 ? "nd" : "up";
+    return `
+      <tr class="${rowCls}">
+        <td class="rk">${i + 1}</td>
+        <td class="ccy" style="color:${CCY_COLORS[c]}">${c}</td>
+        <td class="${side > 0 ? "up" : side < 0 ? "dn" : "nd"}">${r.s == null ? "—" : fmt(r.s, 1) + (side >= 0 ? "▲" : "▼")}</td>
+        <td class="${metCls(r.zs)}">${metNum(r.zs, 2)}</td>
+        <td class="${metCls(r.vel)}">${metNum(r.vel, 1)}</td>
+        <td class="${zvelCls}">${metNum(r.zvel, 2)}</td>
+        <td class="${metCls(r.acel)}">${metNum(r.acel, 1)}${acelArr}</td>
+        <td class="${zmovCls}">${g.leader && g.zmov != null ? "★" : ""}${metNum(g.zmov, 2)}</td>
+        <td class="${zhistCls}">${metNum(g.zhist, 2)}</td>
+        <td class="nd">${r.cesta == null ? "—" : `${r.cesta}/${g.cesta_tot ?? 7}`}</td>
+        <td class="${r.veto ? "dn" : side > 0 ? "up" : side < 0 ? "dn" : "nd"}">${r.veto ? "✕ " : ""}${mtf}</td>
+        <td class="${diaCls}">${g.consumo == null ? "—" : fmt(Math.min(g.consumo, 999), 0) + "%"}</td>
+        <td class="${g.score != null && g.score >= cut ? "gold" : "nd"}">${metNum(g.score, 1, false)}</td>
+      </tr>`;
   }).join("");
 }
 

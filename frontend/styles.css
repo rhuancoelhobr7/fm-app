@@ -46,6 +46,7 @@ main { padding: 14px 12px; display: grid; gap: 14px; max-width: 720px; margin: 0
   border: 1px solid var(--line);
   border-radius: 14px;
   padding: 14px;
+  min-width: 0; /* deixa o card encolher no grid; tabelas rolam DENTRO dele */
 }
 .card-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; }
 .card-head h2 { font-size: 13px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
@@ -120,6 +121,10 @@ main { padding: 14px 12px; display: grid; gap: 14px; max-width: 720px; margin: 0
 .gauge .fill.neg { background: var(--dn); }
 .gauge .fill.inbox { opacity: .38; }
 
+/* ---- CSS: gráfico de linhas ---- */
+.css-chart svg { width: 100%; height: 140px; display: block; background: rgba(0,0,0,.18); border-radius: 8px; }
+.css-chart { margin-bottom: 10px; }
+
 /* ---- IFM ---- */
 .ml-card {
   display: grid; grid-template-columns: 1fr auto auto auto;
@@ -141,6 +146,25 @@ main { padding: 14px 12px; display: grid; gap: 14px; max-width: 720px; margin: 0
 .ifm-row .val { font-family: var(--mono); font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; }
 .bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
 .bar i { display: block; height: 100%; border-radius: 3px; }
+
+/* ---- IFM: métricas-Z ---- */
+.met-head { display: flex; justify-content: space-between; align-items: center; margin: 14px 0 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+.met-head h3 { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
+.met-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 0 -14px; padding: 0 14px; }
+.met-table { border-collapse: collapse; font-family: var(--mono); font-size: 11px; font-variant-numeric: tabular-nums; min-width: 640px; width: 100%; }
+.met-table th { font-size: 9.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--mut); text-align: right; padding: 4px 5px; font-weight: 600; position: sticky; top: 0; }
+.met-table th:nth-child(-n+2), .met-table td:nth-child(-n+2) { text-align: left; }
+.met-table td { padding: 6px 5px; text-align: right; border-top: 1px solid var(--line); white-space: nowrap; }
+.met-table td.rk { color: var(--mut); font-size: 10px; }
+.met-table td.ccy { font-weight: 700; }
+.met-table .nd { color: var(--mut); }
+.met-table .gold { color: var(--warn); font-weight: 700; }
+/* fundos de linha: mesmos estados do painel MT5 (candidata forte / alerta suave) */
+tr.met-cand-up td { background: rgba(24, 98, 48, .40); }
+tr.met-cand-dn td { background: rgba(110, 36, 36, .40); }
+tr.met-al-up td   { background: rgba(26, 66, 44, .22); }
+tr.met-al-dn td   { background: rgba(76, 34, 36, .22); }
+tr.met-al-late td { background: rgba(64, 60, 38, .25); }
 
 /* ---- ATR ---- */
 .atr-table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 12px; font-variant-numeric: tabular-nums; }

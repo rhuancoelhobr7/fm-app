@@ -72,10 +72,17 @@ inteiro. Não introduzir bundler/framework sem o usuário pedir.
 
 ## Formato dos estados (contrato entre MQL e Python)
 
-- `css_state.json`: `{ts, box, scale_max, tfs:[{tf, good, vals:{USD..NZD}, dir:{USD..NZD}}]}`
-  — slope TMA normalizado, barra fechada (kShift=1), 5 TFs do painel.
+- `css_state.json`: `{ts, box, scale_max, tfs:[{tf, good, vals:{USD..NZD},
+  dir:{USD..NZD}, hist:{t:[48 ts], vals:{USD..NZD:[48]}}}]}` — slope TMA
+  normalizado, barra fechada (kShift=1), 5 TFs do painel; `hist` são as
+  48 barras fechadas mais recentes (plotagem das linhas no app).
 - `ifm_state.json`: `{ts, active:{sym,ifm,rank,conf}, gate_rank, gate_conf,
-  tfs:[{tf, good, vals:{USD..NZD}}]}` — força 0–100 (50 = neutro), H1/H4/D1.
+  tfs:[{tf, good, vals:{USD..NZD}}], metrics:{vel_k, zvel_n,
+  thr:{zs,zvel,cesta}, late_hour, score_cut, by_ccy:{CCY:{zmov, zhist,
+  consumo, score, rank_h1, cesta_tot, leader}}, tfs:[{tf, tarde,
+  rows:{CCY:{s, zs, vel, zvel, acel, cesta, mtf, veto, cand, alerta}}}]}}`
+  — força 0–100 (50 = neutro) em H1/H4/D1 + vista MÉTRICAS-Z completa
+  (M5..D1, mesmos números do RenderMetrics; NaN vira null).
 - `atr_state.json`: `{ts, tf, windows, warn_pct, danger_pct,
   rows:[{sym, ok, orc, andou, saldo, net, pips, uso, status}]}`.
 

@@ -2015,8 +2015,155 @@ void OnDeinit(const int reason)
 
 
 //+------------------------------------------------------------------+
+//| Export: numero JSON que vira null quando EMPTY_VALUE (NaN do painel) |
+//+------------------------------------------------------------------+
+string SE_NumN(double v, int digits)
+{
+   if(v == EMPTY_VALUE || !MathIsValidNumber(v)) return "null";
+   return DoubleToString(v, digits);
+}
+
+//+------------------------------------------------------------------+
+//| Export: bloco METRICAS-Z completo — mesmos numeros da vista        |
+//| MÉTRICAS do painel (RenderMetrics), replicados a partir dos      |
+//| g_met* ja calculados pelo MetRebuild. NADA e recalculado com     |
+//| formula propria: zS transversal, cand/alerta, veto, mtf e tarde  |
+//| seguem linha a linha o render. NaN (EMPTY_VALUE) vira null.      |
+//+------------------------------------------------------------------+
+string SE_MetricsJson()
+{
+   if(g_metDirty) MetRebuild();
+
+   int rankH1[8]; MetRankH1(rankH1);
+
+   int movLeader = -1;
+   for(int c = 0; c < 8; c++)
+      if(g_metZMov[c] != EMPTY_VALUE &&
+         (movLeader < 0 || MathAbs(g_metZMov[c]) > MathAbs(g_metZMov[movLeader])))
+         movLeader = c;
+
+   // por moeda (independe da aba de TF)
+   string byCcy = "";
+   for(int c = 0; c < 8; c++)
+   {
+      if(c > 0) byCcy += ",";
+      byCcy += "\"" + g_cur[c] + "\":{"
+             + "\"zmov\":"     + SE_NumN(g_metZMov[c], 2)
+             + ",\"zhist\":"   + SE_NumN(g_metZMovH[c], 2)
+             + ",\"consumo\":" + SE_NumN(g_metConsumo[c], 1)
+             + ",\"score\":"   + SE_NumN(g_metScore[c], 1)
+             + ",\"rank_h1\":" + IntegerToString(rankH1[c])
+             + ",\"cesta_tot\":" + IntegerToString(g_cnt[c])
+             + ",\"leader\":"  + (c == movLeader ? "true" : "false") + "}";
+   }
+
+   string tfsBody = "";
+   for(int t = 0; t < MET_TFN; t++)
+   {
+      // z transversal: mesma regra do render (media/sigma com >= 4 moedas)
+      double xsMean = 50.0, xsSd = 0.0;
+      {
+         int m = 0; double sum = 0, ss = 0;
+         for(int c = 0; c < 8; c++)
+         {
+            double sv = g_metS[c][t][MET_RING-1];
+            if(MetIsNan(sv)) continue;
+            sum += sv; ss += sv*sv; m++;
+         }
+         if(m >= 4) { xsMean = sum/m; xsSd = MathSqrt(MathMax(ss/m - xsMean*xsMean, 0.0)); }
+      }
+
+      // relogio do ALERTA (tarde) — mesma regra do render
+      bool tarde = false;
+      if(g_pairsN > 0)
+      {
+         datetime aOpen = iTime(g_pair[0], g_metTFs[t], MetAnchorShift(g_pair[0], g_metTFs[t]));
+         if(aOpen > 0)
+         {
+            long secC = ((long)aOpen + PeriodSeconds(g_metTFs[t])) % 86400;
+            tarde = ((int)(secC / 3600) >= InpLateHour);
+         }
+      }
+
+      string rows = "";
+      for(int c = 0; c < 8; c++)
+      {
+         double serie[MET_RING];
+         for(int j = 0; j < MET_RING; j++) serie[j] = g_metS[c][t][j];
+         double s0    = serie[MET_RING-1];
+         double vel   = MetVel(serie, InpMetVelK);
+         double acel  = MetAcel(serie, InpMetVelK);
+         double zvel  = MetZVel(serie, InpMetVelK, InpZVelN);
+         double zS    = (MetIsNan(s0) || xsSd < 1e-9) ? EMPTY_VALUE : (s0 - xsMean) / xsSd;
+         double cesta = g_metCesta[c][t];
+
+         double sH1 = g_metS[c][TF_H1_IDX][MET_RING-1];
+         int refSide = MetIsNan(sH1) ? 0 : MetSign(sH1 - 50.0);
+         int mtfSign = -1;
+         if(refSide != 0)
+         {
+            mtfSign = 0;
+            for(int t2 = TF_M30_IDX; t2 <= TF_D1_IDX; t2++)
+            {
+               double sv = g_metS[c][t2][MET_RING-1];
+               if(!MetIsNan(sv) && MetSign(sv - 50.0) == refSide) mtfSign++;
+            }
+         }
+
+         double sr6H4[MET_RING], sr6D1[MET_RING];
+         for(int j = 0; j < MET_RING; j++)
+         { sr6H4[j] = g_metS[c][TF_H4_IDX][j]; sr6D1[j] = g_metS[c][TF_D1_IDX][j]; }
+         double vH4 = MetVel(sr6H4, 6), vD1 = MetVel(sr6D1, 6);
+         bool vetoOn = false;
+         if(refSide != 0 && !MetIsNan(vH4) && !MetIsNan(vD1))
+         {
+            int rSided = (refSide > 0) ? rankH1[c] : (9 - rankH1[c]);
+            if(rSided <= 2)
+               vetoOn = (refSide > 0) ? (vH4 < 0 && vD1 < 0) : (vH4 > 0 && vD1 > 0);
+         }
+
+         bool cand = !MetIsNan(zvel) && MathAbs(zvel) >= InpZThrVel &&
+                     !MetIsNan(zS) && MathAbs(zS) >= InpZThrS &&
+                     !MetIsNan(cesta) && cesta * g_cnt[c] >= InpMetThrCesta - 1e-9 &&
+                     !MetIsNan(s0) && MetSign(s0 - 50.0) != 0;
+         bool alerta = !cand && !MetIsNan(zS) && MathAbs(zS) >= InpZThrS &&
+                       !MetIsNan(s0) && MetSign(s0 - 50.0) != 0;
+
+         if(c > 0) rows += ",";
+         rows += "\"" + g_cur[c] + "\":{"
+               + "\"s\":"       + SE_NumN(s0, 1)
+               + ",\"zs\":"     + SE_NumN(zS, 2)
+               + ",\"vel\":"    + SE_NumN(vel, 1)
+               + ",\"zvel\":"   + SE_NumN(zvel, 2)
+               + ",\"acel\":"   + SE_NumN(acel, 1)
+               + ",\"cesta\":"  + (MetIsNan(cesta) ? "null"
+                                   : IntegerToString((int)MathRound(cesta * g_cnt[c])))
+               + ",\"mtf\":"    + (mtfSign < 0 ? "null" : IntegerToString(mtfSign))
+               + ",\"veto\":"   + (vetoOn ? "true" : "false")
+               + ",\"cand\":"   + (cand ? "true" : "false")
+               + ",\"alerta\":" + (alerta ? "true" : "false") + "}";
+      }
+      if(t > 0) tfsBody += ",";
+      tfsBody += "{\"tf\":\"" + g_metTfName[t] + "\",\"tarde\":" + (tarde ? "true" : "false") +
+                 ",\"rows\":{" + rows + "}}";
+   }
+
+   return "\"metrics\":{"
+        + "\"vel_k\":"    + IntegerToString(InpMetVelK)
+        + ",\"zvel_n\":"  + IntegerToString(InpZVelN)
+        + ",\"thr\":{\"zs\":"   + SE_Num(InpZThrS, 2)
+        +        ",\"zvel\":"   + SE_Num(InpZThrVel, 2)
+        +        ",\"cesta\":"  + IntegerToString(InpMetThrCesta) + "}"
+        + ",\"late_hour\":" + IntegerToString(InpLateHour)
+        + ",\"score_cut\":" + SE_Num(SCORE_CUT, 2)
+        + ",\"by_ccy\":{" + byCcy + "}"
+        + ",\"tfs\":[" + tfsBody + "]}";
+}
+
+//+------------------------------------------------------------------+
 //| Export: exporta forca IFM por moeda (H1/H4/D1) + estado do par ativo |
-//| (ML: IFM/Rank/Conf). Chamado apos cada Compute() ao vivo.        |
+//| (ML: IFM/Rank/Conf) + bloco METRICAS-Z. Chamado apos cada        |
+//| Compute() ao vivo.                                               |
 //+------------------------------------------------------------------+
 void SE_ExportIFM()
 {
@@ -2044,7 +2191,8 @@ void SE_ExportIFM()
               ",\"conf\":" + SE_Num(g_activeConf, 1) + "}" +
               ",\"gate_rank\":" + IntegerToString(InpGateRank) +
               ",\"gate_conf\":" + IntegerToString(InpGateConf) +
-              ",\"tfs\":[" + body + "]}";
+              ",\"tfs\":[" + body + "]" +
+              "," + SE_MetricsJson() + "}";
    SE_WriteJson("ifm_state.json", j);
 }
 

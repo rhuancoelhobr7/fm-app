@@ -1119,7 +1119,73 @@ int OnInit()
 void OnDeinit(const int reason){ EventKillTimer(); Comment(""); ObjectsDeleteAll(0,PFX); }
 //+------------------------------------------------------------------+
 //+------------------------------------------------------------------+
-//| Export: exporta forca por moeda nos 5 TFs do painel + direcao (k=3). |
+//| Export: serie da MESMA forca do ComputeAt p/ shifts 1..SE_HIST     |
+//| (barras fechadas), numa passada por par: CopyClose/TMA/norm UMA  |
+//| vez e o z por shift — formula IDENTICA, so o laco muda de lugar. |
+//| norm e TMA independem do kShift no ComputeAt (ATRrel/Vol ancoram |
+//| no indice 0 com janela fixa), entao 1 norm por par reproduz      |
+//| ComputeAt(tf,k) para todo k. out achatado: out[c*SE_HIST+j],     |
+//| j=0 = mais antigo (shift SE_HIST) ... j=SE_HIST-1 (shift 1).     |
+//+------------------------------------------------------------------+
+#define SE_HIST 48
+
+int SE_ComputeSeries(ENUM_TIMEFRAMES tf, double &out[], long &tt[])
+{
+   int N = SE_HIST;
+   ArrayResize(out, 8*N); ArrayInitialize(out, 0.0);
+   ArrayResize(tt, N);    ArrayInitialize(tt, 0);
+   double acc[]; ArrayResize(acc, 8*N); ArrayInitialize(acc, 0.0);
+
+   int W = 2*InpMAPeriod + InpSlope + MathMax(InpVolWin,InpATRPeriod) + 16;  // mesmo W do ComputeAt
+   int WN = W + N;
+   double rs = MathSqrt((double)InpSlope);
+   datetime anchor=AnchorTime();
+   bool useAnchor=(InpSyncBars || gReplayTime>0) && anchor>0;
+
+   int good=0;
+   for(int p=0;p<gPairsN;p++)
+   {
+      double cl[]; ArraySetAsSeries(cl,true);
+      int copied;
+      if(useAnchor) copied=CopyClose(gPair[p],tf,anchor,WN,cl);
+      else          copied=CopyClose(gPair[p],tf,0,WN,cl);
+      if(copied < InpMAPeriod+InpSlope+1+3) continue;
+      double norm;
+      if(InpUseATR) norm=ATRrel(cl,copied,InpATRPeriod)*rs;
+      else          norm=Vol(cl, MathMin(InpVolWin,copied-1))*rs;
+      double tma[]; TMA(cl,copied,InpMAPeriod,tma);
+      good++;
+      for(int k=1;k<=N;k++)
+      {
+         if(k+InpSlope>copied-1) continue;
+         double prev=tma[k+InpSlope]; if(prev==0) continue;
+         double price=cl[k]; if(price==0) continue;
+         double z=((tma[k]-prev)/price)/(norm+1e-12);
+         double v=Clamp(z*InpScale,-(InpScaleMax-0.02),(InpScaleMax-0.02));
+         int j=N-k;
+         acc[gBaseIdx[p]*N+j]  += v;
+         acc[gQuoteIdx[p]*N+j] -= v;
+      }
+   }
+   for(int c=0;c<8;c++)
+      for(int j=0;j<N;j++)
+         out[c*N+j]=(cnt[c]>0)?acc[c*N+j]/cnt[c]:0;
+
+   // tempos das barras fechadas (o 1o par detectado da a grade do TF)
+   if(gPairsN>0)
+   {
+      datetime tArr[]; ArraySetAsSeries(tArr,true);
+      int ct;
+      if(useAnchor) ct=CopyTime(gPair[0],tf,anchor,N+1,tArr);
+      else          ct=CopyTime(gPair[0],tf,0,N+1,tArr);
+      for(int k=1;k<=N;k++) if(k<ct) tt[N-k]=(long)tArr[k];
+   }
+   return good;
+}
+
+//+------------------------------------------------------------------+
+//| Export: exporta forca por moeda nos 5 TFs do painel + direcao (k=3) |
+//| + serie historica (SE_HIST barras fechadas) p/ plotar as linhas. |
 //| Barra FECHADA (kShift=1), mesma formula do painel. Nao exporta   |
 //| em replay (valores ancorados no passado).                        |
 //+------------------------------------------------------------------+
@@ -1140,9 +1206,31 @@ void SE_ExportCSS()
          vals += "\"" + cur[c] + "\":" + SE_Num(V[c], 4);
          dirs += "\"" + cur[c] + "\":" + IntegerToString(dir[c]);
       }
+
+      double serie[]; long st[];
+      SE_ComputeSeries(tfs[t], serie, st);
+      string times = "", lines = "";
+      for(int j = 0; j < SE_HIST; j++)
+      {
+         if(j > 0) times += ",";
+         times += IntegerToString(st[j]);
+      }
+      for(int c = 0; c < 8; c++)
+      {
+         if(c > 0) lines += ",";
+         string pts = "";
+         for(int j = 0; j < SE_HIST; j++)
+         {
+            if(j > 0) pts += ",";
+            pts += SE_Num(serie[c*SE_HIST+j], 3);
+         }
+         lines += "\"" + cur[c] + "\":[" + pts + "]";
+      }
+
       if(body != "") body += ",";
       body += "{\"tf\":\"" + SE_TfName(tfs[t]) + "\",\"good\":" + IntegerToString(good) +
-              ",\"vals\":{" + vals + "},\"dir\":{" + dirs + "}}";
+              ",\"vals\":{" + vals + "},\"dir\":{" + dirs + "}" +
+              ",\"hist\":{\"t\":[" + times + "],\"vals\":{" + lines + "}}}";
    }
    string j = "{" + SE_Head() +
               ",\"box\":" + SE_Num(InpBox, 2) +
