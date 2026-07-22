@@ -29,46 +29,61 @@
 
 ## 2. Backend
 
-```bat
+Esta máquina usa `uv` (não tem `python3-venv`):
+
+```bash
 cd backend
-pip install -r requirements.txt
-copy .env.example .env
+uv venv .venv
+uv pip install -p .venv/bin/python -r requirements-dev.txt
+cp .env.example .env
 ```
 
 Editar `.env`:
 
-- `MT5_FILES_DIR` = caminho completo até `...\MQL5\Files\app_state`
-  (a pasta que você viu no passo 1.6).
+- `MT5_FILES_DIR` = pasta `app_state` do MT5. Neste PC (Wine portátil):
+  `/home/rhuan/.wine/drive_c/Program Files/MetaTrader 5/MQL5/Files/app_state`
 - `API_TOKEN` = gere algo longo:
   `python -c "import secrets;print(secrets.token_urlsafe(32))"`
 - `MOCK=0`
+- `EXEC_ENABLED=1` só quando for operar de verdade (0 = só dry-run).
 
-Rodar: dois cliques em `run.bat`. Teste local no navegador do PC:
-`http://localhost:8420` → colar o token → painéis ao vivo.
+Rodar como **serviço systemd de usuário** (sobe junto com a sessão, reinicia
+sozinho) — `~/.config/systemd/user/fm-app.service` já está versionado no
+espírito do run.bat:
 
-Inicialização automática: criar atalho do `run.bat` em
-`shell:startup` (Win+R), ou tarefa no Agendador de Tarefas
-("Ao iniciar sessão", executar em `backend\`).
+```bash
+systemctl --user daemon-reload
+systemctl --user enable --now fm-app.service
+systemctl --user status fm-app.service      # active (running)
+```
+
+Teste local: `curl -s "http://localhost:8420/api/ping?token=SEU_TOKEN"` → `{"ok":true}`.
+(`run.bat` continua servindo pro caso Windows nativo.)
 
 ## 3. Tailscale (acesso de qualquer lugar)
 
-1. Instalar Tailscale no PC e no iPhone, logar na mesma conta.
-2. No PC, HTTPS válido pro PWA:
+Tailscale já instalado; este PC (`rhuan-x99`) e o iPhone (`iphone-13`) já
+estão no mesmo tailnet (`tail952c1e.ts.net`).
 
-```bat
-tailscale serve --bg 8420
+1. **Habilitar o Serve/HTTPS no tailnet** (uma vez, no admin — abre no
+   navegador logado): `https://login.tailscale.com/f/serve`. Sem isso o
+   passo abaixo responde "Serve is not enabled on your tailnet".
+2. Publicar o backend com HTTPS válido (cert do próprio Tailscale, que o
+   service worker/PWA do iOS exige):
+
+```bash
+tailscale serve --bg --https=443 localhost:8420
+tailscale serve status     # deve listar https://rhuan-x99.tail952c1e.ts.net -> 127.0.0.1:8420
 ```
 
-Isso publica `https://SEU-PC.SEU-TAILNET.ts.net` → `localhost:8420`,
-com certificado válido (necessário pro service worker/PWA no iOS).
-Só dispositivos do SEU tailnet alcançam — nada fica exposto à internet.
-
-3. (Recomendado) No admin do Tailscale, ACL restringindo a porta ao seu iPhone.
+Só dispositivos do seu tailnet alcançam — nada exposto à internet pública.
+Como o backend escuta em `127.0.0.1`, o Tailscale é a **única** porta de
+entrada (nem a LAN vê a 8420 direto).
 
 ## 4. iPhone
 
 1. Com o Tailscale do iPhone LIGADO, abrir no Safari:
-   `https://SEU-PC.SEU-TAILNET.ts.net`
+   `https://rhuan-x99.tail952c1e.ts.net`
 2. Colar o token (fica salvo no aparelho).
 3. Compartilhar → **Adicionar à Tela de Início**. Pronto: abre como app,
    tela cheia, ícone próprio.
@@ -79,6 +94,8 @@ Só dispositivos do SEU tailnet alcançam — nada fica exposto à internet.
 |---|---|
 | Painel "sem dados" | Indicador _EXP não está num gráfico / caminho `MT5_FILES_DIR` errado |
 | Painel "DESATUALIZADO" | Terminal MT5 fechado, ou mercado fechado (CSS/ATR param de recalcular) |
-| Conta "offline" | Terminal fechado, ou `MetaTrader5` pip não instalado no mesmo Python |
+| Conta "offline" | Serviço `AccountExport` não iniciado / terminal fechado |
+| Execução "EA não respondeu" | `OrderBridge` não está num gráfico com AutoTrading ligado (1º plano ~30s) |
 | App não abre fora de casa | Tailscale desligado no iPhone |
-| 401 | Token do `.env` ≠ token salvo no app (limpar em Ajustes do site) |
+| `tailscale serve` diz "not enabled" | Habilitar o Serve no admin (passo 3.1) |
+| 401 | Token do `.env` ≠ token salvo no app (limpar dados do site no Safari) |

@@ -68,6 +68,7 @@ mql5/Indicators/*_EXP.mq5           indicadores patchados (canônicos do projeto
 mql5/Services/AccountExport.mq5     serviço: conta+posições+fechados do dia
 mql5/Experts/OrderBridge.mq5        EA fase 3: executa comandos de app_cmd/
 backend/app/exec_bridge.py         fase 3: kill switch, gates, protocolo
+deploy/fm-app.service              systemd --user (backend sempre no ar)
 backend/app/config.py              settings (.env)
 backend/app/state_reader.py        lê/funde app_state/*.json (tolera parcial)
 backend/app/mt5_client.py          conta+posições (read-only nesta fase)
