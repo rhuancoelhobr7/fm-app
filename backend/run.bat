@@ -1,4 +1,6 @@
 @echo off
+rem Backend do FM App (Windows). --reload faz o uvicorn recarregar o codigo
+rem sozinho quando o auto-update (deploy\update.bat) faz git pull.
 cd /d %~dp0
-python -m uvicorn app.main:app --host 0.0.0.0 --port 8420
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8420 --reload --reload-dir app
 pause
