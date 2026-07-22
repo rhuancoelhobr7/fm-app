@@ -67,6 +67,7 @@ function connect() {
 const fmt = (v, d = 2) => (v == null ? "—" : Number(v).toLocaleString("pt-BR", { minimumFractionDigits: d, maximumFractionDigits: d }));
 const signed = (v, d = 2) => (v > 0 ? "+" : "") + fmt(v, d);
 const cls = (v) => (v > 0 ? "up" : v < 0 ? "dn" : "");
+const hhmm = (ts) => new Date(ts * 1000).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 
 function metaLine(src, label) {
   if (!src || !src.ok) return `<span class="stale">${label}: sem dados</span>`;
@@ -116,6 +117,60 @@ function renderAccount(acc) {
       <span class="${cls(pos.profit)}">${signed(pos.profit)}</span>
       <span class="sub">SL ${pos.sl ? fmt(pos.sl, 5) : "—"} · TP ${pos.tp ? fmt(pos.tp, 5) : "—"}</span>
     </div>`).join("");
+}
+
+/* ---------- render: dia (fase 2) ---------- */
+function eqSvg(pts) {
+  if (!pts || pts.length < 2) return `<div class="empty">Coletando equity…</div>`;
+  const W = 600, H = 110, P = 6;
+  const vs = pts.map((p) => p[1]);
+  const t0 = pts[0][0], t1 = pts[pts.length - 1][0];
+  let lo = Math.min(...vs), hi = Math.max(...vs);
+  if (hi - lo < 1e-9) { hi += 1; lo -= 1; }
+  const x = (t) => (P + (W - 2 * P) * (t - t0) / (t1 - t0)).toFixed(1);
+  const y = (v) => (P + (H - 2 * P) * (1 - (v - lo) / (hi - lo))).toFixed(1);
+  const line = pts.map((p) => `${x(p[0])},${y(p[1])}`).join(" ");
+  const first = vs[0], lastV = vs[vs.length - 1];
+  const col = lastV >= first ? "var(--up)" : "var(--dn)";
+  return `
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+      <polygon points="${x(t0)},${H - P} ${line} ${x(t1)},${H - P}" fill="${col}" opacity=".08"/>
+      <polyline points="${line}" fill="none" stroke="${col}" stroke-width="2"/>
+      <circle cx="${x(t1)}" cy="${y(lastV)}" r="3" fill="${col}"/>
+    </svg>
+    <div class="eq-legend">
+      <span>${hhmm(t0)} → ${hhmm(t1)}</span>
+      <span>min ${fmt(lo)} · max ${fmt(hi)}</span>
+      <span class="${cls(lastV - first)}">${fmt(lastV)}</span>
+    </div>`;
+}
+
+function renderDay(day) {
+  if (!day) return;
+  $("day-date").textContent = day.date || "—";
+  $("eq-chart").innerHTML = eqSvg(day.equity_curve);
+
+  const chips = (list) => list.map((b) => `
+    <span class="chip">
+      <b>${b.ccy}</b>
+      <i class="side-${b.dir}">${b.dir === "buy" ? "▲" : "▼"}</i>
+      <span class="${cls(b.pnl)}">${signed(b.pnl)}</span>
+      <em>${b.pairs}p</em>
+    </span>`).join("");
+  const parts = [];
+  if ((day.baskets_open || []).length) parts.push(`<div class="bk-row"><label>Abertas</label>${chips(day.baskets_open)}</div>`);
+  if ((day.baskets_closed || []).length) parts.push(`<div class="bk-row"><label>Fechadas</label>${chips(day.baskets_closed)}</div>`);
+  $("baskets").innerHTML = parts.join("") || `<div class="empty">Nenhuma cesta hoje.</div>`;
+
+  const tot = $("day-total");
+  tot.textContent = signed(day.closed_total);
+  tot.className = cls(day.closed_total);
+  $("day-closed").innerHTML = (day.closed || []).length ? day.closed.map((d) => `
+    <div class="pos">
+      <span><span class="sym">${d.symbol}</span> <span class="side-${d.type}">${d.type === "buy" ? "▲ BUY" : "▼ SELL"}</span> ${fmt(d.volume, 2)}</span>
+      <span class="sub2">${hhmm(d.time)}</span>
+      <span class="${cls(d.profit)}">${signed(d.profit)}</span>
+    </div>`).join("") : `<div class="empty">Nenhum fechamento hoje.</div>`;
 }
 
 /* ---------- render: CSS ---------- */
@@ -225,6 +280,7 @@ function render(payload) {
   if (!payload) return;
   const s = payload.state && payload.state.sources ? payload.state.sources : {};
   renderAccount(payload.account);
+  renderDay(payload.day);
   renderCSS(s.css);
   renderIFM(s.ifm);
   renderATR(s.atr);

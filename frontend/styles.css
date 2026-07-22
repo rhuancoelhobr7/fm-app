@@ -71,6 +71,27 @@ main { padding: 14px 12px; display: grid; gap: 14px; max-width: 720px; margin: 0
 .dn { color: var(--dn); }
 .empty { color: var(--mut); font-size: 12px; padding: 8px 2px; }
 
+/* ---- Dia (fase 2) ---- */
+.eq-chart svg { width: 100%; height: 96px; display: block; }
+.eq-legend { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 10.5px; color: var(--mut); margin: 4px 0 8px; font-variant-numeric: tabular-nums; }
+.bk-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 4px 0; }
+.bk-row > label { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--mut); width: 64px; flex: none; }
+.chip {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-family: var(--mono); font-size: 12px; font-variant-numeric: tabular-nums;
+  border: 1px solid var(--line-2); border-radius: 8px; padding: 3px 8px;
+}
+.chip b { font-weight: 700; }
+.chip i { font-style: normal; font-size: 11px; }
+.chip em { font-style: normal; color: var(--mut); font-size: 10px; }
+.day-head {
+  display: flex; justify-content: space-between; align-items: center;
+  margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line);
+}
+.day-head label { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--mut); }
+.day-head b { font-family: var(--mono); font-size: 13px; font-variant-numeric: tabular-nums; }
+.pos .sub2 { color: var(--mut); font-size: 11px; }
+
 /* ---- Abas de TF ---- */
 .tf-tabs { display: flex; gap: 4px; }
 .tf-tabs button {

@@ -60,6 +60,7 @@ mql5/Indicators/*_EXP.mq5           indicadores patchados (canônicos do projeto
 backend/app/config.py              settings (.env)
 backend/app/state_reader.py        lê/funde app_state/*.json (tolera parcial)
 backend/app/mt5_client.py          conta+posições (read-only nesta fase)
+backend/app/day.py                 fase 2: fechados do dia, cestas, equity intraday
 backend/app/main.py                rotas + WS + static
 backend/mock/                      estados de exemplo p/ dev
 frontend/                          PWA vanilla (sem build step, de propósito)
@@ -82,9 +83,11 @@ Mudou um exporter? Atualizar TAMBÉM o mock correspondente e este contrato.
 
 ## Roadmap
 
-- [x] **Fase 1 — Painéis read-only**: exporters + backend + PWA (este commit).
-- [ ] **Fase 2 — Conta rica**: histórico do dia, P&L por cesta agrupado por
-  moeda, gráfico de equity intraday.
+- [x] **Fase 1 — Painéis read-only**: exporters + backend + PWA.
+- [x] **Fase 2 — Conta rica**: fechados do dia (`history_deals_get`), P&L por
+  cesta agrupado por (moeda, direção) em `day.py`, equity intraday amostrado
+  a 30s (persiste em `backend/data/`, fora do git). Rota `/api/day` + WS.
+  Mudou o shell do frontend? Bump da versão do cache em `sw.js`.
 - [ ] **Fase 3 — Execução da cesta**: montador (moeda+direção → 7 pares,
   lote por risco%, SL/TP derivados do Saldo/Pips do ATR), dry-run,
   kill switch, confirmação. Ver regras invioláveis acima.
