@@ -1,0 +1,386 @@
+//+------------------------------------------------------------------+
+//|                                               ATR_Orcamento.mq5   |
+//|        Orçamento de Movimento (ATR)                              |
+//|                    Camada 4 da pilha operacional                  |
+//|                                                                   |
+//|  Painel sobreposto ao gráfico. Para cada par da lista mostra:     |
+//|   - Orcam% : ATR% médio de várias janelas (a "média da            |
+//|              volatilidade") = quanto o par costuma andar na semana|
+//|   - Andou% : amplitude já realizada na semana corrente            |
+//|   - Saldo% : orçamento - andou (>=0) = quanto ainda sobra         |
+//|   - Net%   : deslocamento líquido da semana (direção até agora)    |
+//|   - Pips   : Saldo% convertido em pips = TETO REALISTA do alvo     |
+//|   - Status : OK / APERTA / ESGOT (cor por % do orçamento usado)   |
+//|                                                                   |
+//|  Material de estudo. Não é recomendação de investimento.          |
+//+------------------------------------------------------------------+
+#property copyright "Material de estudo"
+#property version   "1.0"
+#property indicator_chart_window
+#property indicator_plots 0
+
+#include <StateExport.mqh>
+
+//==================== INPUTS ====================
+
+//--- Símbolos e timeframe do orçamento
+input string          InpSymbols      = "EURUSD,GBPUSD,AUDUSD,NZDUSD,USDJPY,USDCHF,USDCAD"; // Pares (nomes EXATOS do broker)
+input bool            InpIncludeChart = true;          // Incluir o símbolo do gráfico atual
+input ENUM_TIMEFRAMES InpBudgetTF     = PERIOD_W1;     // TF do orçamento (W1=semana, D1=dia, etc.)
+
+//--- Janelas da "média da volatilidade" (em barras do InpBudgetTF)
+input string InpWindows   = "4,12,26,52,104,156";      // Janelas p/ média do ATR (vazio = usa InpSingleWin)
+input int    InpSingleWin = 14;                        // Janela única (usada só se InpWindows vazio)
+
+//--- Limites de uso do orçamento (% consumido = Andou/Orcam)
+input double InpWarnPct   = 50.0;                      // Amarelo (APERTA) a partir deste % consumido
+input double InpDangerPct = 80.0;                      // Vermelho (ESGOT) a partir deste % consumido
+
+//--- Layout
+input int   InpX          = 20;                        // Posição X (pixels)
+input int   InpY          = 28;                        // Posição Y (pixels)
+input int   InpTableW     = 480;                       // Largura da tabela (pixels)
+input int   InpRowH       = 18;                        // Altura da linha (pixels)
+input int   InpFontSize   = 9;                         // Tamanho da fonte
+input int   InpRefreshSec = 5;                         // Atualiza a cada X segundos
+input color InpTextColor  = clrWhite;                  // Cor do texto
+input color InpHeaderBg   = clrDimGray;                // Cor de fundo do cabeçalho
+
+//==================== INTERNOS ====================
+string gPrefix = "ATB_";
+string gSyms[];
+int    gWins[];
+
+//+------------------------------------------------------------------+
+//| Utilidades                                                       |
+//+------------------------------------------------------------------+
+string TFToStr(ENUM_TIMEFRAMES tf)
+{
+   string s = EnumToString(tf);
+   StringReplace(s, "PERIOD_", "");
+   return s;
+}
+
+// quebra "a,b,c" em vetor de strings limpas
+int SplitCsv(string s, string &out[])
+{
+   ArrayResize(out, 0);
+   StringTrimLeft(s); StringTrimRight(s);
+   if(StringLen(s) == 0) return 0;
+   string parts[];
+   int n = StringSplit(s, ',', parts);
+   for(int i = 0; i < n; i++)
+   {
+      string t = parts[i];
+      StringTrimLeft(t); StringTrimRight(t);
+      if(StringLen(t) > 0)
+      {
+         int k = ArraySize(out);
+         ArrayResize(out, k + 1);
+         out[k] = t;
+      }
+   }
+   return ArraySize(out);
+}
+
+void BuildSymbols()
+{
+   SplitCsv(InpSymbols, gSyms);
+   if(InpIncludeChart)
+   {
+      string cs = _Symbol;
+      bool found = false;
+      for(int i = 0; i < ArraySize(gSyms); i++)
+         if(gSyms[i] == cs) { found = true; break; }
+      if(!found)
+      {
+         int n = ArraySize(gSyms);
+         ArrayResize(gSyms, n + 1);
+         for(int i = n; i > 0; i--) gSyms[i] = gSyms[i - 1];
+         gSyms[0] = cs;   // o par do gráfico vai pro topo
+      }
+   }
+   for(int i = 0; i < ArraySize(gSyms); i++)
+      SymbolSelect(gSyms[i], true);   // garante que o broker carregue o símbolo
+}
+
+void BuildWindows()
+{
+   ArrayResize(gWins, 0);
+   string parts[];
+   string s = InpWindows;
+   StringTrimLeft(s); StringTrimRight(s);
+   if(StringLen(s) == 0) return;
+   int n = StringSplit(s, ',', parts);
+   for(int i = 0; i < n; i++)
+   {
+      string t = parts[i];
+      StringTrimLeft(t); StringTrimRight(t);
+      int v = (int)StringToInteger(t);
+      if(v > 0)
+      {
+         int k = ArraySize(gWins);
+         ArrayResize(gWins, k + 1);
+         gWins[k] = v;
+      }
+   }
+}
+
+//+------------------------------------------------------------------+
+//| Cálculo do orçamento de um símbolo                               |
+//|  ATR de cada janela = média SIMPLES do TR sobre semanas          |
+//|  COMPLETAS (barras 1..w). A semana corrente (barra 0) entra      |
+//|  apenas no "já andou", nunca no ATR — senão a semana parcial      |
+//|  diluiria o orçamento.                                            |
+//+------------------------------------------------------------------+
+bool ComputeBudget(const string sym, double &orcPct, double &andouPct,
+                   double &saldoPct, double &saldoPips, double &usoPct, double &netPct)
+{
+   // maior janela necessária
+   int maxw = (ArraySize(gWins) == 0) ? InpSingleWin : 0;
+   for(int i = 0; i < ArraySize(gWins); i++)
+      if(gWins[i] > maxw) maxw = gWins[i];
+   int need = maxw + 2;   // TR da barra i usa o fechamento da barra i+1
+
+   MqlRates r[];
+   ArraySetAsSeries(r, true);
+   int got = CopyRates(sym, InpBudgetTF, 0, need, r);
+   if(got < 3) return false;
+
+   double price = r[0].close;
+   if(price <= 0) return false;
+
+   // tamanho do pip
+   double point  = SymbolInfoDouble(sym, SYMBOL_POINT);
+   int    digits = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
+   double pip    = point;
+   if(digits == 3 || digits == 5) pip = point * 10.0;
+   if(pip <= 0) pip = (point > 0) ? point : 0.0001;
+
+   // "já andou" = amplitude realizada da janela corrente (barra 0)
+   double wkOpen = r[0].open, wkHigh = r[0].high, wkLow = r[0].low;
+   if(wkOpen <= 0) return false;
+   andouPct = (wkHigh - wkLow) / wkOpen * 100.0;
+   netPct   = (price - wkOpen) / wkOpen * 100.0;
+
+   // média da volatilidade
+   double sumPct = 0; int cnt = 0;
+   int nw = ArraySize(gWins);
+
+   if(nw > 0)
+   {
+      for(int k = 0; k < nw; k++)
+      {
+         int w = gWins[k];
+         if(got < w + 2) continue;       // sem histórico p/ essa janela
+         double s = 0;
+         for(int i = 1; i <= w; i++)
+         {
+            double hl = r[i].high - r[i].low;
+            double hc = MathAbs(r[i].high - r[i + 1].close);
+            double lc = MathAbs(r[i].low  - r[i + 1].close);
+            s += MathMax(hl, MathMax(hc, lc));
+         }
+         sumPct += (s / w) / price * 100.0;
+         cnt++;
+      }
+   }
+   else
+   {
+      int w = InpSingleWin;
+      if(got >= w + 2)
+      {
+         double s = 0;
+         for(int i = 1; i <= w; i++)
+         {
+            double hl = r[i].high - r[i].low;
+            double hc = MathAbs(r[i].high - r[i + 1].close);
+            double lc = MathAbs(r[i].low  - r[i + 1].close);
+            s += MathMax(hl, MathMax(hc, lc));
+         }
+         sumPct += (s / w) / price * 100.0;
+         cnt++;
+      }
+   }
+   if(cnt == 0) return false;
+
+   orcPct    = sumPct / cnt;
+   saldoPct  = orcPct - andouPct;
+   if(saldoPct < 0) saldoPct = 0;
+   usoPct    = (orcPct > 0) ? andouPct / orcPct * 100.0 : 0;
+   saldoPips = (saldoPct / 100.0 * price) / pip;
+   return true;
+}
+
+//+------------------------------------------------------------------+
+//| Desenho                                                          |
+//+------------------------------------------------------------------+
+void RectLabel(string name, int x, int y, int w, int h, color bg)
+{
+   string nm = gPrefix + name;
+   if(ObjectFind(0, nm) < 0) ObjectCreate(0, nm, OBJ_RECTANGLE_LABEL, 0, 0, 0);
+   ObjectSetInteger(0, nm, OBJPROP_XDISTANCE, x);
+   ObjectSetInteger(0, nm, OBJPROP_YDISTANCE, y);
+   ObjectSetInteger(0, nm, OBJPROP_XSIZE, w);
+   ObjectSetInteger(0, nm, OBJPROP_YSIZE, h);
+   ObjectSetInteger(0, nm, OBJPROP_BGCOLOR, bg);
+   ObjectSetInteger(0, nm, OBJPROP_BORDER_TYPE, BORDER_FLAT);
+   ObjectSetInteger(0, nm, OBJPROP_COLOR, clrBlack);
+   ObjectSetInteger(0, nm, OBJPROP_CORNER, CORNER_LEFT_UPPER);
+   ObjectSetInteger(0, nm, OBJPROP_BACK, false);
+   ObjectSetInteger(0, nm, OBJPROP_SELECTABLE, false);
+   ObjectSetInteger(0, nm, OBJPROP_HIDDEN, true);
+}
+
+void TextLabel(string name, int x, int y, string txt, color col)
+{
+   string nm = gPrefix + name;
+   if(ObjectFind(0, nm) < 0) ObjectCreate(0, nm, OBJ_LABEL, 0, 0, 0);
+   ObjectSetInteger(0, nm, OBJPROP_XDISTANCE, x);
+   ObjectSetInteger(0, nm, OBJPROP_YDISTANCE, y);
+   ObjectSetInteger(0, nm, OBJPROP_CORNER, CORNER_LEFT_UPPER);
+   ObjectSetString (0, nm, OBJPROP_TEXT, txt);
+   ObjectSetString (0, nm, OBJPROP_FONT, "Consolas");   // monoespaçada p/ alinhar colunas
+   ObjectSetInteger(0, nm, OBJPROP_FONTSIZE, InpFontSize);
+   ObjectSetInteger(0, nm, OBJPROP_COLOR, col);
+   ObjectSetInteger(0, nm, OBJPROP_SELECTABLE, false);
+   ObjectSetInteger(0, nm, OBJPROP_HIDDEN, true);
+}
+
+void Build()
+{
+   ObjectsDeleteAll(0, gPrefix);
+
+   int x = InpX, y = InpY, w = InpTableW, h = InpRowH;
+
+   // título
+   RectLabel("title_bg", x, y, w, h, InpHeaderBg);
+   TextLabel("title", x + 4, y + 2,
+             StringFormat("ORCAMENTO ATR  |  TF=%s  |  janelas=%s",
+                          TFToStr(InpBudgetTF),
+                          (ArraySize(gWins) > 0 ? InpWindows : IntegerToString(InpSingleWin))),
+             InpTextColor);
+   y += h;
+
+   // cabeçalho
+   RectLabel("hdr_bg", x, y, w, h, InpHeaderBg);
+   TextLabel("hdr", x + 4, y + 2,
+             StringFormat("%-8s %7s %7s %7s %6s %7s  %-6s",
+                          "Par", "Orcam%", "Andou%", "Saldo%", "Net%", "Pips", "Status"),
+             InpTextColor);
+   y += h;
+
+   for(int i = 0; i < ArraySize(gSyms); i++)
+   {
+      string sym = gSyms[i];
+      double orc, andou, saldo, pips, uso, net;
+      bool ok = ComputeBudget(sym, orc, andou, saldo, pips, uso, net);
+
+      if(!ok)
+      {
+         RectLabel("row" + IntegerToString(i), x, y, w, h, (color)C'40,40,40');
+         TextLabel("txt" + IntegerToString(i), x + 4, y + 2,
+                   StringFormat("%-8s %7s %7s %7s %6s %7s  %-6s",
+                                sym, "-", "-", "-", "-", "-", "s/dados"),
+                   InpTextColor);
+         y += h;
+         continue;
+      }
+
+      color  bg;
+      string status;
+      if(uso >= InpDangerPct)     { bg = (color)C'95,0,0';   status = "ESGOT";  }
+      else if(uso >= InpWarnPct)  { bg = (color)C'100,75,0'; status = "APERTA"; }
+      else                        { bg = (color)C'0,75,0';   status = "OK";     }
+
+      RectLabel("row" + IntegerToString(i), x, y, w, h, bg);
+      TextLabel("txt" + IntegerToString(i), x + 4, y + 2,
+                StringFormat("%-8s %7.2f %7.2f %7.2f %+6.2f %7.0f  %-6s",
+                             sym, orc, andou, saldo, net, pips, status),
+                InpTextColor);
+      y += h;
+   }
+
+   ChartRedraw(0);
+   SE_ExportATR();
+}
+
+//+------------------------------------------------------------------+
+//| Export: exporta o estado do painel p/ Files/app_state/atr_state.json  |
+//| Mesmos numeros do painel (re-roda ComputeBudget, que e barato).  |
+//+------------------------------------------------------------------+
+void SE_ExportATR()
+{
+   string rows = "";
+   for(int i = 0; i < ArraySize(gSyms); i++)
+   {
+      string sym = gSyms[i];
+      double orc, andou, saldo, pips, uso, net;
+      bool ok = ComputeBudget(sym, orc, andou, saldo, pips, uso, net);
+      string status = "s/dados";
+      if(ok)
+      {
+         if(uso >= InpDangerPct)     status = "ESGOT";
+         else if(uso >= InpWarnPct)  status = "APERTA";
+         else                        status = "OK";
+      }
+      if(rows != "") rows += ",";
+      rows += "{\"sym\":\"" + SE_JsonEsc(sym) + "\"" +
+              ",\"ok\":" + (ok ? "true" : "false") +
+              ",\"orc\":"   + SE_Num(ok ? orc   : 0, 3) +
+              ",\"andou\":" + SE_Num(ok ? andou : 0, 3) +
+              ",\"saldo\":" + SE_Num(ok ? saldo : 0, 3) +
+              ",\"net\":"   + SE_Num(ok ? net   : 0, 3) +
+              ",\"pips\":"  + SE_Num(ok ? pips  : 0, 0) +
+              ",\"uso\":"   + SE_Num(ok ? uso   : 0, 1) +
+              ",\"status\":\"" + status + "\"}";
+   }
+   string j = "{" + SE_Head() +
+              ",\"tf\":\"" + SE_TfName(InpBudgetTF) + "\"" +
+              ",\"windows\":\"" + SE_JsonEsc(ArraySize(gWins) > 0 ? InpWindows : IntegerToString(InpSingleWin)) + "\"" +
+              ",\"warn_pct\":" + SE_Num(InpWarnPct, 1) +
+              ",\"danger_pct\":" + SE_Num(InpDangerPct, 1) +
+              ",\"rows\":[" + rows + "]}";
+   SE_WriteJson("atr_state.json", j);
+}
+
+//+------------------------------------------------------------------+
+//| Eventos                                                          |
+//+------------------------------------------------------------------+
+int OnInit()
+{
+   BuildSymbols();
+   BuildWindows();
+   EventSetTimer(InpRefreshSec > 0 ? InpRefreshSec : 5);
+   Build();
+   return INIT_SUCCEEDED;
+}
+
+void OnDeinit(const int reason)
+{
+   EventKillTimer();
+   ObjectsDeleteAll(0, gPrefix);
+   ChartRedraw(0);
+}
+
+void OnTimer()
+{
+   Build();
+}
+
+int OnCalculate(const int rates_total,
+                const int prev_calculated,
+                const datetime &time[],
+                const double &open[],
+                const double &high[],
+                const double &low[],
+                const double &close[],
+                const long &tick_volume[],
+                const long &volume[],
+                const int &spread[])
+{
+   static bool first = true;
+   if(first) { Build(); first = false; }
+   return rates_total;
+}
+//+------------------------------------------------------------------+

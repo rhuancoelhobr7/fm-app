@@ -1,0 +1,79 @@
+//+------------------------------------------------------------------+
+//|  StateExport.mqh — export de estado p/ o app mobile (fase 1)       |
+//|  Cada indicador escreve seu proprio JSON em MQL5/Files/app_state/ |
+//|  Escrita atomica: grava .tmp e move por cima (FileMove).         |
+//|  O backend Python le, funde e serve pro app. NENHUM calculo aqui.|
+//+------------------------------------------------------------------+
+#ifndef __STATE_EXPORT_MQH__
+#define __STATE_EXPORT_MQH__
+
+#define SE_STATE_DIR "app_state\\"
+
+//--- escapa string p/ JSON (aspas, barra, controle)
+string SE_JsonEsc(const string s)
+{
+   string r = "";
+   int n = StringLen(s);
+   for(int i = 0; i < n; i++)
+   {
+      ushort c = StringGetCharacter(s, i);
+      if(c == '"')       r += "\\\"";
+      else if(c == '\\') r += "\\\\";
+      else if(c == '\n') r += "\\n";
+      else if(c == '\r') r += "\\r";
+      else if(c == '\t') r += "\\t";
+      else if(c < 32)    r += " ";
+      else               r += ShortToString(c);
+   }
+   return r;
+}
+
+//--- numero JSON seguro (NaN/inf viram 0)
+string SE_Num(double v, int digits = 4)
+{
+   if(!MathIsValidNumber(v)) v = 0.0;
+   return DoubleToString(v, digits);
+}
+
+//--- nome curto do timeframe (H1, H4, D1, W1, MN1...)
+string SE_TfName(ENUM_TIMEFRAMES tf)
+{
+   if(tf == PERIOD_CURRENT) tf = (ENUM_TIMEFRAMES)_Period;
+   string s = EnumToString(tf);            // "PERIOD_H1"
+   StringReplace(s, "PERIOD_", "");
+   if(s == "MN1") return "MN";
+   return s;
+}
+
+//--- grava JSON de forma atomica em MQL5/Files/app_state/<name>
+bool SE_WriteJson(const string name, const string json)
+{
+   string tmp = SE_STATE_DIR + name + ".tmp";
+   string dst = SE_STATE_DIR + name;
+
+   int h = FileOpen(tmp, FILE_WRITE | FILE_TXT | FILE_ANSI);
+   if(h == INVALID_HANDLE)
+   {
+      PrintFormat("StateExport: falha ao abrir %s (err=%d)", tmp, GetLastError());
+      return false;
+   }
+   FileWriteString(h, json);
+   FileClose(h);
+
+   if(!FileMove(tmp, 0, dst, FILE_REWRITE))
+   {
+      PrintFormat("StateExport: falha no FileMove %s -> %s (err=%d)", tmp, dst, GetLastError());
+      FileDelete(tmp);
+      return false;
+   }
+   return true;
+}
+
+//--- cabecalho comum: timestamp do servidor + local
+string SE_Head()
+{
+   return "\"ts\":" + IntegerToString((long)TimeCurrent()) +
+          ",\"ts_local\":" + IntegerToString((long)TimeLocal());
+}
+
+#endif // __STATE_EXPORT_MQH__

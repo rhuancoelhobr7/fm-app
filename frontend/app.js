@@ -1,0 +1,239 @@
+/* FM App — fase 1 (somente leitura)
+   Fluxo: token -> /api/ping -> WebSocket /ws -> render dos 4 paineis.
+   Reconexão com backoff; badge de conexão no topo. */
+"use strict";
+
+const $ = (id) => document.getElementById(id);
+const CCY_ORDER = ["USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD"];
+
+let token = localStorage.getItem("app_token") || "";
+let ws = null;
+let retryMs = 1000;
+let cssTf = localStorage.getItem("css_tf") || "H4";
+let ifmTf = localStorage.getItem("ifm_tf") || "H4";
+let last = null;
+
+/* ---------- gate ---------- */
+async function tryToken(t) {
+  const r = await fetch(`/api/ping?token=${encodeURIComponent(t)}`);
+  return r.ok;
+}
+
+function showGate(msg = "") {
+  $("gate").classList.add("show");
+  $("gate-err").textContent = msg;
+}
+
+$("gate-go").addEventListener("click", async () => {
+  const t = $("gate-token").value.trim();
+  if (!t) return;
+  if (await tryToken(t)) {
+    token = t;
+    localStorage.setItem("app_token", t);
+    $("gate").classList.remove("show");
+    connect();
+  } else {
+    $("gate-err").textContent = "Token recusado.";
+  }
+});
+
+/* ---------- websocket ---------- */
+function setConn(cls, txt) {
+  const el = $("conn");
+  el.className = "conn " + cls;
+  $("conn-txt").textContent = txt;
+}
+
+function connect() {
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  ws = new WebSocket(`${proto}://${location.host}/ws?token=${encodeURIComponent(token)}`);
+  setConn("", "conectando…");
+
+  ws.onopen = () => { retryMs = 1000; setConn("ok", "ao vivo"); };
+  ws.onmessage = (ev) => {
+    last = JSON.parse(ev.data);
+    render(last);
+  };
+  ws.onclose = (ev) => {
+    if (ev.code === 4401) { showGate("Sessão expirada — cole o token de novo."); return; }
+    setConn("err", "reconectando…");
+    setTimeout(connect, retryMs);
+    retryMs = Math.min(retryMs * 1.7, 15000);
+  };
+  ws.onerror = () => ws.close();
+}
+
+/* ---------- helpers ---------- */
+const fmt = (v, d = 2) => (v == null ? "—" : Number(v).toLocaleString("pt-BR", { minimumFractionDigits: d, maximumFractionDigits: d }));
+const signed = (v, d = 2) => (v > 0 ? "+" : "") + fmt(v, d);
+const cls = (v) => (v > 0 ? "up" : v < 0 ? "dn" : "");
+
+function metaLine(src, label) {
+  if (!src || !src.ok) return `<span class="stale">${label}: sem dados</span>`;
+  const age = src.age_s == null ? "" : ` · ${Math.round(src.age_s)}s atrás`;
+  return src.stale
+    ? `<span class="stale">${label}: DESATUALIZADO${age}</span>`
+    : `${label} ao vivo${age}`;
+}
+
+function tfTabs(el, tfs, current, onPick) {
+  el.innerHTML = "";
+  tfs.forEach((tf) => {
+    const b = document.createElement("button");
+    b.textContent = tf;
+    if (tf === current) b.classList.add("on");
+    b.onclick = () => onPick(tf);
+    el.appendChild(b);
+  });
+}
+
+/* ---------- render: conta ---------- */
+function renderAccount(acc) {
+  if (!acc || !acc.connected || !acc.account) {
+    $("acc-server").textContent = "offline";
+    ["acc-equity", "acc-balance", "acc-profit", "acc-free"].forEach((id) => ($(id).textContent = "—"));
+    $("positions").innerHTML = `<div class="empty">MT5 desconectado.</div>`;
+    return;
+  }
+  const a = acc.account;
+  $("acc-server").textContent = `${a.login} · ${a.server}`;
+  $("acc-equity").textContent = fmt(a.equity);
+  $("acc-balance").textContent = fmt(a.balance);
+  const p = $("acc-profit");
+  p.textContent = signed(a.profit);
+  p.className = cls(a.profit);
+  $("acc-free").textContent = fmt(a.margin_free);
+
+  const box = $("positions");
+  if (!acc.positions.length) {
+    box.innerHTML = `<div class="empty">Nenhuma posição aberta.</div>`;
+    return;
+  }
+  box.innerHTML = acc.positions.map((pos) => `
+    <div class="pos">
+      <span><span class="sym">${pos.symbol}</span> <span class="side-${pos.type}">${pos.type === "buy" ? "▲ BUY" : "▼ SELL"}</span> ${fmt(pos.volume, 2)}</span>
+      <span>${fmt(pos.price_open, 5)} → ${fmt(pos.price_current, 5)}</span>
+      <span class="${cls(pos.profit)}">${signed(pos.profit)}</span>
+      <span class="sub">SL ${pos.sl ? fmt(pos.sl, 5) : "—"} · TP ${pos.tp ? fmt(pos.tp, 5) : "—"}</span>
+    </div>`).join("");
+}
+
+/* ---------- render: CSS ---------- */
+function renderCSS(src) {
+  $("css-meta").innerHTML = metaLine(src, "CSS");
+  const data = src && src.data;
+  if (!data) { $("css-rows").innerHTML = `<div class="empty">Aguardando css_state.json…</div>`; return; }
+
+  const tfs = data.tfs.map((t) => t.tf);
+  if (!tfs.includes(cssTf)) cssTf = tfs[0];
+  tfTabs($("css-tabs"), tfs, cssTf, (tf) => { cssTf = tf; localStorage.setItem("css_tf", tf); render(last); });
+
+  const block = data.tfs.find((t) => t.tf === cssTf);
+  const box = data.box || 0.2;
+  const smax = data.scale_max || 1.0;
+  const rows = CCY_ORDER
+    .map((c) => ({ c, v: block.vals[c] ?? 0, d: (block.dir || {})[c] ?? 0 }))
+    .sort((a, b) => b.v - a.v);
+
+  $("css-rows").innerHTML = rows.map(({ c, v, d }) => {
+    const half = 50;
+    const pct = Math.max(-1, Math.min(1, v / smax)) * half;
+    const boxPct = (box / smax) * half;
+    const inBox = Math.abs(v) <= box;
+    const fill = pct >= 0
+      ? `left:50%;width:${pct}%`
+      : `left:${50 + pct}%;width:${-pct}%`;
+    const arrow = d > 0 ? "↑" : d < 0 ? "↓" : "·";
+    return `
+      <div class="ccy-row">
+        <span class="code">${c}</span>
+        <div class="gauge">
+          <div class="track"></div>
+          <div class="boxzone" style="left:${50 - boxPct}%;width:${2 * boxPct}%"></div>
+          <div class="mid"></div>
+          <div class="fill ${v >= 0 ? "pos" : "neg"} ${inBox ? "inbox" : ""}" style="${fill}"></div>
+        </div>
+        <span class="val ${inBox ? "" : cls(v)}">${signed(v, 2)}</span>
+        <span class="arrow ${cls(d)}">${arrow}</span>
+      </div>`;
+  }).join("");
+}
+
+/* ---------- render: IFM ---------- */
+function renderIFM(src) {
+  const data = src && src.data;
+  if (!data) {
+    $("ifm-active").innerHTML = `<div class="empty">Aguardando ifm_state.json…</div>`;
+    $("ifm-rows").innerHTML = "";
+    return;
+  }
+
+  const a = data.active || {};
+  const gr = a.rank >= (data.gate_rank ?? 60);
+  const gc = a.conf >= (data.gate_conf ?? 50);
+  $("ifm-active").innerHTML = `
+    <span class="sym">${a.sym || "—"}</span>
+    <span><label>IFM</label>${fmt(a.ifm, 1)}</span>
+    <span class="${gr ? "gate-ok" : ""}"><label>Rank</label>${fmt(a.rank, 0)}</span>
+    <span class="${gc ? "gate-ok" : ""}"><label>Conf</label>${fmt(a.conf, 0)}</span>`;
+
+  const tfs = data.tfs.map((t) => t.tf);
+  if (!tfs.includes(ifmTf)) ifmTf = tfs[0];
+  tfTabs($("ifm-tabs"), tfs, ifmTf, (tf) => { ifmTf = tf; localStorage.setItem("ifm_tf", tf); render(last); });
+
+  const block = data.tfs.find((t) => t.tf === ifmTf);
+  const rows = CCY_ORDER
+    .map((c) => ({ c, v: block.vals[c] ?? 50 }))
+    .sort((a2, b) => b.v - a2.v);
+
+  $("ifm-rows").innerHTML = rows.map(({ c, v }) => {
+    const col = v >= 55 ? "var(--up)" : v <= 45 ? "var(--dn)" : "var(--mut)";
+    return `
+      <div class="ifm-row">
+        <span class="code">${c}</span>
+        <div class="bar"><i style="width:${Math.max(2, Math.min(100, v))}%;background:${col}"></i></div>
+        <span class="val">${fmt(v, 1)}</span>
+      </div>`;
+  }).join("");
+}
+
+/* ---------- render: ATR ---------- */
+function renderATR(src) {
+  $("atr-meta").innerHTML = metaLine(src, "ATR");
+  const data = src && src.data;
+  if (!data) { $("atr-body").innerHTML = `<tr><td colspan="7" class="empty">Aguardando atr_state.json…</td></tr>`; return; }
+
+  $("atr-tf").textContent = `${data.tf} · janelas ${data.windows}`;
+  $("atr-body").innerHTML = data.rows.map((r) => {
+    if (!r.ok) return `<tr><td>${r.sym}</td><td colspan="5">—</td><td><span class="badge nd">s/dados</span></td></tr>`;
+    const b = r.status === "OK" ? "ok" : r.status === "APERTA" ? "aperta" : "esgot";
+    return `
+      <tr>
+        <td>${r.sym}</td>
+        <td>${fmt(r.orc, 2)}</td>
+        <td>${fmt(r.andou, 2)}</td>
+        <td>${fmt(r.saldo, 2)}</td>
+        <td class="${cls(r.net)}">${signed(r.net, 2)}</td>
+        <td>${fmt(r.pips, 0)}</td>
+        <td><span class="badge ${b}">${r.status}</span></td>
+      </tr>`;
+  }).join("");
+}
+
+/* ---------- render raiz ---------- */
+function render(payload) {
+  if (!payload) return;
+  const s = payload.state && payload.state.sources ? payload.state.sources : {};
+  renderAccount(payload.account);
+  renderCSS(s.css);
+  renderIFM(s.ifm);
+  renderATR(s.atr);
+}
+
+/* ---------- boot ---------- */
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+
+(async () => {
+  if (token && (await tryToken(token).catch(() => false))) connect();
+  else showGate();
+})();

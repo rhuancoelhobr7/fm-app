@@ -1,0 +1,12 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "fm-app-backend",
+      "cwd": "backend",
+      "runtimeExecutable": "/home/rhuan/Documentos/fm-app/backend/.venv/bin/python",
+      "runtimeArgs": ["-m", "uvicorn", "app.main:app", "--port", "8420"],
+      "port": 8420
+    }
+  ]
+}

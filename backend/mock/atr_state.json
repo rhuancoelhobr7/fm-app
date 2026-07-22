@@ -1,0 +1,87 @@
+{
+ "ts": 1784752064,
+ "ts_local": 1784752064,
+ "tf": "W1",
+ "windows": "4,12,26,52,104,156",
+ "warn_pct": 50.0,
+ "danger_pct": 80.0,
+ "rows": [
+  {
+   "sym": "EURUSD",
+   "ok": true,
+   "orc": 1.842,
+   "andou": 0.671,
+   "saldo": 1.171,
+   "net": 0.412,
+   "pips": 127,
+   "uso": 36.4,
+   "status": "OK"
+  },
+  {
+   "sym": "GBPUSD",
+   "ok": true,
+   "orc": 2.103,
+   "andou": 1.244,
+   "saldo": 0.859,
+   "net": -0.322,
+   "pips": 109,
+   "uso": 59.2,
+   "status": "APERTA"
+  },
+  {
+   "sym": "AUDUSD",
+   "ok": true,
+   "orc": 2.315,
+   "andou": 0.893,
+   "saldo": 1.422,
+   "net": 0.514,
+   "pips": 94,
+   "uso": 38.6,
+   "status": "OK"
+  },
+  {
+   "sym": "NZDUSD",
+   "ok": true,
+   "orc": 2.41,
+   "andou": 2.051,
+   "saldo": 0.359,
+   "net": -0.871,
+   "pips": 21,
+   "uso": 85.1,
+   "status": "ESGOT"
+  },
+  {
+   "sym": "USDJPY",
+   "ok": true,
+   "orc": 1.752,
+   "andou": 0.512,
+   "saldo": 1.24,
+   "net": 0.201,
+   "pips": 189,
+   "uso": 29.2,
+   "status": "OK"
+  },
+  {
+   "sym": "USDCHF",
+   "ok": true,
+   "orc": 1.634,
+   "andou": 0.958,
+   "saldo": 0.676,
+   "net": -0.114,
+   "pips": 60,
+   "uso": 58.6,
+   "status": "APERTA"
+  },
+  {
+   "sym": "USDCAD",
+   "ok": true,
+   "orc": 1.523,
+   "andou": 0.402,
+   "saldo": 1.121,
+   "net": 0.098,
+   "pips": 154,
+   "uso": 26.4,
+   "status": "OK"
+  }
+ ]
+}

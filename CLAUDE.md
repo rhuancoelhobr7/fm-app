@@ -1,0 +1,103 @@
+# FM App
+
+App pessoal (iOS via PWA) que espelha o estado dos indicadores do MetaTrader 5
+e — nas fases futuras — executa ordens em cesta. Uso privado, um único usuário.
+
+## Arquitetura (não mudar sem discutir)
+
+```
+iPhone (PWA)  ──HTTPS/WSS via Tailscale──►  FastAPI (PC de casa, Windows)
+                                              │  lê JSONs         │ lib MetaTrader5
+                                              ▼                   ▼
+                              MQL5/Files/app_state/*.json     Terminal MT5
+                              (escritos pelos indicadores)   (conta, posições, ordens)
+```
+
+- Os indicadores `.mq5` em `mql5/Indicators/` são os originais do usuário
+  **patchados** com funções `SE_Export*()` que escrevem JSON atômico
+  (tmp + FileMove) via `mql5/Include/StateExport.mqh`.
+- O backend NÃO recalcula nenhum indicador. Ele só lê os JSONs, funde,
+  marca staleness e serve. A fonte da verdade dos números é o MT5.
+- Um servidor só: FastAPI serve API + WebSocket + frontend estático.
+  Exposição externa é 100% via Tailscale (nunca abrir porta no roteador).
+
+## Regras invioláveis
+
+1. **Nunca alterar as fórmulas dos indicadores.** Os patches `SE_` só leem e
+   exportam. Qualquer mudança de cálculo é decisão do usuário, não do agente.
+2. **Fase 1 é somente leitura.** Não existe (e não deve existir ainda) nenhuma
+   chamada `order_send`, `order_check`, ou similar no backend.
+3. **Quando a fase 3 (execução) começar:** toda ordem passa por
+   (a) modo dry-run padrão, (b) kill switch global persistido em disco,
+   (c) limite de exposição por moeda, (d) confirmação explícita no app.
+   Nenhuma dessas quatro camadas é opcional.
+4. Token da API nunca vai pro git (`.env` está no `.gitignore`).
+5. Escrita nos arquivos de estado é exclusiva dos indicadores; o Python só lê.
+
+## Rodar em desenvolvimento (qualquer SO, sem MT5)
+
+```bash
+cd backend
+pip install -r requirements.txt
+cp .env.example .env      # editar: MOCK=1 e um API_TOKEN qualquer
+python -m uvicorn app.main:app --reload --port 8420
+# abrir http://localhost:8420 e colar o token
+```
+
+`MOCK=1` serve `backend/mock/*.json` (mesmo formato exato dos exporters) e
+uma conta demo fake — dá pra desenvolver todo o frontend sem Windows/MT5.
+
+## Rodar em produção (PC Windows com MT5)
+
+Ver `docs/setup.md` (compilação dos .mq5, descoberta da pasta Files,
+Tailscale, inicialização automática).
+
+## Layout
+
+```
+mql5/Include/StateExport.mqh         helper de export JSON (compartilhado)
+mql5/Indicators/*_EXP.mq5           indicadores patchados (canônicos do projeto)
+backend/app/config.py              settings (.env)
+backend/app/state_reader.py        lê/funde app_state/*.json (tolera parcial)
+backend/app/mt5_client.py          conta+posições (read-only nesta fase)
+backend/app/main.py                rotas + WS + static
+backend/mock/                      estados de exemplo p/ dev
+frontend/                          PWA vanilla (sem build step, de propósito)
+docs/                              setup, roadmap
+```
+
+O frontend é vanilla JS **de propósito**: zero build, o `run.bat` é o deploy
+inteiro. Não introduzir bundler/framework sem o usuário pedir.
+
+## Formato dos estados (contrato entre MQL e Python)
+
+- `css_state.json`: `{ts, box, scale_max, tfs:[{tf, good, vals:{USD..NZD}, dir:{USD..NZD}}]}`
+  — slope TMA normalizado, barra fechada (kShift=1), 5 TFs do painel.
+- `ifm_state.json`: `{ts, active:{sym,ifm,rank,conf}, gate_rank, gate_conf,
+  tfs:[{tf, good, vals:{USD..NZD}}]}` — força 0–100 (50 = neutro), H1/H4/D1.
+- `atr_state.json`: `{ts, tf, windows, warn_pct, danger_pct,
+  rows:[{sym, ok, orc, andou, saldo, net, pips, uso, status}]}`.
+
+Mudou um exporter? Atualizar TAMBÉM o mock correspondente e este contrato.
+
+## Roadmap
+
+- [x] **Fase 1 — Painéis read-only**: exporters + backend + PWA (este commit).
+- [ ] **Fase 2 — Conta rica**: histórico do dia, P&L por cesta agrupado por
+  moeda, gráfico de equity intraday.
+- [ ] **Fase 3 — Execução da cesta**: montador (moeda+direção → 7 pares,
+  lote por risco%, SL/TP derivados do Saldo/Pips do ATR), dry-run,
+  kill switch, confirmação. Ver regras invioláveis acima.
+- [ ] **Fase 4 — Alertas**: regras (fora da box + IFM alinhado + orçamento OK)
+  → web push (iOS ≥16.4 suporta push em PWA instalada).
+
+## Testes rápidos
+
+```bash
+# smoke do backend em mock (deps de teste: pip install -r requirements-dev.txt)
+cd backend && python -m pytest -q   # backend/tests/: state_reader, staleness, auth
+curl -s "http://localhost:8420/api/state?token=SEU_TOKEN" | python -m json.tool
+```
+
+Ao criar testes, cobrir primeiro: state_reader com JSON parcial/corrompido,
+staleness, e auth 401.

@@ -1,0 +1,5 @@
+fastapi>=0.115
+uvicorn[standard]>=0.30
+pydantic-settings>=2.4
+# Só no Windows, junto do terminal MT5:
+MetaTrader5>=5.0.45 ; sys_platform == 'win32'

@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0b0e13">
+<title>FM App</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">FM<span>APP</span></div>
+  <div class="conn" id="conn"><span class="dot"></span><span id="conn-txt">conectando…</span></div>
+</header>
+
+<main>
+  <section class="card" id="card-account">
+    <div class="card-head">
+      <h2>Conta</h2>
+      <span class="tag" id="acc-server">—</span>
+    </div>
+    <div class="acc-grid">
+      <div><label>Equity</label><b id="acc-equity">—</b></div>
+      <div><label>Balance</label><b id="acc-balance">—</b></div>
+      <div><label>P&amp;L aberto</label><b id="acc-profit">—</b></div>
+      <div><label>Margem livre</label><b id="acc-free">—</b></div>
+    </div>
+    <div id="positions"></div>
+  </section>
+
+  <section class="card" id="card-css">
+    <div class="card-head">
+      <h2>Força das moedas <em>CSS</em></h2>
+      <div class="tf-tabs" id="css-tabs"></div>
+    </div>
+    <div class="meta" id="css-meta"></div>
+    <div id="css-rows"></div>
+  </section>
+
+  <section class="card" id="card-ifm">
+    <div class="card-head">
+      <h2>Índice de força <em>IFM</em></h2>
+      <div class="tf-tabs" id="ifm-tabs"></div>
+    </div>
+    <div class="ml-card" id="ifm-active"></div>
+    <div id="ifm-rows"></div>
+  </section>
+
+  <section class="card" id="card-atr">
+    <div class="card-head">
+      <h2>Orçamento <em>ATR</em></h2>
+      <span class="tag" id="atr-tf">—</span>
+    </div>
+    <div class="meta" id="atr-meta"></div>
+    <table class="atr-table">
+      <thead>
+        <tr><th>Par</th><th>Orçam%</th><th>Andou%</th><th>Saldo%</th><th>Net%</th><th>Pips</th><th></th></tr>
+      </thead>
+      <tbody id="atr-body"></tbody>
+    </table>
+  </section>
+</main>
+
+<div class="gate" id="gate">
+  <div class="gate-box">
+    <div class="brand big">FM<span>APP</span></div>
+    <p>Cole o token de acesso do backend.</p>
+    <input type="password" id="gate-token" autocomplete="off" placeholder="token">
+    <button id="gate-go">Entrar</button>
+    <p class="gate-err" id="gate-err"></p>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
