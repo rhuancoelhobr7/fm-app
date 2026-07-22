@@ -88,6 +88,36 @@ entrada (nem a LAN vê a 8420 direto).
 3. Compartilhar → **Adicionar à Tela de Início**. Pronto: abre como app,
    tela cheia, ícone próprio.
 
+## 5. Segundo usuário (amigo com a conta dele)
+
+O app é single-terminal: cada pessoa roda a **própria instância** na própria
+máquina, com a própria conta MT5. Nada é compartilhado entre as duas — contas,
+credenciais, ordens e token ficam isolados. Passo a passo pro amigo:
+
+1. **Máquina dele** (Windows, ou Linux+Wine como aqui) com o MT5 dele logado
+   no broker dele, e um PC que fique ligado enquanto ele usa.
+2. Descompactar o `dist/fm-app.zip` (o projeto, sem segredos) e seguir deste
+   doc: **seção 1** (indicadores + serviço + EA no MT5 dele), **seção 2**
+   (backend: `uv`, `.env` PRÓPRIO — `MT5_FILES_DIR` da máquina dele,
+   `API_TOKEN` gerado por ele, `EXEC_ENABLED=0` até querer operar), e o
+   serviço systemd/`run.bat`.
+3. **Tailscale dele**: cria a conta Tailscale dele (grátis), instala no PC e
+   no celular dele, e roda o Serve como na seção 3 — vai gerar a URL dele
+   (`https://MAQUINA-DELE.tailnet-dele.ts.net`). Ele NÃO entra no seu tailnet;
+   cada um no seu, isolado.
+4. **Celular dele**: seção 4, apontando pra URL dele e colando o token dele.
+
+O que você entrega pra ele: o `dist/fm-app.zip` e este `docs/setup.md`. Nada
+mais — nem token, nem `.env`, nem acesso à sua máquina. (Repare que o zip
+inclui os indicadores `_EXP` patchados: você está compartilhando a lógica
+deles junto; se não quiser, tire os `.mq5` proprietários antes de mandar.)
+
+> Alternativa (não recomendada p/ execução): rodar a conta dele na SUA
+> máquina exigiria 2º terminal MT5 + backend multi-inquilino (token por
+> pessoa → pasta de estado + conta + magic do EA por usuário) e colocaria a
+> conta/credenciais/ordens dele sob sua responsabilidade. Fugimos disso de
+> propósito.
+
 ## Diagnóstico rápido
 
 | Sintoma | Causa provável |

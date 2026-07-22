@@ -7,3 +7,4 @@ venv/
 .DS_Store
 .claude/settings.local.json
 backend/data/
+dist/
