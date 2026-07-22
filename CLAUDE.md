@@ -6,12 +6,19 @@ e — nas fases futuras — executa ordens em cesta. Uso privado, um único usu�
 ## Arquitetura (não mudar sem discutir)
 
 ```
-iPhone (PWA)  ──HTTPS/WSS via Tailscale──►  FastAPI (PC de casa, Windows)
-                                              │  lê JSONs         │ lib MetaTrader5
+iPhone (PWA)  ──HTTPS/WSS via Tailscale──►  FastAPI (esta máquina, Linux)
+                                              │  lê JSONs         │ conta (pendente*)
                                               ▼                   ▼
-                              MQL5/Files/app_state/*.json     Terminal MT5
+                              MQL5/Files/app_state/*.json     Terminal MT5 (Wine)
                               (escritos pelos indicadores)   (conta, posições, ordens)
 ```
+
+Na prática o MT5 roda NESTA máquina, via Wine em modo portátil:
+`~/.wine/drive_c/Program Files/MetaTrader 5/` (MQL5/ fica aí dentro; o
+backend Linux lê `MQL5/Files/app_state/` nativamente — ver `backend/.env`).
+Compilar indicadores daqui: `wine MetaEditor64.exe /portable /compile:...`.
+(*) A lib Python MetaTrader5 é só-Windows; painel de Conta fica offline até
+decidirmos entre Python-no-Wine ou um exporter de conta em MQL5.
 
 - Os indicadores `.mq5` em `mql5/Indicators/` são os originais do usuário
   **patchados** com funções `SE_Export*()` que escrevem JSON atômico
