@@ -75,7 +75,17 @@ function connect() {
 const fmt = (v, d = 2) => (v == null ? "—" : Number(v).toLocaleString("pt-BR", { minimumFractionDigits: d, maximumFractionDigits: d }));
 const signed = (v, d = 2) => (v > 0 ? "+" : "") + fmt(v, d);
 const cls = (v) => (v > 0 ? "up" : v < 0 ? "dn" : "");
-const hhmm = (ts) => new Date(ts * 1000).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+/* Fuso de CUIABÁ (UTC-4, sem horário de verão). Timestamps do MT5 vêm no
+   horário do servidor/broker; srvShift = ts - ts_local (do próprio payload)
+   converte servidor→Cuiabá sem chutar e à prova do DST do broker.
+   dSrv: timestamp do MT5 → Cuiabá | dReal: epoch real (backend) → Cuiabá. */
+const CUIABA_OFF = -4 * 3600;
+let srvShift = 7 * 3600;
+const p2 = (v) => String(v).padStart(2, "0");
+const dSrv = (ts) => new Date((ts - srvShift) * 1000);
+const dReal = (ts) => new Date((ts + CUIABA_OFF) * 1000);
+const hmSrv = (ts) => `${p2(dSrv(ts).getUTCHours())}:${p2(dSrv(ts).getUTCMinutes())}`;
+const hmReal = (ts) => `${p2(dReal(ts).getUTCHours())}:${p2(dReal(ts).getUTCMinutes())}`;
 
 function metaLine(src, label) {
   if (!src || !src.ok) return `<span class="stale">${label}: sem dados</span>`;
@@ -147,7 +157,7 @@ function eqSvg(pts) {
       <circle cx="${x(t1)}" cy="${y(lastV)}" r="3" fill="${col}"/>
     </svg>
     <div class="eq-legend">
-      <span>${hhmm(t0)} → ${hhmm(t1)}</span>
+      <span>${hmReal(t0)} → ${hmReal(t1)}</span>
       <span>min ${fmt(lo)} · max ${fmt(hi)}</span>
       <span class="${cls(lastV - first)}">${fmt(lastV)}</span>
     </div>`;
@@ -176,15 +186,15 @@ function renderDay(day) {
   $("day-closed").innerHTML = (day.closed || []).length ? day.closed.map((d) => `
     <div class="pos">
       <span><span class="sym">${d.symbol}</span> <span class="side-${d.type}">${d.type === "buy" ? "▲ BUY" : "▼ SELL"}</span> ${fmt(d.volume, 2)}</span>
-      <span class="sub2">${hhmm(d.time)}</span>
+      <span class="sub2">${hmSrv(d.time)}</span>
       <span class="${cls(d.profit)}">${signed(d.profit)}</span>
     </div>`).join("") : `<div class="empty">Nenhum fechamento hoje.</div>`;
 }
 
 /* ---------- render: CSS (linhas + gauges) ---------- */
 const tlabel = (ts, spanS) => spanS > 3 * 86400
-  ? new Date(ts * 1000).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })
-  : hhmm(ts);
+  ? `${p2(dSrv(ts).getUTCDate())}/${p2(dSrv(ts).getUTCMonth() + 1)}`
+  : hmSrv(ts);
 
 /* Gráfico navegável: SVG largo (px fixos por barra) dentro de um contêiner
    com scroll horizontal; separadores onde muda o período (dia/mês/ano).
@@ -201,17 +211,16 @@ function cssChart(hist, box, smax, tfName, opts = {}) {
   const y = (v) => (P + (H - FOOT - 2 * P) * (1 - (Math.max(-smax, Math.min(smax, v)) / smax + 1) / 2)).toFixed(1);
   const yB0 = y(box), yB1 = y(-box), yMid = y(0), yBot = H - FOOT;
 
-  // separadores: MN=ano, D1/W1=mês, intraday=dia (datas do servidor/UTC)
+  // separadores em horário de Cuiabá: MN=ano, D1/W1=mês, intraday=dia
   const unit = tfName === "MN" ? "y" : (tfName === "D1" || tfName === "W1") ? "m" : "d";
   const key = (ts) => {
-    const d = new Date(ts * 1000);
+    const d = dSrv(ts);
     return unit === "y" ? d.getUTCFullYear()
       : unit === "m" ? d.getUTCFullYear() * 12 + d.getUTCMonth()
-      : Math.floor(ts / 86400);
+      : d.getUTCFullYear() * 10000 + d.getUTCMonth() * 100 + d.getUTCDate();
   };
   const seplabel = (ts) => {
-    const d = new Date(ts * 1000);
-    const p2 = (v) => String(v).padStart(2, "0");
+    const d = dSrv(ts);
     return unit === "y" ? String(d.getUTCFullYear())
       : unit === "m" ? `${p2(d.getUTCMonth() + 1)}/${String(d.getUTCFullYear()).slice(2)}`
       : `${p2(d.getUTCDate())}/${p2(d.getUTCMonth() + 1)}`;
@@ -243,7 +252,7 @@ function cssChart(hist, box, smax, tfName, opts = {}) {
       </svg>
     </div>
     <div class="eq-legend">
-      <span>${hhmm(hist.t[0])} → ${hhmm(hist.t[n - 1])}</span>
+      <span>${hmSrv(hist.t[0])} → ${hmSrv(hist.t[n - 1])}</span>
       <span>${n} barras · box ±${fmt(box, 2)}</span>
     </div>`;
 }
@@ -480,6 +489,11 @@ function renderATR(src) {
 function render(payload) {
   if (!payload) return;
   const s = payload.state && payload.state.sources ? payload.state.sources : {};
+  // deslocamento servidor→Cuiabá do próprio payload (à prova de DST do broker)
+  for (const k of ["css", "ifm", "atr"]) {
+    const d = s[k] && s[k].data;
+    if (d && d.ts && d.ts_local) { srvShift = d.ts - d.ts_local; break; }
+  }
   renderAccount(payload.account);
   renderDay(payload.day);
   renderCSS(s.css);

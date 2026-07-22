@@ -185,6 +185,10 @@ bool   gAlertInit=false;
 // tempo ABSOLUTO (nao no bar 0), reproduzindo fielmente a tela daquele
 // momento: TMA "one-sided" na borda, ATR relativo aquele bar, sem futuro.
 datetime gReplayTime=0;  // instante do replay (0 = ao vivo)
+// SE_: no export AO VIVO cada TF usa a própria barra atual (ignora o
+// InpSyncBars, que ancora no gráfico e é só p/ backtest). Não afeta o
+// painel — só vale durante SE_ExportCSS. (Ponto 3: sem depender do TF do gráfico.)
+bool gExportLive=false;
 int      gReplayBars=0;  // deslocamento em barras do grafico (derivado, p/ plot)
 
 //+------------------------------------------------------------------+
@@ -283,7 +287,7 @@ int ComputeAt(ENUM_TIMEFRAMES tf, int kShift, double &out[])
    // Ancora temporal p/ backtest e REPLAY (v2.34): alinha o calculo com
    // a barra 0 do grafico (ao vivo) ou com o instante congelado do replay.
    datetime anchor=AnchorTime();
-   bool useAnchor=(InpSyncBars || gReplayTime>0) && anchor>0;
+   bool useAnchor=((InpSyncBars && !gExportLive) || gReplayTime>0) && anchor>0;
 
    for(int p=0;p<gPairsN;p++)
    {
@@ -322,7 +326,7 @@ int ComputePairVals(ENUM_TIMEFRAMES tf, int kShift, double &pv[], bool &pok[])
    double rs = MathSqrt((double)InpSlope);
 
    datetime anchor=AnchorTime();                 // v2.34: ao vivo ou replay
-   bool useAnchor=(InpSyncBars || gReplayTime>0) && anchor>0;
+   bool useAnchor=((InpSyncBars && !gExportLive) || gReplayTime>0) && anchor>0;
 
    for(int p=0;p<gPairsN;p++)
    {
@@ -474,7 +478,7 @@ bool ComputeSeries()
    // Em replay a ancora e o instante congelado (gReplayTime), reconstruindo
    // fielmente o que estava na tela naquele momento (sem barras futuras).
    datetime anchor=AnchorTime();
-   bool useAnchor=(InpSyncBars || gReplayTime>0) && anchor>0;
+   bool useAnchor=((InpSyncBars && !gExportLive) || gReplayTime>0) && anchor>0;
 
    for(int p=0;p<gPairsN;p++)
    {
@@ -1140,7 +1144,7 @@ int SE_ComputeSeries(ENUM_TIMEFRAMES tf, double &out[], long &tt[])
    int WN = W + N;
    double rs = MathSqrt((double)InpSlope);
    datetime anchor=AnchorTime();
-   bool useAnchor=(InpSyncBars || gReplayTime>0) && anchor>0;
+   bool useAnchor=((InpSyncBars && !gExportLive) || gReplayTime>0) && anchor>0;
 
    int good=0;
    for(int p=0;p<gPairsN;p++)
@@ -1192,6 +1196,7 @@ int SE_ComputeSeries(ENUM_TIMEFRAMES tf, double &out[], long &tt[])
 void SE_ExportCSS()
 {
    if(gReplayTime > 0) return;
+   gExportLive = true;   // cada TF na própria barra atual (independe do gráfico)
    // M5/M15/M30 fixos no export + os 5 TFs do painel (sem duplicar)
    ENUM_TIMEFRAMES want[8], tfs[8]; int ntf = 0;
    want[0]=PERIOD_M5; want[1]=PERIOD_M15; want[2]=PERIOD_M30;
@@ -1246,6 +1251,7 @@ void SE_ExportCSS()
               ",\"scale_max\":" + SE_Num(InpScaleMax, 2) +
               ",\"tfs\":[" + body + "]}";
    SE_WriteJson("css_state.json", j);
+   gExportLive = false;
 }
 
 void OnTimer()

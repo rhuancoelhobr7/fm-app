@@ -24,9 +24,9 @@
 //==================== INPUTS ====================
 
 //--- Símbolos e timeframe do orçamento
-input string          InpSymbols      = "EURUSD,GBPUSD,AUDUSD,NZDUSD,USDJPY,USDCHF,USDCAD"; // Pares (nomes EXATOS do broker)
-input bool            InpIncludeChart = true;          // Incluir o símbolo do gráfico atual
-input ENUM_TIMEFRAMES InpBudgetTF     = PERIOD_W1;     // TF do orçamento (W1=semana, D1=dia, etc.)
+input string          InpSymbols      = "";            // Pares (vazio = auto: os 28 das 8 moedas)
+input bool            InpIncludeChart = true;          // Incluir o símbolo do gráfico (só se InpSymbols preenchido)
+input ENUM_TIMEFRAMES InpBudgetTF     = PERIOD_D1;     // TF do orçamento (D1=dia, W1=semana, etc.)
 
 //--- Janelas da "média da volatilidade" (em barras do InpBudgetTF)
 input string InpWindows   = "4,12,26,52,104,156";      // Janelas p/ média do ATR (vazio = usa InpSingleWin)
@@ -83,8 +83,40 @@ int SplitCsv(string s, string &out[])
    return ArraySize(out);
 }
 
+// Auto-descoberta dos 28 pares entre as 8 moedas (mesma lógica do CSS):
+// robusto a sufixos do broker (usa CURRENCY_BASE/PROFIT, não o nome).
+string CCY8_ATR[8] = {"USD","EUR","GBP","JPY","CHF","CAD","AUD","NZD"};
+void BuildAll28()
+{
+   ArrayResize(gSyms, 0);
+   bool seen[64]; for(int i = 0; i < 64; i++) seen[i] = false;
+   int total = SymbolsTotal(false);
+   for(int s = 0; s < total; s++)
+   {
+      string sym = SymbolName(s, false);
+      string b = SymbolInfoString(sym, SYMBOL_CURRENCY_BASE);
+      string q = SymbolInfoString(sym, SYMBOL_CURRENCY_PROFIT);
+      int bi = -1, qi = -1;
+      for(int c = 0; c < 8; c++) { if(CCY8_ATR[c] == b) bi = c; if(CCY8_ATR[c] == q) qi = c; }
+      if(bi < 0 || qi < 0 || bi == qi) continue;
+      int key = (bi < qi) ? bi*8 + qi : qi*8 + bi;
+      if(seen[key]) continue;
+      if(!SymbolSelect(sym, true)) continue;
+      seen[key] = true;
+      int n = ArraySize(gSyms); ArrayResize(gSyms, n + 1); gSyms[n] = sym;
+   }
+}
+
 void BuildSymbols()
 {
+   string trimmed = InpSymbols;
+   StringTrimLeft(trimmed); StringTrimRight(trimmed);
+   if(StringLen(trimmed) == 0)   // padrão: os 28 pares automaticamente
+   {
+      BuildAll28();
+      Print("ATR_Orcamento: ", ArraySize(gSyms), " pares auto-detectados (28 esperado).");
+      return;
+   }
    SplitCsv(InpSymbols, gSyms);
    if(InpIncludeChart)
    {
