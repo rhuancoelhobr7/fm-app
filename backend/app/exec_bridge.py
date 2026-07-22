@@ -23,7 +23,9 @@ from typing import Any
 from .config import settings
 
 _KILL_FILE = Path(__file__).resolve().parent.parent / "data" / "kill_switch.json"
-_RESULT_TIMEOUT_S = 10.0
+# o 1º plano após restart do terminal baixa histórico D1/W1 dos pares e
+# pode levar >10s — timeout folgado (o app mostra "montando…" enquanto isso)
+_RESULT_TIMEOUT_S = 30.0
 
 CCYS = {"USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD"}
 
@@ -90,7 +92,9 @@ def _wait_result(rid: str, timeout: float = _RESULT_TIMEOUT_S) -> dict[str, Any]
             pass
         time.sleep(0.25)
     return {"id": rid, "ok": False, "stage": "timeout",
-            "error": "EA não respondeu — OrderBridge está num gráfico com AutoTrading ligado?"}
+            "error": "EA não respondeu a tempo — confira se o OrderBridge está num gráfico "
+                     "com AutoTrading ligado; se o terminal acabou de abrir, o 1º cálculo "
+                     "baixa histórico: tente de novo"}
 
 
 # ---------------- exposição (camada c, lado backend) ----------------
