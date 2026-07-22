@@ -1,155 +1,174 @@
-# Setup — MT5 (Windows nativo OU Linux via Wine) + iPhone
+# Setup — instalar o FM App
 
-> Nesta máquina (Linux) o MT5 roda via Wine em **modo portátil**: a pasta de
-> dados é a própria pasta do programa,
-> `~/.wine/drive_c/Program Files/MetaTrader 5/MQL5/`. Dá pra compilar sem
-> abrir o MetaEditor:
-> `cd ".../MetaTrader 5" && wine MetaEditor64.exe /portable /compile:"MQL5\Indicators\X.mq5" /log`
+No fim você tem o app instalado no celular, mostrando os painéis e a conta do
+MT5 ao vivo, acessível de qualquer lugar, e se atualizando sozinho quando sair
+versão nova. Cada instalação é **independente**: própria máquina, própria conta
+MT5, próprio token — nada é compartilhado entre instâncias.
 
-## 1. Indicadores no MT5
+Cobre **Windows** ou **Linux** (via Wine) no PC, e **Android** ou **iPhone** no
+celular. Siga na ordem; cada passo depende do anterior.
 
-1. No MT5: `Arquivo → Abrir Pasta de Dados` → entra em `MQL5\`.
-2. Copiar `mql5/Include/StateExport.mqh` para `MQL5\Include\`.
-3. Copiar os 3 arquivos de `mql5/Indicators/` para `MQL5\Indicators\`
-   e o `mql5/Services/AccountExport.mq5` para `MQL5\Services\`.
-4. Abrir cada um no MetaEditor (F4) e compilar (F7). Zero erros esperado.
-5. Colocar os 3 indicadores **_EXP** num gráfico qualquer (pode ser o mesmo
-   gráfico dos originais; os _EXP substituem os originais — mesmo visual,
-   só ganham o export).
-6. Iniciar o serviço de conta: `Navegador (Ctrl+N) → Serviços →
-   AccountExport → botão direito → Adicionar serviço → OK`. Ele roda sem
-   gráfico e sobrevive a restart do terminal.
-7. Conferir: em `MQL5\Files\app_state\` devem aparecer
-   `css_state.json`, `ifm_state.json`, `atr_state.json` e
-   `account_state.json` atualizando (CSS a cada ~5s, ATR a cada refresh do
-   painel, IFM a cada refresh/60s, conta a cada ~2s).
+## Antes de começar
 
-> O terminal MT5 precisa ficar aberto com o gráfico carregado. Indicador só
-> roda com o terminal aberto — colocar o MT5 na inicialização do Windows.
+- [ ] Um **PC** (Windows ou Linux) que fique ligado enquanto você usa o app —
+      é ele que roda o MT5 e o servidor.
+- [ ] **MetaTrader 5** instalado e logado na sua conta/corretora.
+- [ ] Um **celular** (Android com Chrome, ou iPhone com Safari).
+- [ ] Acesso ao repositório no GitHub (`git clone` funcionando).
 
-## 2. Backend
+---
 
-Esta máquina usa `uv` (não tem `python3-venv`):
+## 1. Baixar o código
+
+**Windows:** instale o Git (https://git-scm.com/download/win) e o Python 3
+(https://www.python.org/downloads/ — marque *“Add python.exe to PATH”*). Depois,
+no Prompt de Comando (`Win` → `cmd`):
+
+```bat
+cd %USERPROFILE%\Documents
+git clone https://github.com/rhuancoelhobr7/fm-app.git
+```
+
+**Linux:** precisa de `git` e Python. Esta máquina usa `uv` (não tinha
+`python3-venv`):
 
 ```bash
-cd backend
+cd ~/Documentos
+git clone https://github.com/rhuancoelhobr7/fm-app.git
+```
+
+---
+
+## 2. Preparar o MT5
+
+1. No MT5: **Arquivo → Abrir Pasta de Dados** → entre na pasta **MQL5**.
+2. Copie do projeto (`fm-app/mql5/...`) pra dentro dela:
+   - `Include/StateExport.mqh` → `MQL5\Include\`
+   - os 3 indicadores `Indicators/*_EXP.mq5` → `MQL5\Indicators\`
+   - `Services/AccountExport.mq5` → `MQL5\Services\`
+   - `Experts/OrderBridge.mq5` → `MQL5\Experts\`
+3. Compile os 5 arquivos (**0 errors** esperado):
+   - **Windows:** abra cada um no MetaEditor (F4) e compile (F7).
+   - **Linux/Wine:** `cd ".../MetaTrader 5" && wine MetaEditor64.exe /portable /compile:"MQL5\Indicators\X.mq5" /log` (um por vez; log sai em UTF-16LE).
+4. Arraste os **3 indicadores _EXP** pra um gráfico (substituem os originais —
+   mesmo visual, só passam a exportar).
+5. Inicie o serviço da conta: Navegador (Ctrl+N) → **Serviços → AccountExport →
+   botão direito → Adicionar serviço → OK**. Roda sem gráfico.
+6. Para executar ordens: arraste o Expert **OrderBridge** pra um gráfico e
+   deixe o **Algo Trading** ligado (verde). (Pule se só quer ver os painéis.)
+7. **Anote o caminho** da pasta de dados + `\MQL5\Files\app_state` — o backend
+   vai precisar. Ex.: `...\MetaQuotes\Terminal\<código>\MQL5\Files\app_state`
+   (Linux/Wine: `~/.wine/drive_c/Program Files/MetaTrader 5/MQL5/Files/app_state`).
+
+> O MT5 precisa ficar **aberto** pra exportar. Coloque-o na inicialização.
+
+---
+
+## 3. Subir o servidor (backend)
+
+**Windows:**
+```bat
+cd %USERPROFILE%\Documents\fm-app\backend
+python -m venv .venv
+.venv\Scripts\pip install -r requirements-dev.txt
+copy .env.example .env
+```
+
+**Linux:**
+```bash
+cd ~/Documentos/fm-app/backend
 uv venv .venv
 uv pip install -p .venv/bin/python -r requirements-dev.txt
 cp .env.example .env
 ```
 
-Editar `.env`:
+Edite o `.env`:
 
-- `MT5_FILES_DIR` = pasta `app_state` do MT5. Neste PC (Wine portátil):
-  `/home/rhuan/.wine/drive_c/Program Files/MetaTrader 5/MQL5/Files/app_state`
-- `API_TOKEN` = gere algo longo:
+- `MT5_FILES_DIR=` → o caminho do **passo 2.7** (a pasta `...\app_state`).
+- `API_TOKEN=` → gere um token só seu e **guarde** (vai no celular):
   `python -c "import secrets;print(secrets.token_urlsafe(32))"`
-- `MOCK=0`
-- `EXEC_ENABLED=1` só quando for operar de verdade (0 = só dry-run).
+- `MOCK=0`.
+- `EXEC_ENABLED=0` por enquanto (só dry-run; `1` habilita executar ordens).
 
-Rodar como **serviço systemd de usuário** (sobe junto com a sessão, reinicia
-sozinho) — `~/.config/systemd/user/fm-app.service` já está versionado no
-espírito do run.bat:
+Rodar:
+- **Windows:** dois cliques em `backend\run.bat` (deixe a janela aberta).
+  Autostart: `Win+R` → `shell:startup` → coloque um atalho do `run.bat`.
+- **Linux:** serviço systemd (sobe com a sessão, reinicia sozinho):
+  ```bash
+  cp ~/Documentos/fm-app/deploy/fm-app.service ~/.config/systemd/user/
+  systemctl --user daemon-reload && systemctl --user enable --now fm-app.service
+  ```
 
-```bash
-systemctl --user daemon-reload
-systemctl --user enable --now fm-app.service
-systemctl --user status fm-app.service      # active (running)
+Teste no PC: `http://localhost:8420` → cole o token → painéis ao vivo.
+
+---
+
+## 4. Acesso de qualquer lugar (Tailscale)
+
+Rede privada só sua entre o PC e o celular — nada exposto à internet pública.
+
+1. Instale o Tailscale no **PC** e faça login (conta grátis).
+2. Habilite o HTTPS/Serve na sua conta (uma vez): **https://login.tailscale.com/f/serve**.
+3. Publique o servidor com HTTPS:
+   ```
+   tailscale serve --bg --https=443 localhost:8420
+   tailscale serve status      # mostra a sua URL https://SEU-PC.SEU-TAILNET.ts.net
+   ```
+   Anote a URL.
+4. Instale o Tailscale no **celular**, logue na **mesma conta**, deixe conectado.
+
+Como o backend escuta em `127.0.0.1`, o Tailscale é a única porta de entrada.
+
+---
+
+## 5. Instalar no celular
+
+Com o Tailscale do celular **ligado**, abra a sua URL (`https://SEU-PC...ts.net`)
+e cole o **token**. Os painéis aparecem. Então:
+
+- **Android (Chrome):** menu **⋮** → **Instalar app** (ou “Adicionar à tela inicial”).
+- **iPhone (Safari):** **Compartilhar** → **Adicionar à Tela de Início**.
+
+Vira um ícone próprio, abre em tela cheia, e o token fica salvo.
+
+---
+
+## 6. Atualização automática (opcional, recomendado)
+
+O app se atualiza sozinho quando sai versão nova (merge no `master` → sua
+máquina pega em ~2 min). Regras do updater: `--ff-only` (nunca sobrescreve
+commit local), reinicia só o backend, **não mexe no MT5** (se um `.mq5` mudar,
+ele avisa — recompile e re-anexe à mão).
+
+**Windows** — o `run.bat` roda com `--reload`, então basta puxar do git:
+```bat
+schtasks /create /tn "FM App Update" /sc minute /mo 2 /f ^
+  /tr "%USERPROFILE%\Documents\fm-app\deploy\update.bat"
 ```
+Pausar: `schtasks /change /tn "FM App Update" /disable`.
 
-Teste local: `curl -s "http://localhost:8420/api/ping?token=SEU_TOKEN"` → `{"ok":true}`.
-(`run.bat` continua servindo pro caso Windows nativo.)
-
-## 3. Tailscale (acesso de qualquer lugar)
-
-Tailscale já instalado; este PC (`rhuan-x99`) e o iPhone (`iphone-13`) já
-estão no mesmo tailnet (`tail952c1e.ts.net`).
-
-1. **Habilitar o Serve/HTTPS no tailnet** (uma vez, no admin — abre no
-   navegador logado): `https://login.tailscale.com/f/serve`. Sem isso o
-   passo abaixo responde "Serve is not enabled on your tailnet".
-2. Publicar o backend com HTTPS válido (cert do próprio Tailscale, que o
-   service worker/PWA do iOS exige):
-
+**Linux** — timer systemd:
 ```bash
-tailscale serve --bg --https=443 localhost:8420
-tailscale serve status     # deve listar https://rhuan-x99.tail952c1e.ts.net -> 127.0.0.1:8420
+cp ~/Documentos/fm-app/deploy/fm-app-update.{service,timer} ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now fm-app-update.timer
 ```
+Pausar: `systemctl --user stop fm-app-update.timer`.
 
-Só dispositivos do seu tailnet alcançam — nada exposto à internet pública.
-Como o backend escuta em `127.0.0.1`, o Tailscale é a **única** porta de
-entrada (nem a LAN vê a 8420 direto).
+> Trading ao vivo + auto-update: um bug mergeado chega automático. As travas da
+> execução (kill switch, dry-run, confirmação) impedem disparo automático de
+> ordem, mas revise os merges; na dúvida, pause o updater antes de operar.
 
-## 4. iPhone (o SEU aparelho)
+---
 
-1. Com o Tailscale do iPhone LIGADO, abrir no Safari:
-   `https://rhuan-x99.tail952c1e.ts.net`
-2. Colar o token (fica salvo no aparelho).
-3. Compartilhar → **Adicionar à Tela de Início**. Pronto: abre como app,
-   tela cheia, ícone próprio.
+## Deu ruim? (rápidos)
 
-## 5. Segundo usuário (amigo com a conta dele)
-
-O app é single-terminal: cada pessoa roda a **própria instância** na própria
-máquina, com a própria conta MT5. Nada é compartilhado — contas, credenciais,
-ordens e token ficam isolados.
-
-**O guia dele é o [`setup-amigo.md`](setup-amigo.md)** — um passo a passo
-linear do zero, pra **Windows + Android** (o caso dele), sem pular entre
-seções. É o que você manda pro amigo.
-
-Você não entrega nada sensível: só o convite de colaborador do repositório
-(pra ele `git clone` e ganhar o auto-update) OU o `dist/fm-app.zip`. Nunca o
-seu token, `.env` ou acesso à sua máquina. (O código inclui os indicadores
-`_EXP` patchados — você compartilha a lógica deles junto; se não quiser, tire
-os `.mq5` proprietários antes de mandar o zip.)
-
-> Alternativa (não recomendada p/ execução): rodar a conta dele na SUA
-> máquina exigiria 2º terminal MT5 + backend multi-inquilino (token por
-> pessoa → pasta de estado + conta + magic do EA por usuário) e colocaria a
-> conta/credenciais/ordens dele sob sua responsabilidade. Fugimos disso de
-> propósito.
-
-## 6. Auto-deploy (ligado ao GitHub)
-
-Cada instância se atualiza sozinha: um timer systemd checa o GitHub a cada
-2 min e, quando o branch de deploy (`master`) tem commit novo, puxa e
-reinicia o backend. Merge um PR → em ~2 min a sua máquina E a do amigo já
-estão no mesmo commit, sem webhook.
-
-Instalar (uma vez, em cada máquina — precisa ter clonado o repo, não serve o
-zip; e `gh auth login` feito):
-
-```bash
-cd ~/Documentos/fm-app
-cp deploy/fm-app-update.service deploy/fm-app-update.timer ~/.config/systemd/user/
-systemctl --user daemon-reload
-systemctl --user enable --now fm-app-update.timer
-systemctl --user list-timers fm-app-update.timer   # confere o próximo disparo
-journalctl --user -u fm-app-update.service -f       # acompanha os updates
-```
-
-Regras de segurança do `deploy/update.sh`: usa `--ff-only` (nunca sobrescreve
-commit local; se divergir, aborta e loga), reinicia só o backend, e **não
-mexe no MT5**. Se o merge mudou um `.mq5` (indicador/EA), ele só AVISA no log —
-recompile no MT5 e re-anexe à mão (mexer em EA com posição aberta é sensível).
-
-Pausar o auto-update a qualquer momento:
-`systemctl --user stop fm-app-update.timer` (religa com `start`).
-
-> Trading ao vivo + auto-deploy: um bug mergeado chega automático nas duas
-> instâncias. As travas da fase 3 (kill switch, dry-run, confirmação) impedem
-> disparo automático de ordem, mas revise os merges com cuidado. Na dúvida,
-> pause o timer antes de operar.
-
-## Diagnóstico rápido
-
-| Sintoma | Causa provável |
+| Sintoma | O que ver |
 |---|---|
-| Painel "sem dados" | Indicador _EXP não está num gráfico / caminho `MT5_FILES_DIR` errado |
-| Painel "DESATUALIZADO" | Terminal MT5 fechado, ou mercado fechado (CSS/ATR param de recalcular) |
-| Conta "offline" | Serviço `AccountExport` não iniciado / terminal fechado |
-| Execução "EA não respondeu" | `OrderBridge` não está num gráfico com AutoTrading ligado (1º plano ~30s) |
-| App não abre fora de casa | Tailscale desligado no iPhone |
-| `tailscale serve` diz "not enabled" | Habilitar o Serve no admin (passo 3.1) |
-| 401 | Token do `.env` ≠ token salvo no app (limpar dados do site no Safari) |
+| Painéis “sem dados” | Indicadores _EXP não estão num gráfico, ou `MT5_FILES_DIR` errado |
+| Painel “DESATUALIZADO” | MT5 fechado, ou mercado fechado (CSS/ATR param de recalcular) |
+| Conta “offline” | Serviço AccountExport não iniciado, ou MT5 fechado |
+| Execução “EA não respondeu” | OrderBridge não está num gráfico com Algo Trading ligado (1º cálculo ~30s) |
+| App não abre no celular | Tailscale desligado, ou URL errada |
+| `tailscale serve` “not enabled” | Habilitar o Serve no admin (passo 4.2) |
+| Pediu token / 401 | Token do `.env` ≠ o que você colou (limpe os dados do site e cole de novo) |
+| `git clone` “not found” | Sem acesso ao repositório (peça para ser adicionado) |
