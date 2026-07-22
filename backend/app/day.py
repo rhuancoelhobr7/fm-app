@@ -86,7 +86,9 @@ def _eq_load_once() -> None:
 
 def equity_sample(equity: float | None, now: float | None = None) -> None:
     global _eq_day, _eq_points
-    if equity is None:
+    # em mock a curva é sintética (_mock_curve); amostrar aqui poluiria o
+    # arquivo persistido e vazaria equity fake pro modo real no mesmo dia
+    if equity is None or settings.mock:
         return
     _eq_load_once()
     now = time.time() if now is None else now
