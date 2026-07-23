@@ -284,6 +284,7 @@ let cssTfList = [];   // TFs disponíveis (preenchido em renderCSS; usado na tel
 let cssFsHidden = new Set(
   (JSON.parse(localStorage.getItem("css_fs_hidden") || "[]") || []).filter((c) => CCY_ORDER.includes(c)));
 const saveCssHidden = () => localStorage.setItem("css_fs_hidden", JSON.stringify([...cssFsHidden]));
+let cssFsPanelMin = localStorage.getItem("css_fs_panel_min") === "1";   // painel TF/moedas minimizado?
 
 /* preserva a posição de rolagem entre re-renders (encostado à direita = segue) */
 const cssScroll = { inline: { left: null, pin: true, tf: "" }, fs: { left: null, pin: true, tf: "" } };
@@ -318,6 +319,21 @@ function renderCssFs(hist, box, smax) {
   keepScroll("css-scroll-fs", "fs", cssTf + "|fs");
   tfTabs($("fs-tabs"), cssTfList, cssTf, pickCssTf);   // trocar TF sem sair da tela cheia
   ccyLegend($("fs-legend"));                            // isolar moedas
+  applyFsPanel();                                       // estado minimizado/aberto
+}
+function applyFsPanel() {
+  const p = $("fs-panel"); if (!p) return;
+  p.classList.toggle("min", cssFsPanelMin);
+  const b = $("fs-panel-toggle");
+  if (b) {
+    b.textContent = cssFsPanelMin ? "TF" : "–";
+    b.title = cssFsPanelMin ? "mostrar TF e moedas" : "minimizar painel";
+  }
+}
+function toggleFsPanel() {
+  cssFsPanelMin = !cssFsPanelMin;
+  localStorage.setItem("css_fs_panel_min", cssFsPanelMin ? "1" : "0");
+  applyFsPanel();
 }
 function openCssFs() {
   cssFs = true;
@@ -356,6 +372,7 @@ function initCssControls() {
   $("fs-shift-dec").onclick = () => setCssShift(cssShiftPx - 40);
   $("fs-shift-inc").onclick = () => setCssShift(cssShiftPx + 40);
   $("fs-close").onclick = closeCssFs;
+  $("fs-panel-toggle").onclick = toggleFsPanel;
   $("fs-rotate").onclick = () => {
     const cur = cssFsRotate === null ? (window.innerWidth < window.innerHeight) : cssFsRotate;
     cssFsRotate = !cur;

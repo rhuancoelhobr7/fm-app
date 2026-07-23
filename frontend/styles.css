@@ -169,19 +169,26 @@ main { padding: 14px 12px; display: grid; gap: 14px; max-width: 720px; margin: 0
 .ccy-chip.reset { color: var(--mut); }
 .ccy-chip.reset.on { opacity: .5; }
 
-/* tela cheia: bandeja inferior central com TF + legenda de moedas.
-   Fica em coords de tela (não gira junto com o gráfico no retrato). */
+/* tela cheia: painel de TF + isolamento de moedas no canto ESQUERDO, horizontal,
+   com toggle pra minimizar. Fica em coords de tela (não gira com o gráfico).
+   O toggle vai na faixa de cima (esquerda); o corpo abre logo abaixo dela, então
+   não colide com os controles (margem/escala/girar/fechar) do canto direito. */
 .chart-fs-panel {
-  position: fixed; left: 50%; transform: translateX(-50%);
-  bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 61;
-  display: flex; flex-direction: column; align-items: center; gap: 8px;
-  max-width: 96vw; padding: 8px 10px; border-radius: 14px;
+  position: fixed; top: calc(8px + env(safe-area-inset-top)); left: 10px; z-index: 61;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
+  max-width: calc(100vw - 20px);
+}
+.chart-fs-panel .fs-panel-toggle { background: rgba(17,21,29,.92); font-size: 15px; padding: 6px 11px; }
+.chart-fs-panel .fs-panel-body {
+  display: flex; flex-direction: row; align-items: center; flex-wrap: wrap; gap: 8px 14px;
+  padding: 8px 10px; border-radius: 12px;
   background: rgba(17,21,29,.92); border: 1px solid var(--line);
 }
-.chart-fs-panel .tf-tabs { flex-wrap: wrap; justify-content: center; }
+.chart-fs-panel.min .fs-panel-body { display: none; }   /* minimizado: só o toggle */
+.chart-fs-panel .tf-tabs { flex-wrap: wrap; }
 .chart-fs-panel .tf-tabs button { background: rgba(255,255,255,.05); font-size: 13px; padding: 5px 10px; }
 .chart-fs-panel .tf-tabs button.on { background: var(--accent); }
-.ccy-legend.fs { justify-content: center; max-width: 100%; }
+.ccy-legend.fs { flex-wrap: wrap; max-width: 100%; }
 .ccy-legend.fs .ccy-chip { font-size: 12px; padding: 5px 9px; }
 
 /* ---- Execução (fase 3) ---- */
