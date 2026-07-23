@@ -11,7 +11,10 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
   de moedas** (espelha o `gHide`/RESET do indicador MT5 — 1 toque isola a moeda,
   toque na isolada volta todas, e nas demais alterna a linha no subconjunto). O
   painel tem **toggle pra minimizar** (persistido); o corpo abre abaixo da faixa
-  de controles, sem colidir com margem/escala/girar/fechar. O filtro de
+  de controles, sem colidir com margem/escala/girar/fechar. O corpo fica sempre
+  em **uma linha horizontal** (TFs + moedas lado a lado, com divisória) e rola
+  na horizontal quando falta largura, então fica horizontal tanto no PC quanto
+  no celular deitado (antes empilhava em telas estreitas). O filtro de
   isolamento é exclusivo da tela cheia (não altera o card inline) e persiste em
   `localStorage`.
 - **Multi-conta**: seletor no topo do app pra alternar entre contas MT5 ao vivo
