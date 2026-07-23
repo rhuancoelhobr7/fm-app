@@ -1,0 +1,54 @@
+# Changelog
+
+Formato: [Keep a Changelog](https://keepachangelog.com/pt-BR/). Datas em Cuiabá.
+Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
+
+## [Não lançado]
+
+### Adicionado
+- Separadores do gráfico CSS por **dia operacional** (broker/servidor), como no
+  MT5 — no H1 e TFs menores marcam o fechamento/abertura do mercado.
+- `docs/ARCHITECTURE.md`: mapa do projeto ("pra mudar X, mexa em Y") e este
+  changelog, para navegar sem varrer o repo.
+
+## 2026-07-23
+
+### Corrigido
+- Atualização frenética do app: WS empurrava a cada tick e o valor do CSS
+  balança (TMA centrada). Agora `render` é agrupado (≤1/s) e cada painel só
+  redesenha quando o **conteúdo visível** dele muda (CSS 2/s → 0,11/s).
+
+### Alterado
+- **Fuso de Cuiabá** (UTC-4): app converte timestamps do servidor via
+  `srvShift = ts - ts_local` do payload (à prova de DST do broker).
+- **ATR**: auto-descobre os 28 pares das 8 moedas; TF padrão **D1** (era W1).
+- **CSS sem dependência do TF do gráfico**: no export ao vivo cada TF usa a
+  própria barra atual (`gExportLive`), sem ancorar no `_Period` (era bug: TFs
+  menores que o do gráfico ficavam presos no passado).
+- Plotagem do CSS: **160 → 500 barras** por TF; front corta barras vazias no início.
+- Freshness: WS empurra na hora que o arquivo muda (era fixo 2s); exporters
+  mais rápidos (IFM 60→10s, CSS/ATR 5→2s, conta 2→1s).
+
+### Adicionado
+- Gráfico CSS: **escala horizontal** (zoom px/barra), **margem à direita**
+  (chart shift do MT5), **tela cheia** (rotação landscape no retrato).
+- Zoom da página (viewport) desabilitado (`user-scalable=no`).
+
+## 2026-07-22
+
+### Adicionado
+- **Fase 3 — Execução de cesta**: EA `OrderBridge` executa; backend orquestra
+  via `app_cmd/`. Montador: moeda+direção → pares; TP = pips do orçamento ATR,
+  SL = TP/RR, risco% ÷ pares. Travas: dry-run, kill switch persistido,
+  exposição por moeda, confirmação no app.
+- **Deploy**: backend como serviço systemd; Tailscale HTTPS (Serve); PWA no
+  celular; auto-deploy (timer/Task Scheduler puxa do GitHub a cada 2 min).
+- **Conta no Linux**: serviço MQL5 `AccountExport` (substitui a lib Python
+  só-Windows) → `account_state.json`.
+- Linhas do CSS (hist) e painel **MÉTRICAS-Z** completo do IFM; M5/M15/M30 nos
+  exports de CSS e IFM; gráfico CSS navegável.
+- **Fase 2 — Conta rica**: fechados do dia, P&L por cesta (moeda,direção),
+  equity intraday (`/api/day`).
+- **Fase 1 — Painéis read-only**: exporters MQL5 (`SE_Export*`), backend
+  FastAPI (API+WS+estático), PWA vanilla. Modo `MOCK=1` para dev sem MT5.
+- Docs de setup (Windows/Linux + Android/iPhone) e primeiro repo no GitHub (privado).

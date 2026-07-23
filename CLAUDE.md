@@ -3,6 +3,10 @@
 App pessoal (iOS via PWA) que espelha o estado dos indicadores do MetaTrader 5
 e — nas fases futuras — executa ordens em cesta. Uso privado, um único usuário.
 
+> **Antes de codar: leia `docs/ARCHITECTURE.md`** — mapa do projeto ("pra mudar
+> X, mexa em Y"), evita varrer o repo. Histórico em `CHANGELOG.md` (atualize-o
+> ao mudar algo relevante).
+
 ## Arquitetura (não mudar sem discutir)
 
 ```
@@ -82,6 +86,8 @@ docs/                              setup, roadmap
 
 O frontend é vanilla JS **de propósito**: zero build, o `run.bat` é o deploy
 inteiro. Não introduzir bundler/framework sem o usuário pedir.
+
+Mapa detalhado (arquivo→funções, tarefa→onde mexer): `docs/ARCHITECTURE.md`.
 
 ## Formato dos estados (contrato entre MQL e Python)
 

@@ -1,0 +1,94 @@
+# Arquitetura & Mapa do projeto
+
+Leia este arquivo **antes** de sair procurando código — ele diz onde está cada
+coisa e onde mexer para cada tipo de tarefa, sem varrer o repo. O contrato dos
+JSONs (formato exato) e as regras invioláveis estão no `CLAUDE.md`.
+
+## Fluxo de dados (uma passada)
+
+```
+Indicadores MT5 (.mq5, SE_Export*)  ─escrevem─►  MQL5/Files/app_state/*.json
+                                                          │ (lê, nativo no Linux)
+backend/app/state_reader.py + mt5_client.py + day.py ◄────┘
+        │  funde, marca staleness, monta payload
+        ▼
+backend/app/main.py  ── WS /ws (push on-change) + /api/* ──►  frontend/app.js
+                                                                 │ render() por painel
+                                                                 ▼  PWA (Tailscale HTTPS)
+Execução (fase 3):  app.js ─POST /api/exec/*─► exec_bridge.py ─arquivo─► OrderBridge.mq5
+                    app_cmd/order_request.txt → order_result.json
+```
+
+## Onde mexer para cada tarefa
+
+| Quero… | Mexa em |
+|---|---|
+| Adicionar/alterar um campo exportado | o `SE_Export*` do `.mq5` **+** o mock em `backend/mock/` **+** o contrato no `CLAUDE.md` **+** o `render*` no `frontend/app.js` |
+| Mudar cadência de export | inputs `InpRefreshSec`/`InpPeriodSec` nos `.mq5`; do lado do backend, `_WS_POLL_S`/`_WS_HEARTBEAT_S` em `main.py` |
+| Como o gráfico de linhas do CSS desenha | `cssChart()` em `app.js` (escala=`cssPxPerBar`, margem=`cssShiftPx`, separadores=`dOp`) |
+| Horários / fuso (Cuiabá) | helpers `dSrv`/`dReal`/`dOp`/`hmSrv`/`hmReal` no topo de `app.js`; `srvShift` é recalculado em `render()` |
+| Painel de conta / posições | `renderAccount()` (front); dados de `mt5_client._read_account_file()` ← `AccountExport.mq5` |
+| Fechados do dia / cestas / equity | `backend/app/day.py` (`group_baskets`, `_closed_today`, `equity_sample`) + `renderDay()` |
+| Painel MÉTRICAS-Z (IFM) | export: `SE_MetricsJson()` em `IFM_EXP.mq5` (espelha `RenderMetrics`); front: `renderMetrics()` |
+| Execução de cesta / travas | `exec_bridge.py` (kill/gates/protocolo) **+** `OrderBridge.mq5` (`DoPlan`/`DoExecute`/`DoClose`) **+** UI em `app.js` (`doPlan`/`confirmExecute`/`doClose`) |
+| Nova rota HTTP/WS | `backend/app/main.py` |
+| Staleness (idade "DESATUALIZADO") | `config.py` (`stale_*`) + `state_reader.py` |
+| Frequência/flicker de re-render no app | `scheduleRender()` (throttle) e a montagem de `sig` em `render()` |
+| Config via `.env` | `backend/app/config.py` (classe `Settings`) |
+| Auto-deploy / serviço | `deploy/` (`update.sh`, `fm-app*.service/timer`, `update.bat`) |
+
+> Mudou o shell do frontend (html/css/js)? **Bump do cache em `frontend/sw.js`**.
+> Mudou um `.mq5`? **Recompilar** (Wine, um por vez) e **re-anexar** no MT5.
+
+## Backend (`backend/app/`)
+
+- **`main.py`** — FastAPI. Rotas `/api/state|account|day|ping|exec/*`, WS `/ws`
+  (push por mudança: `_payload_sig` + `scheduleRender` do lado do cliente),
+  `lifespan` sobe o `_equity_sampler`, monta o payload `{state, account, day}`.
+- **`state_reader.py`** — `read_state()` lê/funde `css/ifm/atr` de `app_state/`,
+  tolera JSON parcial (mantém último bom), marca `stale`/`age_s`.
+- **`mt5_client.py`** — `read_account()`: usa a lib `MetaTrader5` se existir,
+  senão `_read_account_file()` (o `account_state.json` do serviço). `stale_account` derruba p/ offline.
+- **`day.py`** — fase 2: `group_baskets` (moeda+direção), `_closed_today`
+  (do arquivo ou `history_deals_get`), `equity_sample` (curva intraday, persiste em `data/`).
+- **`exec_bridge.py`** — fase 3: `kill_get/set` (persist + espelho `app_cmd/kill.txt`),
+  `plan/execute/close_basket` (escrevem `order_request.txt`, leem `order_result.json`), gates.
+- **`config.py`** — `Settings` (`.env`): tokens, `MT5_FILES_DIR`, `mock`, `stale_*`, `exec_*`.
+
+## Frontend (`frontend/app.js`, vanilla, sem build)
+
+Ordem no arquivo: gate/token → WebSocket (`connect`) → helpers de tempo (fuso)
+→ `render*` de cada painel → `render()` (diffing por painel) → execução (fase 3).
+
+- **Tempo/fuso**: `dSrv` (MT5→Cuiabá), `dReal` (epoch→Cuiabá), `dOp` (dia operacional/broker), `hmSrv/hmReal`.
+- **Painéis**: `renderAccount`, `renderDay` (+`eqSvg`), `renderCSS` (+`cssChart`), `renderIFM` (+`renderMetrics`), `renderATR`.
+- **Gráfico CSS**: `cssChart` (SVG, separadores, escala, margem), `keepScroll`, tela cheia (`openCssFs`/`renderCssFs`/`fsDims`), controles (`initCssControls`, `setCssShift`, `setCssPx`).
+- **Loop de render**: `render(payload)` só redesenha o painel cujo `sig` (conteúdo visível) mudou; `scheduleRender` limita a ~1/s.
+- **Execução**: `renderExecPickers`, `doPlan`, `renderPlan`, `confirmExecute`, `doClose`, `toggleKill`, `initExec`.
+- **`index.html`/`styles.css`**: markup dos cards + estilos; `sw.js`: cache do shell (bump por versão).
+
+## MQL5 (`mql5/`) — funções-chave
+
+Arquivos grandes; procure pela **função** (nomes estáveis) em vez de rolar.
+
+- **`Include/StateExport.mqh`** — helper compartilhado: `SE_Num`, `SE_JsonEsc`, `SE_TfName`, `SE_Head`, `SE_WriteJson` (grava atômico tmp+FileMove).
+- **`Indicators/CurrencySlopeStrength_v2_34_EXP.mq5`** (~1360 l) — CSS. `ComputeAt` (força/TF, kShift), `SE_ComputeSeries` (hist 500 barras), `SE_ExportCSS` (export; `gExportLive` faz cada TF usar a barra atual, independe do gráfico), `OnTimer` (export a cada 2s).
+- **`Indicators/IFM_EXP.mq5`** (~2600 l) — IFM. `ComputeCurrencyStrength` (força), `MetRebuild` (anel de métricas, pesado), `RenderMetrics` (painel no gráfico), `SE_MetricsJson` (export MÉTRICAS-Z, espelha o render), `SE_ExportIFM` (força M5..D1 + métricas).
+- **`Indicators/ATR_Orcamento_EXP.mq5`** (~420 l) — ATR. `BuildAll28` (auto-descobre os 28 pares), `ComputeBudget` (orçamento/pips), `SE_ExportATR`. Default: 28 pares, D1.
+- **`Services/AccountExport.mq5`** — serviço (sem gráfico): `ExportAccount`, `PositionsJson`, `ClosedTodayJson` → `account_state.json` a cada 1s.
+- **`Experts/OrderBridge.mq5`** — EA fase 3: `BuildPairs` (cesta→pares), `ComputeBudget` (réplica do ATR), `DoPlan` (dry-run), `DoExecute`, `DoClose`, `OnTimer` (lê `app_cmd/`).
+
+## Testes (`backend/tests/`)
+
+`test_state_reader` (JSON parcial/staleness), `test_auth` (401/WS 4401),
+`test_day` (cestas/equity), `test_account_file` (conta via arquivo),
+`test_contract` (forma dos mocks == exporters), `test_exec_bridge` (kill/gates).
+Rodar: `cd backend && .venv/bin/python -m pytest -q`.
+
+## Convenções operacionais
+
+- **Recompilar `.mq5`** (Wine, **um por vez** — dois seguidos colidem):
+  `cd ".../MetaTrader 5" && wine MetaEditor64.exe /portable /compile:"MQL5\...\X.mq5" /log`
+  (log em UTF-16LE). Depois **re-anexar** no MT5 (o `.ex5` em memória não recarrega sozinho).
+- **`.ex5` não vão pro git** (cada máquina compila). `.env`, `.venv`, `data/`, `dist/` idem.
+- **Auto-deploy**: `deploy/update.sh` (Linux/systemd) e `deploy/update.bat` (Windows) puxam do GitHub; só backend/frontend, nunca MT5.

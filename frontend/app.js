@@ -83,6 +83,9 @@ const CUIABA_OFF = -4 * 3600;
 let srvShift = 7 * 3600;
 const p2 = (v) => String(v).padStart(2, "0");
 const dSrv = (ts) => new Date((ts - srvShift) * 1000);
+// dia OPERACIONAL = data crua do servidor/broker (onde o candle D1 vira e o
+// mercado fecha/abre) — usado nos separadores do gráfico, como no MT5.
+const dOp = (ts) => new Date(ts * 1000);
 const dReal = (ts) => new Date((ts + CUIABA_OFF) * 1000);
 const hmSrv = (ts) => `${p2(dSrv(ts).getUTCHours())}:${p2(dSrv(ts).getUTCMinutes())}`;
 const hmReal = (ts) => `${p2(dReal(ts).getUTCHours())}:${p2(dReal(ts).getUTCMinutes())}`;
@@ -220,16 +223,17 @@ function cssChart(hist, box, smax, tfName, opts = {}) {
   const y = (v) => (P + (H - FOOT - 2 * P) * (1 - (Math.max(-smax, Math.min(smax, v)) / smax + 1) / 2)).toFixed(1);
   const yB0 = y(box), yB1 = y(-box), yMid = y(0), yBot = H - FOOT;
 
-  // separadores em horário de Cuiabá: MN=ano, D1/W1=mês, intraday=dia
+  // separadores por DIA OPERACIONAL (broker), como no MT5: MN=ano, D1/W1=mês,
+  // H1 e menores = a virada do dia do servidor (fechamento/abertura do mercado)
   const unit = tfName === "MN" ? "y" : (tfName === "D1" || tfName === "W1") ? "m" : "d";
   const key = (ts) => {
-    const d = dSrv(ts);
+    const d = dOp(ts);
     return unit === "y" ? d.getUTCFullYear()
       : unit === "m" ? d.getUTCFullYear() * 12 + d.getUTCMonth()
       : d.getUTCFullYear() * 10000 + d.getUTCMonth() * 100 + d.getUTCDate();
   };
   const seplabel = (ts) => {
-    const d = dSrv(ts);
+    const d = dOp(ts);
     return unit === "y" ? String(d.getUTCFullYear())
       : unit === "m" ? `${p2(d.getUTCMonth() + 1)}/${String(d.getUTCFullYear()).slice(2)}`
       : `${p2(d.getUTCDate())}/${p2(d.getUTCMonth() + 1)}`;
