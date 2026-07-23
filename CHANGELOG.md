@@ -6,6 +6,11 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
 ## [Não lançado]
 
 ### Adicionado
+- **Tela cheia do CSS**: bandeja inferior com **troca de timeframe** (sem sair
+  da tela cheia) e **isolamento de moedas** (espelha o `gHide`/RESET do
+  indicador MT5 — 1 toque isola a moeda, toque na isolada volta todas, e nas
+  demais alterna a linha no subconjunto). O filtro de isolamento é exclusivo da
+  tela cheia (não altera o card inline) e persiste em `localStorage`.
 - **Multi-conta**: seletor no topo do app pra alternar entre contas MT5 ao vivo
   (cada conta = um terminal/broker próprio, exportando pra sua pasta). Backend
   aceita `?account=id` em rotas/WS; ordens vão pra pasta da conta selecionada;

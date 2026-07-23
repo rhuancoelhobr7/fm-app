@@ -65,7 +65,7 @@ Ordem no arquivo: gate/token → WebSocket (`connect`) → helpers de tempo (fus
 
 - **Tempo/fuso**: `dSrv` (MT5→Cuiabá), `dReal` (epoch→Cuiabá), `dOp` (dia operacional/broker), `hmSrv/hmReal`.
 - **Painéis**: `renderAccount`, `renderDay` (+`eqSvg`), `renderCSS` (+`cssChart`), `renderIFM` (+`renderMetrics`), `renderATR`.
-- **Gráfico CSS**: `cssChart` (SVG, separadores, escala, margem), `keepScroll`, tela cheia (`openCssFs`/`renderCssFs`/`fsDims`), controles (`initCssControls`, `setCssShift`, `setCssPx`).
+- **Gráfico CSS**: `cssChart` (SVG, separadores, escala, margem; `opts.hidden` filtra moedas), `keepScroll`, tela cheia (`openCssFs`/`renderCssFs`/`fsDims`), controles (`initCssControls`, `setCssShift`, `setCssPx`, `pickCssTf`). Na tela cheia: troca de TF (`fs-tabs`) e **isolar moedas** (`ccyLegend`/`toggleCcy`/`resetCcy`, estado em `cssFsHidden`, persistido).
 - **Loop de render**: `render(payload)` só redesenha o painel cujo `sig` (conteúdo visível) mudou; `scheduleRender` limita a ~1/s.
 - **Execução**: `renderExecPickers`, `doPlan`, `renderPlan`, `confirmExecute`, `doClose`, `toggleKill`, `initExec`.
 - **`index.html`/`styles.css`**: markup dos cards + estilos; `sw.js`: cache do shell (bump por versão).
