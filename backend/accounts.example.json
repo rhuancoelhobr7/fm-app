@@ -1,0 +1,12 @@
+[
+  {
+    "id": "main",
+    "label": "Broker A - 5053103025",
+    "files_dir": "/home/rhuan/.wine/drive_c/Program Files/MetaTrader 5/MQL5/Files/app_state"
+  },
+  {
+    "id": "b",
+    "label": "Broker B - 7788990",
+    "files_dir": "/home/rhuan/.wine-brokerB/drive_c/Program Files/MetaTrader 5/MQL5/Files/app_state"
+  }
+]

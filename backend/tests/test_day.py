@@ -50,20 +50,31 @@ def test_cestas_multiplas_e_avulso():
 
 
 def test_equity_sample_intervalo_e_virada_do_dia(tmp_path, monkeypatch):
-    monkeypatch.setattr(day, "_EQ_FILE", tmp_path / "eq.json")
-    monkeypatch.setattr(day, "_eq_loaded", True)
-    monkeypatch.setattr(day, "_eq_day", "")
-    monkeypatch.setattr(day, "_eq_points", [])
+    monkeypatch.setattr(day, "_EQ_DIR", tmp_path)
+    monkeypatch.setattr(day, "_eq", {})   # estado por conta zerado
+    acc = "conta1"
+    pts = lambda: day._eq[acc]["points"]
 
     t1 = dt.datetime(2026, 7, 22, 10, 0).timestamp()
-    day.equity_sample(10000.0, now=t1)
-    day.equity_sample(10010.0, now=t1 + 5)   # dentro do intervalo: descartado
-    day.equity_sample(10010.0, now=t1 + 40)
-    assert len(day._eq_points) == 2
+    day.equity_sample(10000.0, acc, now=t1)
+    day.equity_sample(10010.0, acc, now=t1 + 5)   # dentro do intervalo: descartado
+    day.equity_sample(10010.0, acc, now=t1 + 40)
+    assert len(pts()) == 2
 
     t2 = dt.datetime(2026, 7, 23, 0, 1).timestamp()
-    day.equity_sample(10020.0, now=t2)       # virou o dia: curva zera
-    assert day._eq_points == [[round(t2, 1), 10020.0]]
+    day.equity_sample(10020.0, acc, now=t2)       # virou o dia: curva zera
+    assert pts() == [[round(t2, 1), 10020.0]]
+
+
+def test_equity_sample_por_conta_isolado(tmp_path, monkeypatch):
+    monkeypatch.setattr(day, "_EQ_DIR", tmp_path)
+    monkeypatch.setattr(day, "_eq", {})
+    t = dt.datetime(2026, 7, 22, 10, 0).timestamp()
+    day.equity_sample(100.0, "a", now=t)
+    day.equity_sample(200.0, "b", now=t)
+    assert day._eq["a"]["points"] == [[round(t, 1), 100.0]]
+    assert day._eq["b"]["points"] == [[round(t, 1), 200.0]]
+    assert (tmp_path / "equity_day_a.json").exists()
 
 
 def test_api_day_mock(monkeypatch):

@@ -1,5 +1,8 @@
 """Configuração do backend — lida do .env na pasta backend/."""
+import json
 from pathlib import Path
+
+from pydantic import BaseModel
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -39,3 +42,39 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
+
+# ---- multi-conta ----
+# Cada conta = um terminal MT5 (broker próprio) exportando pra sua pasta.
+# Configurar em backend/accounts.json (ver accounts.example.json). Se o arquivo
+# não existir, cai numa conta única a partir de MT5_FILES_DIR (retrocompatível).
+class Account(BaseModel):
+    id: str
+    label: str
+    files_dir: str = ""
+
+
+_ACCOUNTS_FILE = Path(__file__).resolve().parent.parent / "accounts.json"
+
+
+def get_accounts() -> list[Account]:
+    if settings.mock:
+        return [Account(id="demo", label="Demo A", files_dir=""),
+                Account(id="demo2", label="Demo B", files_dir="")]
+    try:
+        raw = json.loads(_ACCOUNTS_FILE.read_text(encoding="utf-8"))
+        accs = [Account(**a) for a in raw]
+        if accs:
+            return accs
+    except (OSError, json.JSONDecodeError, TypeError, ValueError, KeyError):
+        pass
+    return [Account(id="main", label="Principal", files_dir=settings.mt5_files_dir)]
+
+
+def resolve_account(account_id: str | None) -> Account | None:
+    accs = get_accounts()
+    if not accs:
+        return None
+    if account_id is None:
+        return accs[0]
+    return next((a for a in accs if a.id == account_id), None)

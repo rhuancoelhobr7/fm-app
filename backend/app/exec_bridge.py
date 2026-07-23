@@ -20,7 +20,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from .config import settings
+from .config import settings, get_accounts, resolve_account
 
 _KILL_FILE = Path(__file__).resolve().parent.parent / "data" / "kill_switch.json"
 # o 1º plano após restart do terminal baixa histórico D1/W1 dos pares e
@@ -30,12 +30,22 @@ _RESULT_TIMEOUT_S = 30.0
 CCYS = {"USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD"}
 
 
-def _cmd_dir() -> Path:
-    # MT5_FILES_DIR = .../MQL5/Files/app_state -> app_cmd é irmã
-    return Path(settings.mt5_files_dir).parent / "app_cmd"
+def _cmd_dir(files_dir: str) -> Path:
+    # .../MQL5/Files/app_state -> app_cmd é irmã (por conta)
+    return Path(files_dir).parent / "app_cmd"
 
 
-# ---------------- kill switch ----------------
+def _dir_for(account_id: str | None) -> tuple[str | None, dict[str, Any] | None]:
+    """Resolve a conta -> (files_dir, erro). Ordens vão pra pasta dessa conta."""
+    acc = resolve_account(account_id)
+    if acc is None:
+        return None, {"ok": False, "stage": "conta", "error": f"conta desconhecida: {account_id}"}
+    if not acc.files_dir:
+        return None, {"ok": False, "stage": "conta", "error": "conta sem MT5_FILES_DIR configurado"}
+    return acc.files_dir, None
+
+
+# ---------------- kill switch (GLOBAL: para TODAS as contas) ----------------
 
 def kill_get() -> bool:
     try:
@@ -51,15 +61,19 @@ def kill_set(engaged: bool) -> None:
 
 
 def _mirror_kill(engaged: bool) -> None:
-    try:
-        flag = _cmd_dir() / "kill.txt"
-        if engaged:
-            flag.parent.mkdir(parents=True, exist_ok=True)
-            flag.write_text("KILL")
-        elif flag.exists():
-            flag.unlink()
-    except OSError:
-        pass
+    # espelha o kill em CADA conta (cada OrderBridge tem seu app_cmd/kill.txt)
+    for acc in get_accounts():
+        if not acc.files_dir:
+            continue
+        try:
+            flag = _cmd_dir(acc.files_dir) / "kill.txt"
+            if engaged:
+                flag.parent.mkdir(parents=True, exist_ok=True)
+                flag.write_text("KILL")
+            elif flag.exists():
+                flag.unlink()
+        except OSError:
+            pass
 
 
 def kill_sync() -> None:
@@ -69,8 +83,8 @@ def kill_sync() -> None:
 
 # ---------------- comando/resposta ----------------
 
-def _write_request(fields: dict[str, Any]) -> str:
-    d = _cmd_dir()
+def _write_request(files_dir: str, fields: dict[str, Any]) -> str:
+    d = _cmd_dir(files_dir)
     d.mkdir(parents=True, exist_ok=True)
     rid = f"{int(time.time())}-{uuid.uuid4().hex[:8]}"
     lines = [f"id={rid}"] + [f"{k}={v}" for k, v in fields.items()]
@@ -80,8 +94,8 @@ def _write_request(fields: dict[str, Any]) -> str:
     return rid
 
 
-def _wait_result(rid: str, timeout: float = _RESULT_TIMEOUT_S) -> dict[str, Any]:
-    path = _cmd_dir() / "order_result.json"
+def _wait_result(files_dir: str, rid: str, timeout: float = _RESULT_TIMEOUT_S) -> dict[str, Any]:
+    path = _cmd_dir(files_dir) / "order_result.json"
     deadline = time.time() + timeout
     while time.time() < deadline:
         try:
@@ -110,53 +124,64 @@ def open_pairs_of_ccy(positions: list[dict[str, Any]], ccy: str) -> int:
 
 # ---------------- ações ----------------
 
-def status(positions: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+def status(account_id: str | None = None) -> dict[str, Any]:
     out = {"kill": kill_get(), "exec_enabled": settings.exec_enabled,
            "max_risk_pct": settings.max_risk_pct,
-           "max_open_pairs_per_ccy": settings.max_open_pairs_per_ccy}
-    try:
-        res = json.loads((_cmd_dir() / "order_result.json").read_text())
-        out["last_result"] = res
-    except (OSError, json.JSONDecodeError):
-        out["last_result"] = None
+           "max_open_pairs_per_ccy": settings.max_open_pairs_per_ccy,
+           "last_result": None}
+    files_dir, _ = _dir_for(account_id)
+    if files_dir:
+        try:
+            out["last_result"] = json.loads((_cmd_dir(files_dir) / "order_result.json").read_text())
+        except (OSError, json.JSONDecodeError):
+            pass
     return out
 
 
-def plan(ccy: str, direction: str, rr: float, risk_pct: float, tf: str) -> dict[str, Any]:
+def plan(account_id: str, ccy: str, direction: str, rr: float, risk_pct: float, tf: str) -> dict[str, Any]:
     if kill_get():
         return {"ok": False, "stage": "plan", "error": "kill switch ativo"}
+    files_dir, err = _dir_for(account_id)
+    if err:
+        return err
     if ccy not in CCYS or direction not in ("buy", "sell"):
         return {"ok": False, "stage": "plan", "error": "ccy/dir inválidos"}
     if tf not in ("D1", "W1"):
         return {"ok": False, "stage": "plan", "error": "tf deve ser D1 ou W1"}
     risk_pct = min(float(risk_pct), settings.max_risk_pct)
-    rid = _write_request({"action": "plan", "ccy": ccy, "dir": direction,
-                          "rr": f"{float(rr):.2f}", "risk_pct": f"{risk_pct:.2f}", "tf": tf})
-    return _wait_result(rid)
+    rid = _write_request(files_dir, {"action": "plan", "ccy": ccy, "dir": direction,
+                                     "rr": f"{float(rr):.2f}", "risk_pct": f"{risk_pct:.2f}", "tf": tf})
+    return _wait_result(files_dir, rid)
 
 
-def execute(plan_id: str, positions: list[dict[str, Any]], ccy: str) -> dict[str, Any]:
+def execute(account_id: str, plan_id: str, positions: list[dict[str, Any]], ccy: str) -> dict[str, Any]:
     if kill_get():
         return {"ok": False, "stage": "execute", "error": "kill switch ativo"}
     if not settings.exec_enabled:
         return {"ok": False, "stage": "execute",
                 "error": "execução desligada (EXEC_ENABLED=0 no .env)"}
+    files_dir, err = _dir_for(account_id)
+    if err:
+        return err
     n_open = open_pairs_of_ccy(positions, ccy)
     if n_open > settings.max_open_pairs_per_ccy:
         return {"ok": False, "stage": "execute",
                 "error": f"exposição: {n_open} posições já abertas em pares de {ccy} "
                          f"(máx {settings.max_open_pairs_per_ccy})"}
-    rid = _write_request({"action": "execute", "plan_id": plan_id})
-    return _wait_result(rid, timeout=20.0)
+    rid = _write_request(files_dir, {"action": "execute", "plan_id": plan_id})
+    return _wait_result(files_dir, rid, timeout=20.0)
 
 
-def close_basket(ccy: str) -> dict[str, Any]:
+def close_basket(account_id: str, ccy: str) -> dict[str, Any]:
     if kill_get():
         return {"ok": False, "stage": "close", "error": "kill switch ativo"}
     if not settings.exec_enabled:
         return {"ok": False, "stage": "close",
                 "error": "execução desligada (EXEC_ENABLED=0 no .env)"}
+    files_dir, err = _dir_for(account_id)
+    if err:
+        return err
     if ccy not in CCYS:
         return {"ok": False, "stage": "close", "error": "ccy inválida"}
-    rid = _write_request({"action": "close_basket", "ccy": ccy})
-    return _wait_result(rid, timeout=20.0)
+    rid = _write_request(files_dir, {"action": "close_basket", "ccy": ccy})
+    return _wait_result(files_dir, rid, timeout=20.0)

@@ -18,6 +18,8 @@ let cssTf = localStorage.getItem("css_tf") || "H4";
 let ifmTf = localStorage.getItem("ifm_tf") || "H4";
 let metTf = localStorage.getItem("met_tf") || "M30";
 let last = null;
+let accId = localStorage.getItem("acc_id") || "";   // conta MT5 selecionada
+let accounts = [];
 
 /* ---------- gate ---------- */
 async function tryToken(t) {
@@ -37,6 +39,7 @@ $("gate-go").addEventListener("click", async () => {
     token = t;
     localStorage.setItem("app_token", t);
     $("gate").classList.remove("show");
+    await initAccounts();
     connect();
     initExec();
     initCssControls();
@@ -54,7 +57,8 @@ function setConn(cls, txt) {
 
 function connect() {
   const proto = location.protocol === "https:" ? "wss" : "ws";
-  ws = new WebSocket(`${proto}://${location.host}/ws?token=${encodeURIComponent(token)}`);
+  const acc = accId ? `&account=${encodeURIComponent(accId)}` : "";
+  ws = new WebSocket(`${proto}://${location.host}/ws?token=${encodeURIComponent(token)}${acc}`);
   setConn("", "conectando…");
 
   ws.onopen = () => { retryMs = 1000; setConn("ok", "ao vivo"); };
@@ -570,10 +574,44 @@ function render(payload) {
 const ex = { ccy: "NZD", dir: "sell", rr: 2, risk: 1, tf: "D1", plan: null, kill: false, enabled: false };
 
 async function api(path, body) {
-  const r = await fetch(`${path}?token=${encodeURIComponent(token)}`, body ? {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  const acc = accId ? `&account=${encodeURIComponent(accId)}` : "";
+  const r = await fetch(`${path}?token=${encodeURIComponent(token)}${acc}`, body ? {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ account: accId, ...body }),
   } : undefined);
   return r.json();
+}
+
+/* ---------- seletor de conta (multi-conta) ---------- */
+async function initAccounts() {
+  try {
+    accounts = (await api("/api/accounts")).accounts || [];
+  } catch (e) { accounts = []; }
+  const sel = $("acc-select");
+  if (accounts.length <= 1) { sel.hidden = true; accId = accounts[0] ? accounts[0].id : ""; return; }
+  if (!accounts.some((a) => a.id === accId)) accId = accounts[0].id;
+  localStorage.setItem("acc_id", accId);
+  sel.innerHTML = "";
+  for (const a of accounts) {
+    const o = document.createElement("option");
+    o.value = a.id; o.textContent = a.label; if (a.id === accId) o.selected = true;
+    sel.appendChild(o);
+  }
+  sel.hidden = false;
+  sel.onchange = () => switchAccount(sel.value);
+}
+
+function switchAccount(id) {
+  if (id === accId) return;
+  accId = id;
+  localStorage.setItem("acc_id", id);
+  rendered = {};                       // limpa cache: tudo redesenha na conta nova
+  last = null;
+  ex.plan = null;
+  if ($("exec-plan")) $("exec-plan").innerHTML = "";
+  if (ws) { ws.onclose = null; try { ws.close(); } catch (e) {} }
+  connect();
+  initExec();                          // status de execução da conta nova
 }
 
 function pickerRow(el, label, opts, get, set, fmtOpt = (o) => o) {
@@ -687,6 +725,6 @@ async function initExec() {
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
 
 (async () => {
-  if (token && (await tryToken(token).catch(() => false))) { connect(); initExec(); initCssControls(); }
+  if (token && (await tryToken(token).catch(() => false))) { await initAccounts(); connect(); initExec(); initCssControls(); }
   else showGate();
 })();

@@ -6,6 +6,11 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
 ## [Não lançado]
 
 ### Adicionado
+- **Multi-conta**: seletor no topo do app pra alternar entre contas MT5 ao vivo
+  (cada conta = um terminal/broker próprio, exportando pra sua pasta). Backend
+  aceita `?account=id` em rotas/WS; ordens vão pra pasta da conta selecionada;
+  kill switch continua global. Config em `backend/accounts.json`
+  (`accounts.example.json`); sem ele, roda em conta única de `MT5_FILES_DIR`.
 - Separadores do gráfico CSS por **dia operacional** (broker/servidor), como no
   MT5 — no H1 e TFs menores marcam o fechamento/abertura do mercado.
 - `docs/ARCHITECTURE.md`: mapa do projeto ("pra mudar X, mexa em Y") e este

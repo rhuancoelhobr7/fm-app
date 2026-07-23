@@ -103,6 +103,19 @@ Teste no PC: `http://localhost:8420` → cole o token → painéis ao vivo.
 
 ---
 
+## 3b. Várias contas (opcional)
+
+Cada conta = um **MT5 próprio** (broker próprio) rodando ao mesmo tempo, cada um
+com seus exporters + `AccountExport` + `OrderBridge`, exportando pra uma pasta
+diferente. Pra alternar entre elas no app:
+
+1. Rode um MT5 por conta (instalações portáteis / prefixes Wine separados), cada
+   um com os `_EXP` + serviço + EA, escrevendo em seu próprio `MQL5\Files\app_state`.
+2. Crie `backend/accounts.json` (copie de `accounts.example.json`) listando as
+   contas — `id`, `label` (o que aparece no seletor) e `files_dir` (a pasta
+   `app_state` daquela conta). O backend serve todas; o app ganha um seletor no
+   topo. Sem esse arquivo, roda em conta única a partir de `MT5_FILES_DIR`.
+
 ## 4. Acesso de qualquer lugar (Tailscale)
 
 Rede privada só sua entre o PC e o celular — nada exposto à internet pública.

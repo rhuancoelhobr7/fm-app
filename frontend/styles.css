@@ -34,6 +34,13 @@ body {
 .brand { font-family: var(--mono); font-size: 15px; letter-spacing: .18em; font-weight: 700; }
 .brand span { color: var(--accent); }
 .brand.big { font-size: 22px; margin-bottom: 14px; }
+.top-right { display: flex; align-items: center; gap: 10px; }
+.acc-select {
+  font-family: var(--mono); font-size: 12px; color: var(--text);
+  background: var(--card); border: 1px solid var(--line-2); border-radius: 7px;
+  padding: 4px 8px; max-width: 44vw; cursor: pointer; outline: none;
+}
+.acc-select:focus { border-color: var(--accent); }
 .conn { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--dim); }
 .conn .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--mut); }
 .conn.ok .dot { background: var(--up); }

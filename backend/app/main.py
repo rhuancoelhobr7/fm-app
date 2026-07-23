@@ -20,7 +20,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
 
-from .config import settings
+from .config import settings, get_accounts, resolve_account
 from .day import equity_sample, read_day
 from .mt5_client import read_account
 from .state_reader import read_state
@@ -30,13 +30,14 @@ _EQ_SAMPLE_S = 30.0
 
 
 async def _equity_sampler() -> None:
-    """Amostra o equity mesmo sem cliente conectado (curva intraday contínua)."""
+    """Amostra o equity de TODAS as contas (curva intraday contínua, por conta)."""
     while True:
-        try:
-            acc = await asyncio.to_thread(read_account)
-            equity_sample((acc.get("account") or {}).get("equity"))
-        except Exception:
-            pass
+        for acc in get_accounts():
+            try:
+                a = await asyncio.to_thread(read_account, acc.files_dir, acc.id)
+                equity_sample((a.get("account") or {}).get("equity"), acc.id)
+            except Exception:
+                pass
         await asyncio.sleep(_EQ_SAMPLE_S)
 
 
@@ -62,22 +63,40 @@ def _token_from(request: Request) -> str | None:
     return request.query_params.get("token") or request.headers.get("x-token")
 
 
+def _acc_from(request: Request):
+    """Conta selecionada via ?account=id (default = a primeira configurada)."""
+    return resolve_account(request.query_params.get("account"))
+
+
+@app.get("/api/accounts")
+async def api_accounts(request: Request):
+    _check_token(_token_from(request))
+    return {"accounts": [{"id": a.id, "label": a.label} for a in get_accounts()]}
+
+
 @app.get("/api/state")
 async def api_state(request: Request):
     _check_token(_token_from(request))
-    return read_state()
+    acc = _acc_from(request)
+    return read_state(acc.files_dir if acc else None)
 
 
 @app.get("/api/account")
 async def api_account(request: Request):
     _check_token(_token_from(request))
-    return read_account()
+    acc = _acc_from(request)
+    out = read_account(acc.files_dir if acc else None, acc.id if acc else None)
+    if acc:
+        out["account_id"], out["label"] = acc.id, acc.label
+    return out
 
 
 @app.get("/api/day")
 async def api_day(request: Request):
     _check_token(_token_from(request))
-    return read_day(read_account())
+    acc = _acc_from(request)
+    account = read_account(acc.files_dir if acc else None, acc.id if acc else None)
+    return read_day(account, acc.id if acc else "main")
 
 
 # ---- fase 3: execução (dry-run, kill switch, exposição, confirmação) ----
@@ -85,7 +104,8 @@ async def api_day(request: Request):
 @app.get("/api/exec/status")
 async def api_exec_status(request: Request):
     _check_token(_token_from(request))
-    return exec_bridge.status()
+    acc = _acc_from(request)
+    return exec_bridge.status(acc.id if acc else None)
 
 
 @app.post("/api/exec/kill")
@@ -101,7 +121,7 @@ async def api_exec_plan(request: Request):
     _check_token(_token_from(request))
     b = await request.json()
     return await asyncio.to_thread(
-        exec_bridge.plan, b.get("ccy", ""), b.get("dir", ""),
+        exec_bridge.plan, b.get("account", ""), b.get("ccy", ""), b.get("dir", ""),
         float(b.get("rr", 2)), float(b.get("risk_pct", 1)), b.get("tf", "D1"))
 
 
@@ -109,9 +129,10 @@ async def api_exec_plan(request: Request):
 async def api_exec_execute(request: Request):
     _check_token(_token_from(request))
     b = await request.json()
-    account = read_account()
+    acc = resolve_account(b.get("account"))
+    account = read_account(acc.files_dir if acc else None, acc.id if acc else None)
     return await asyncio.to_thread(
-        exec_bridge.execute, b.get("plan_id", ""),
+        exec_bridge.execute, b.get("account", ""), b.get("plan_id", ""),
         account.get("positions") or [], b.get("ccy", ""))
 
 
@@ -119,7 +140,7 @@ async def api_exec_execute(request: Request):
 async def api_exec_close(request: Request):
     _check_token(_token_from(request))
     b = await request.json()
-    return await asyncio.to_thread(exec_bridge.close_basket, b.get("ccy", ""))
+    return await asyncio.to_thread(exec_bridge.close_basket, b.get("account", ""), b.get("ccy", ""))
 
 
 @app.get("/api/ping")
@@ -154,16 +175,22 @@ async def ws_endpoint(ws: WebSocket):
         await ws.close(code=4401)
         return
     await ws.accept()
+    acc = resolve_account(ws.query_params.get("account"))
+    files_dir = acc.files_dir if acc else None
+    acc_id = acc.id if acc else "main"
     last_sig = None
     last_push = 0.0
     try:
         while True:
-            account = read_account()
-            state = read_state()
+            account = read_account(files_dir, acc_id)
+            if acc:
+                account["account_id"], account["label"] = acc.id, acc.label
+            state = read_state(files_dir)
             sig = _payload_sig(state, account)
             now = asyncio.get_event_loop().time()
             if sig != last_sig or (now - last_push) >= _WS_HEARTBEAT_S:
-                payload = {"state": state, "account": account, "day": read_day(account)}
+                payload = {"account_id": acc_id, "state": state,
+                           "account": account, "day": read_day(account, acc_id)}
                 await ws.send_text(json.dumps(payload))
                 last_sig, last_push = sig, now
             await asyncio.sleep(_WS_POLL_S)

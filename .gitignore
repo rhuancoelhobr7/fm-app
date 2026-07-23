@@ -8,3 +8,4 @@ venv/
 .claude/settings.local.json
 backend/data/
 dist/
+backend/accounts.json

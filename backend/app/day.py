@@ -59,60 +59,63 @@ def group_baskets(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
 # ---------------- equity intraday ----------------
 
 _EQ_INTERVAL_S = 30.0
-_EQ_FILE = Path(__file__).resolve().parent.parent / "data" / "equity_day.json"
-_eq_loaded = False
-_eq_day = ""
-_eq_points: list[list[float]] = []  # [[ts, equity], ...] do dia corrente
+_EQ_DIR = Path(__file__).resolve().parent.parent / "data"
+# estado da curva POR CONTA: id -> {"loaded", "day", "points"}
+_eq: dict[str, dict[str, Any]] = {}
 
 
 def _today() -> str:
     return datetime.now().strftime("%Y-%m-%d")
 
 
-def _eq_load_once() -> None:
-    """Recupera a curva do dia se o backend reiniciou no meio do pregão."""
-    global _eq_loaded, _eq_day, _eq_points
-    if _eq_loaded:
-        return
-    _eq_loaded = True
+def _eq_file(account_id: str) -> Path:
+    return _EQ_DIR / f"equity_day_{account_id}.json"
+
+
+def _eq_load_once(account_id: str) -> dict[str, Any]:
+    """Recupera a curva do dia (da conta) se o backend reiniciou no meio do pregão."""
+    st = _eq.setdefault(account_id, {"loaded": False, "day": "", "points": []})
+    if st["loaded"]:
+        return st
+    st["loaded"] = True
     try:
-        saved = json.loads(_EQ_FILE.read_text(encoding="utf-8"))
+        saved = json.loads(_eq_file(account_id).read_text(encoding="utf-8"))
         if saved.get("day") == _today():
-            _eq_day = saved["day"]
-            _eq_points = list(saved["points"])
+            st["day"] = saved["day"]
+            st["points"] = list(saved["points"])
     except (OSError, json.JSONDecodeError, KeyError):
         pass
+    return st
 
 
-def equity_sample(equity: float | None, now: float | None = None) -> None:
-    global _eq_day, _eq_points
+def equity_sample(equity: float | None, account_id: str = "main", now: float | None = None) -> None:
     # em mock a curva é sintética (_mock_curve); amostrar aqui poluiria o
     # arquivo persistido e vazaria equity fake pro modo real no mesmo dia
     if equity is None or settings.mock:
         return
-    _eq_load_once()
+    st = _eq_load_once(account_id)
     now = time.time() if now is None else now
     day = datetime.fromtimestamp(now).strftime("%Y-%m-%d")
-    if day != _eq_day:
-        _eq_day, _eq_points = day, []
-    if _eq_points and now - _eq_points[-1][0] < _EQ_INTERVAL_S:
+    if day != st["day"]:
+        st["day"], st["points"] = day, []
+    if st["points"] and now - st["points"][-1][0] < _EQ_INTERVAL_S:
         return
-    _eq_points.append([round(now, 1), round(float(equity), 2)])
+    st["points"].append([round(now, 1), round(float(equity), 2)])
     try:
-        _EQ_FILE.parent.mkdir(exist_ok=True)
-        _EQ_FILE.write_text(json.dumps({"day": _eq_day, "points": _eq_points}), encoding="utf-8")
+        _EQ_DIR.mkdir(exist_ok=True)
+        _eq_file(account_id).write_text(json.dumps({"day": st["day"], "points": st["points"]}), encoding="utf-8")
     except OSError:
         pass
 
 
-def _mock_curve() -> list[list[float]]:
+def _mock_curve(account_id: str | None = None) -> list[list[float]]:
     """Curva sintética determinística até agora, terminando no equity mock."""
     now = time.time()
     midnight = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
     t0 = max(midnight, now - 6 * 3600)
     if now - t0 < 60:
         t0 = max(midnight - 1, now - 3600)
-    balance, equity = 10000.0, 10087.5
+    balance, equity = (25000.0, 24880.0) if account_id == "demo2" else (10000.0, 10087.5)
     pts: list[list[float]] = []
     n = 72
     for i in range(n + 1):
@@ -132,8 +135,13 @@ _CLOSED_TTL_S = 10.0
 _closed_cache: tuple[float, list[dict[str, Any]]] = (0.0, [])
 
 
-def _mock_closed() -> list[dict[str, Any]]:
+def _mock_closed(account_id: str | None = None) -> list[dict[str, Any]]:
     base = int(datetime.now().replace(hour=9, minute=12, second=0, microsecond=0).timestamp())
+    if account_id == "demo2":
+        return [
+            {"ticket": 951, "symbol": "GBPUSD", "type": "sell", "volume": 0.20,
+             "profit": -60.0, "time": base + 1200},
+        ]
     return [
         {"ticket": 901, "symbol": "USDCHF", "type": "sell", "volume": 0.10,
          "profit": 14.2, "time": base},
@@ -146,9 +154,9 @@ def _mock_closed() -> list[dict[str, Any]]:
     ]
 
 
-def _closed_today(account: dict[str, Any]) -> list[dict[str, Any]]:
+def _closed_today(account: dict[str, Any], account_id: str = "main") -> list[dict[str, Any]]:
     if settings.mock:
-        return _mock_closed()
+        return _mock_closed(account_id)
     # serviço AccountExport (Linux/Wine) já manda os fechados prontos
     ct = account.get("closed_today")
     if ct is not None:
@@ -184,16 +192,16 @@ def _closed_today(account: dict[str, Any]) -> list[dict[str, Any]]:
 # ---------------- payload ----------------
 
 
-def read_day(account: dict[str, Any]) -> dict[str, Any]:
+def read_day(account: dict[str, Any], account_id: str = "main") -> dict[str, Any]:
     """Monta o bloco `day` a partir da conta já lida (evita 2ª ida ao MT5)."""
-    closed = _closed_today(account)
+    closed = _closed_today(account, account_id)
     positions = account.get("positions") or []
-    _eq_load_once()
+    st = _eq_load_once(account_id)
     return {
         "date": _today(),
         "closed": closed,
         "closed_total": round(sum(d["profit"] for d in closed), 2),
         "baskets_open": group_baskets(positions),
         "baskets_closed": group_baskets(closed),
-        "equity_curve": _mock_curve() if settings.mock else list(_eq_points),
+        "equity_curve": _mock_curve(account_id) if settings.mock else list(st["points"]),
     }

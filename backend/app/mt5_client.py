@@ -39,16 +39,24 @@ def _ensure_init() -> bool:
     return _initialized
 
 
-def _mock_account() -> dict[str, Any]:
+def _mock_account(account_id: str | None = None) -> dict[str, Any]:
+    # duas contas fake distintas p/ testar o seletor sem 2 terminais reais
+    b = account_id == "demo2"
     return {
         "connected": True,
         "mock": True,
         "account": {
-            "login": 12345678, "server": "Demo-Server", "currency": "USD",
-            "balance": 10000.0, "equity": 10087.5, "margin": 214.3,
-            "margin_free": 9873.2, "profit": 87.5, "leverage": 500,
+            "login": 22222222 if b else 12345678,
+            "server": "BrokerB-Demo" if b else "BrokerA-Demo",
+            "currency": "USD",
+            "balance": 25000.0 if b else 10000.0,
+            "equity": 24880.0 if b else 10087.5,
+            "margin": 512.0 if b else 214.3,
+            "margin_free": 24368.0 if b else 9873.2,
+            "profit": -120.0 if b else 87.5,
+            "leverage": 100 if b else 500,
         },
-        "positions": [
+        "positions": [] if b else [
             {"ticket": 1001, "symbol": "EURUSD", "type": "buy", "volume": 0.10,
              "price_open": 1.0842, "price_current": 1.0871, "sl": 1.0801,
              "tp": 1.0921, "profit": 29.0, "time": int(time.time()) - 7200},
@@ -62,11 +70,12 @@ def _mock_account() -> dict[str, Any]:
     }
 
 
-def _read_account_file() -> dict[str, Any] | None:
+def _read_account_file(files_dir: str | None) -> dict[str, Any] | None:
     """account_state.json do serviço MQL5 AccountExport (mesma pasta app_state)."""
-    if not settings.mt5_files_dir:
+    files_dir = files_dir or settings.mt5_files_dir
+    if not files_dir:
         return None
-    path = Path(settings.mt5_files_dir) / "account_state.json"
+    path = Path(files_dir) / "account_state.json"
     try:
         age = time.time() - path.stat().st_mtime
         data = json.loads(path.read_text(encoding="utf-8", errors="replace"))
@@ -83,13 +92,15 @@ def _read_account_file() -> dict[str, Any] | None:
     }
 
 
-def read_account() -> dict[str, Any]:
+def read_account(files_dir: str | None = None, account_id: str | None = None) -> dict[str, Any]:
     if settings.mock:
-        return _mock_account()
+        return _mock_account(account_id)
     if mt5 is None:
-        from_file = _read_account_file()
+        from_file = _read_account_file(files_dir)
         if from_file is not None:
             return from_file
+        return {"connected": False, "mock": False, "account": None, "positions": []}
+    if not _ensure_init():
         return {"connected": False, "mock": False, "account": None, "positions": []}
     if not _ensure_init():
         return {"connected": False, "mock": False, "account": None, "positions": []}

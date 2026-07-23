@@ -18,21 +18,17 @@ SOURCES = {
     "atr": ("atr_state.json", lambda: settings.stale_atr),
 }
 
-_last_good: dict[str, dict[str, Any]] = {}
+# último estado bom POR CONTA (chave = files_dir) e por fonte, p/ não misturar
+_last_good: dict[str, dict[str, dict[str, Any]]] = {}
 
 
 def _mock_dir() -> Path:
     return Path(__file__).resolve().parent.parent / "mock"
 
 
-def _base_dir() -> Path:
-    if settings.mock:
-        return _mock_dir()
-    return Path(settings.mt5_files_dir)
-
-
-def read_state() -> dict[str, Any]:
-    base = _base_dir()
+def read_state(files_dir: str | None = None) -> dict[str, Any]:
+    base = _mock_dir() if settings.mock else Path(files_dir or settings.mt5_files_dir)
+    lg = _last_good.setdefault(str(base), {})
     now = time.time()
     out: dict[str, Any] = {"ts": now, "mock": settings.mock, "sources": {}}
 
@@ -43,16 +39,16 @@ def read_state() -> dict[str, Any]:
             mtime = path.stat().st_mtime
             raw = path.read_text(encoding="utf-8", errors="replace")
             data = json.loads(raw)
-            _last_good[key] = data
+            lg[key] = data
             age = 0.0 if settings.mock else max(0.0, now - mtime)
             entry.update(ok=True, data=data, age_s=round(age, 1), stale=age > stale_fn())
         except (FileNotFoundError, OSError):
-            if key in _last_good:
-                entry.update(ok=True, data=_last_good[key], stale=True)
+            if key in lg:
+                entry.update(ok=True, data=lg[key], stale=True)
         except json.JSONDecodeError:
             # escrita parcial pega no meio — usa o último bom, tenta de novo no próximo tick
-            if key in _last_good:
-                entry.update(ok=True, data=_last_good[key], stale=False)
+            if key in lg:
+                entry.update(ok=True, data=lg[key], stale=False)
         out["sources"][key] = entry
 
     return out
