@@ -202,6 +202,15 @@ const tlabel = (ts, spanS) => spanS > 3 * 86400
    (o "chart shift" do MT5); as linhas de nível seguem até a margem. */
 function cssChart(hist, box, smax, tfName, opts = {}) {
   if (!hist || !hist.t || hist.t.length < 2 || !hist.vals) return "";
+  // corta as barras sem histórico no início (t<=0): TF alto sem tantas barras
+  let from = 0;
+  while (from < hist.t.length && !(hist.t[from] > 0)) from++;
+  if (hist.t.length - from >= 2) {
+    hist = {
+      t: hist.t.slice(from),
+      vals: Object.fromEntries(CCY_ORDER.map((c) => [c, (hist.vals[c] || []).slice(from)])),
+    };
+  }
   const n = hist.t.length;
   const H = opts.H || 170, PX = opts.PX || 8, P = 4, FOOT = 16;
   const shift = Math.max(0, opts.shiftPx || 0);

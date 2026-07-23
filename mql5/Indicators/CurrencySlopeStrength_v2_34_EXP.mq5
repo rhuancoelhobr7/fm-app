@@ -1131,7 +1131,7 @@ void OnDeinit(const int reason){ EventKillTimer(); Comment(""); ObjectsDeleteAll
 //| ComputeAt(tf,k) para todo k. out achatado: out[c*SE_HIST+j],     |
 //| j=0 = mais antigo (shift SE_HIST) ... j=SE_HIST-1 (shift 1).     |
 //+------------------------------------------------------------------+
-#define SE_HIST 160
+#define SE_HIST 500
 
 int SE_ComputeSeries(ENUM_TIMEFRAMES tf, double &out[], long &tt[])
 {
