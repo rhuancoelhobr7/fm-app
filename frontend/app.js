@@ -212,7 +212,7 @@ function cssChart(hist, box, smax, tfName, opts = {}) {
     };
   }
   const n = hist.t.length;
-  const H = opts.H || 170, PX = opts.PX || 8, P = 4, FOOT = 16;
+  const H = opts.H || 170, PX = opts.PX || cssPxPerBar, P = 4, FOOT = 16;
   const shift = Math.max(0, opts.shiftPx || 0);
   const dataW = Math.max(opts.minW || 540, n * PX);   // largura só dos dados
   const W = dataW + shift;                             // + margem vazia à direita
@@ -268,6 +268,7 @@ function cssChart(hist, box, smax, tfName, opts = {}) {
 
 /* margem à direita (chart shift) e estado de tela cheia */
 let cssShiftPx = parseInt(localStorage.getItem("css_shift") || "0", 10) || 0;
+let cssPxPerBar = parseInt(localStorage.getItem("css_px") || "8", 10) || 8;  // escala horizontal
 let cssFs = false, cssFsRotate = null;   // null = automático (gira se retrato)
 
 /* preserva a posição de rolagem entre re-renders (encostado à direita = segue) */
@@ -321,10 +322,21 @@ function setCssShift(px) {
   localStorage.setItem("css_shift", String(cssShiftPx));
   render(last);
 }
+function setCssPx(px) {
+  cssPxPerBar = Math.max(2, Math.min(40, px));
+  localStorage.setItem("css_px", String(cssPxPerBar));
+  render(last);
+}
+const zoomOut = () => setCssPx(Math.round(cssPxPerBar / 1.4));
+const zoomIn = () => setCssPx(Math.round(cssPxPerBar * 1.4));
 function initCssControls() {
+  $("css-zoom-out").onclick = zoomOut;
+  $("css-zoom-in").onclick = zoomIn;
   $("css-shift-dec").onclick = () => setCssShift(cssShiftPx - 40);
   $("css-shift-inc").onclick = () => setCssShift(cssShiftPx + 40);
   $("css-fs").onclick = openCssFs;
+  $("fs-zoom-out").onclick = zoomOut;
+  $("fs-zoom-in").onclick = zoomIn;
   $("fs-shift-dec").onclick = () => setCssShift(cssShiftPx - 40);
   $("fs-shift-inc").onclick = () => setCssShift(cssShiftPx + 40);
   $("fs-close").onclick = closeCssFs;
