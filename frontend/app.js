@@ -60,7 +60,7 @@ function connect() {
   ws.onopen = () => { retryMs = 1000; setConn("ok", "ao vivo"); };
   ws.onmessage = (ev) => {
     last = JSON.parse(ev.data);
-    render(last);
+    scheduleRender();   // coalesce: no máx. 1 render/s (o WS chega ~1-3x/s)
   };
   ws.onclose = (ev) => {
     if (ev.code === 4401) { showGate("Sessão expirada — cole o token de novo."); return; }
@@ -507,6 +507,27 @@ function renderATR(src) {
 }
 
 /* ---------- render raiz ---------- */
+/* Cada painel só é redesenhado quando O DADO DELE muda — o WS chega ~1x/s
+   (tick do equity) mas não reconstruímos o gráfico de 500 barras nem a tabela
+   de métricas à toa. sig do CSS é por CONTEÚDO (barra fechada + controles),
+   não pelo ts do export (que muda a cada 2s sem a plotagem mudar). */
+let rendered = {};
+const last1 = (a) => (a && a.length ? a[a.length - 1] : 0);
+const rvals = (o) => (o ? Object.keys(o).map((k) => Math.round((o[k] || 0) * 100) / 100) : null);
+
+// throttle: agrupa as mensagens do WS num render por segundo (calmo, mas fresco)
+let renderTimer = null, lastRenderMs = 0;
+const RENDER_MIN_MS = 1000;
+function scheduleRender() {
+  if (renderTimer) return;
+  const wait = Math.max(0, RENDER_MIN_MS - (performance.now() - lastRenderMs));
+  renderTimer = setTimeout(() => {
+    renderTimer = null;
+    lastRenderMs = performance.now();
+    render(last);
+  }, wait);
+}
+
 function render(payload) {
   if (!payload) return;
   const s = payload.state && payload.state.sources ? payload.state.sources : {};
@@ -515,11 +536,30 @@ function render(payload) {
     const d = s[k] && s[k].data;
     if (d && d.ts && d.ts_local) { srvShift = d.ts - d.ts_local; break; }
   }
-  renderAccount(payload.account);
-  renderDay(payload.day);
-  renderCSS(s.css);
-  renderIFM(s.ifm);
-  renderATR(s.atr);
+  const acc = payload.account || {}, day = payload.day || {};
+  const cd = s.css && s.css.data;
+  const cb = cd && cd.tfs && (cd.tfs.find((t) => t.tf === cssTf) || cd.tfs[0]);
+  const ad = s.atr && s.atr.data;
+
+  const sig = {
+    acc: JSON.stringify([acc.connected, acc.account,
+      (acc.positions || []).map((p) => [p.ticket, p.price_current, p.profit, p.sl, p.tp])]),
+    day: JSON.stringify([day.date, day.closed_total, day.baskets_open, day.baskets_closed,
+      (day.equity_curve || []).length, last1(day.equity_curve)]),
+    css: JSON.stringify([cssTf, cssShiftPx, cssPxPerBar, s.css && s.css.stale,
+      rvals(cb && cb.vals), cb && cb.hist && last1(cb.hist.t), cd && cd.box, cd && cd.scale_max,
+      cssFs, cssFsRotate, cssFs ? window.innerWidth + "x" + window.innerHeight : 0]),
+    ifm: JSON.stringify([s.ifm && s.ifm.data && s.ifm.data.ts, ifmTf, metTf]),
+    // conteúdo VISÍVEL do ATR (só redesenha quando muda uma célula, não a cada export)
+    atr: JSON.stringify([s.atr && s.atr.stale, ad && ad.tf, (ad && ad.rows || []).map((r) =>
+      r.ok ? `${r.sym}:${(r.orc || 0).toFixed(2)}:${(r.andou || 0).toFixed(2)}:${(r.saldo || 0).toFixed(2)}:${(r.net || 0).toFixed(2)}:${Math.round(r.pips || 0)}:${r.status}` : `${r.sym}:nd`)]),
+  };
+
+  if (sig.acc !== rendered.acc) { renderAccount(acc); rendered.acc = sig.acc; }
+  if (sig.day !== rendered.day) { renderDay(day); rendered.day = sig.day; }
+  if (sig.css !== rendered.css) { renderCSS(s.css); rendered.css = sig.css; }
+  if (sig.ifm !== rendered.ifm) { renderIFM(s.ifm); rendered.ifm = sig.ifm; }
+  if (sig.atr !== rendered.atr) { renderATR(s.atr); rendered.atr = sig.atr; }
 }
 
 /* ---------- execução (fase 3): dry-run -> confirmação -> execute ---------- */
