@@ -178,18 +178,26 @@ main { padding: 14px 12px; display: grid; gap: 14px; max-width: 720px; margin: 0
   display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
   max-width: calc(100vw - 20px);
 }
-.chart-fs-panel .fs-panel-toggle { background: rgba(17,21,29,.92); font-size: 15px; padding: 6px 11px; }
+.chart-fs-panel .fs-panel-toggle { background: rgba(17,21,29,.92); font-size: 15px; padding: 6px 11px; flex: none; }
+/* corpo = UMA linha horizontal (TFs + moedas lado a lado); se faltar largura,
+   rola na horizontal em vez de empilhar (fica horizontal no PC e no celular deitado) */
 .chart-fs-panel .fs-panel-body {
-  display: flex; flex-direction: row; align-items: center; flex-wrap: wrap; gap: 8px 14px;
-  padding: 8px 10px; border-radius: 12px;
+  display: flex; flex-direction: row; align-items: center; flex-wrap: nowrap; gap: 10px;
+  max-width: calc(100vw - 20px); overflow-x: auto; overflow-y: hidden;
+  -webkit-overflow-scrolling: touch; scrollbar-width: thin;
+  padding: 7px 10px; border-radius: 12px;
   background: rgba(17,21,29,.92); border: 1px solid var(--line);
 }
 .chart-fs-panel.min .fs-panel-body { display: none; }   /* minimizado: só o toggle */
-.chart-fs-panel .tf-tabs { flex-wrap: wrap; }
-.chart-fs-panel .tf-tabs button { background: rgba(255,255,255,.05); font-size: 13px; padding: 5px 10px; }
+.chart-fs-panel .tf-tabs { flex-wrap: nowrap; flex: none; }
+.chart-fs-panel .tf-tabs button { background: rgba(255,255,255,.05); font-size: 13px; padding: 5px 9px; flex: none; }
 .chart-fs-panel .tf-tabs button.on { background: var(--accent); }
-.ccy-legend.fs { flex-wrap: wrap; max-width: 100%; }
-.ccy-legend.fs .ccy-chip { font-size: 12px; padding: 5px 9px; }
+.chart-fs-panel .ccy-legend.fs {
+  flex-wrap: nowrap; flex: none; max-width: none;
+  padding-left: 10px; border-left: 1px solid var(--line-2);   /* separa TFs de moedas */
+}
+.chart-fs-panel .ccy-legend.fs .ccy-chip { flex: none; }
+.ccy-legend.fs .ccy-chip { font-size: 12px; padding: 5px 8px; }
 
 /* ---- Execução (fase 3) ---- */
 .kill {
