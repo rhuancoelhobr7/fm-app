@@ -155,6 +155,35 @@ main { padding: 14px 12px; display: grid; gap: 14px; max-width: 720px; margin: 0
 }
 .chart-fs-ctrl .mini { background: rgba(17,21,29,.9); font-size: 15px; padding: 6px 11px; }
 
+/* legenda de moedas clicável (isolar linhas) */
+.ccy-legend { display: flex; flex-wrap: wrap; gap: 5px; }
+.ccy-chip {
+  display: inline-flex; align-items: center; gap: 5px; line-height: 1;
+  font-family: var(--mono); font-size: 11px; color: var(--dim);
+  background: none; border: 1px solid var(--line-2); border-radius: 6px;
+  padding: 4px 8px; cursor: pointer;
+}
+.ccy-chip i { width: 9px; height: 9px; border-radius: 50%; }
+.ccy-chip.off { opacity: .4; text-decoration: line-through; }
+.ccy-chip.off i { opacity: .4; }
+.ccy-chip.reset { color: var(--mut); }
+.ccy-chip.reset.on { opacity: .5; }
+
+/* tela cheia: bandeja inferior central com TF + legenda de moedas.
+   Fica em coords de tela (não gira junto com o gráfico no retrato). */
+.chart-fs-panel {
+  position: fixed; left: 50%; transform: translateX(-50%);
+  bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 61;
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  max-width: 96vw; padding: 8px 10px; border-radius: 14px;
+  background: rgba(17,21,29,.92); border: 1px solid var(--line);
+}
+.chart-fs-panel .tf-tabs { flex-wrap: wrap; justify-content: center; }
+.chart-fs-panel .tf-tabs button { background: rgba(255,255,255,.05); font-size: 13px; padding: 5px 10px; }
+.chart-fs-panel .tf-tabs button.on { background: var(--accent); }
+.ccy-legend.fs { justify-content: center; max-width: 100%; }
+.ccy-legend.fs .ccy-chip { font-size: 12px; padding: 5px 9px; }
+
 /* ---- Execução (fase 3) ---- */
 .kill {
   font-family: var(--mono); font-size: 11px; font-weight: 700; letter-spacing: .08em;

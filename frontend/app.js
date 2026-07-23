@@ -252,6 +252,7 @@ function cssChart(hist, box, smax, tfName, opts = {}) {
 
   let lines = "";
   for (const c of CCY_ORDER) {
+    if (opts.hidden && opts.hidden.has(c)) continue;   // isolamento (tela cheia)
     const s = hist.vals[c];
     if (!s || s.length !== n) continue;
     const pts = s.map((v, j) => `${x(j)},${y(v)}`).join(" ");
@@ -278,6 +279,11 @@ function cssChart(hist, box, smax, tfName, opts = {}) {
 let cssShiftPx = parseInt(localStorage.getItem("css_shift") || "0", 10) || 0;
 let cssPxPerBar = parseInt(localStorage.getItem("css_px") || "8", 10) || 8;  // escala horizontal
 let cssFs = false, cssFsRotate = null;   // null = automático (gira se retrato)
+let cssTfList = [];   // TFs disponíveis (preenchido em renderCSS; usado na tela cheia)
+/* moedas ocultas na TELA CHEIA (filtro de isolamento; não afeta o card inline) */
+let cssFsHidden = new Set(
+  (JSON.parse(localStorage.getItem("css_fs_hidden") || "[]") || []).filter((c) => CCY_ORDER.includes(c)));
+const saveCssHidden = () => localStorage.setItem("css_fs_hidden", JSON.stringify([...cssFsHidden]));
 
 /* preserva a posição de rolagem entre re-renders (encostado à direita = segue) */
 const cssScroll = { inline: { left: null, pin: true, tf: "" }, fs: { left: null, pin: true, tf: "" } };
@@ -308,8 +314,10 @@ function renderCssFs(hist, box, smax) {
   stage.style.width = L + "px";
   stage.style.height = S + "px";
   stage.innerHTML = cssChart(hist, box, smax, cssTf,
-    { scrollId: "css-scroll-fs", H: S, minW: L, shiftPx: cssShiftPx });
+    { scrollId: "css-scroll-fs", H: S, minW: L, shiftPx: cssShiftPx, hidden: cssFsHidden });
   keepScroll("css-scroll-fs", "fs", cssTf + "|fs");
+  tfTabs($("fs-tabs"), cssTfList, cssTf, pickCssTf);   // trocar TF sem sair da tela cheia
+  ccyLegend($("fs-legend"));                            // isolar moedas
 }
 function openCssFs() {
   cssFs = true;
@@ -355,6 +363,44 @@ function initCssControls() {
   };
 }
 
+/* troca de timeframe (compartilhado inline + tela cheia) */
+function pickCssTf(tf) { cssTf = tf; localStorage.setItem("css_tf", tf); render(last); }
+
+/* isolar moedas na tela cheia (espelha gHide/RESET do indicador MT5):
+   com todas visíveis, 1 toque ISOLA a moeda; toque na isolada volta todas;
+   nas demais, alterna a moeda no subconjunto (nunca deixa tudo oculto). */
+function toggleCcy(c) {
+  const isAll = cssFsHidden.size === 0;
+  const onlyThis = cssFsHidden.size === CCY_ORDER.length - 1 && !cssFsHidden.has(c);
+  if (isAll) cssFsHidden = new Set(CCY_ORDER.filter((x) => x !== c));
+  else if (onlyThis) cssFsHidden.clear();
+  else {
+    if (cssFsHidden.has(c)) cssFsHidden.delete(c); else cssFsHidden.add(c);
+    if (cssFsHidden.size >= CCY_ORDER.length) cssFsHidden.clear();   // nunca tudo oculto
+  }
+  saveCssHidden();
+  render(last);
+}
+function resetCcy() { cssFsHidden.clear(); saveCssHidden(); render(last); }
+
+/* legenda de moedas clicável (chips): reflete o filtro de isolamento */
+function ccyLegend(el) {
+  if (!el) return;
+  el.innerHTML = "";
+  CCY_ORDER.forEach((c) => {
+    const b = document.createElement("button");
+    b.className = "ccy-chip" + (cssFsHidden.has(c) ? " off" : "");
+    b.innerHTML = `<i style="background:${CCY_COLORS[c]}"></i>${c}`;
+    b.onclick = () => toggleCcy(c);
+    el.appendChild(b);
+  });
+  const r = document.createElement("button");
+  r.className = "ccy-chip reset" + (cssFsHidden.size === 0 ? " on" : "");
+  r.textContent = "todas";
+  r.onclick = resetCcy;
+  el.appendChild(r);
+}
+
 function renderCSS(src) {
   $("css-meta").innerHTML = metaLine(src, "CSS");
   const data = src && src.data;
@@ -362,7 +408,8 @@ function renderCSS(src) {
 
   const tfs = data.tfs.map((t) => t.tf);
   if (!tfs.includes(cssTf)) cssTf = tfs[0];
-  tfTabs($("css-tabs"), tfs, cssTf, (tf) => { cssTf = tf; localStorage.setItem("css_tf", tf); render(last); });
+  cssTfList = tfs;
+  tfTabs($("css-tabs"), tfs, cssTf, pickCssTf);
 
   const block = data.tfs.find((t) => t.tf === cssTf);
   const box = data.box || 0.2;
@@ -556,7 +603,8 @@ function render(payload) {
       (day.equity_curve || []).length, last1(day.equity_curve)]),
     css: JSON.stringify([cssTf, cssShiftPx, cssPxPerBar, s.css && s.css.stale,
       rvals(cb && cb.vals), cb && cb.hist && last1(cb.hist.t), cd && cd.box, cd && cd.scale_max,
-      cssFs, cssFsRotate, cssFs ? window.innerWidth + "x" + window.innerHeight : 0]),
+      cssFs, cssFsRotate, cssFs ? window.innerWidth + "x" + window.innerHeight : 0,
+      cssFs ? [...cssFsHidden].join(",") : ""]),
     ifm: JSON.stringify([s.ifm && s.ifm.data && s.ifm.data.ts, ifmTf, metTf]),
     // conteúdo VISÍVEL do ATR (só redesenha quando muda uma célula, não a cada export)
     atr: JSON.stringify([s.atr && s.atr.stale, ad && ad.tf, (ad && ad.rows || []).map((r) =>
