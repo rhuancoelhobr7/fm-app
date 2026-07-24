@@ -209,17 +209,23 @@ const tlabel = (ts, spanS) => spanS > 3 * 86400
    com scroll horizontal; separadores onde muda o período (dia/mês/ano).
    opts: {scrollId, H, PX, shiftPx, minW} — shiftPx = margem vazia à direita
    (o "chart shift" do MT5); as linhas de nível seguem até a margem. */
-function cssChart(hist, box, smax, tfName, opts = {}) {
-  if (!hist || !hist.t || hist.t.length < 2 || !hist.vals) return "";
-  // corta as barras sem histórico no início (t<=0): TF alto sem tantas barras
+/* corta as barras sem histórico no início (t<=0): TF alto sem tantas barras */
+function cutLeadingEmpty(hist) {
+  if (!hist || !hist.t) return hist;
   let from = 0;
   while (from < hist.t.length && !(hist.t[from] > 0)) from++;
   if (hist.t.length - from >= 2) {
-    hist = {
+    return {
       t: hist.t.slice(from),
       vals: Object.fromEntries(CCY_ORDER.map((c) => [c, (hist.vals[c] || []).slice(from)])),
     };
   }
+  return hist;
+}
+
+function cssChart(hist, box, smax, tfName, opts = {}) {
+  if (!hist || !hist.t || hist.t.length < 2 || !hist.vals) return "";
+  hist = cutLeadingEmpty(hist);
   const n = hist.t.length;
   const H = opts.H || 170, PX = opts.PX || cssPxPerBar, P = 4, FOOT = 16;
   const shift = Math.max(0, opts.shiftPx || 0);
@@ -258,17 +264,23 @@ function cssChart(hist, box, smax, tfName, opts = {}) {
             `<text x="${xs}" y="${H - 4}" fill="var(--mut)" font-size="9" font-family="monospace" text-anchor="middle">${seplabel(hist.t[j])}</text>`;
   }
 
+  // replay (estilo MT5): desenha só até o playhead e marca o instante
+  const upto = (opts.upto == null) ? n - 1 : Math.max(0, Math.min(n - 1, opts.upto));
   let lines = "";
   for (const c of CCY_ORDER) {
     if (opts.hidden && opts.hidden.has(c)) continue;   // isolamento (tela cheia)
     const s = hist.vals[c];
     if (!s || s.length !== n) continue;
-    const pts = s.map((v, j) => `${x(j)},${y(v)}`).join(" ");
-    lines += `<polyline points="${pts}" fill="none" stroke="${CCY_COLORS[c]}" stroke-width="1.5" opacity=".92"/>`;
+    const pts = [];
+    for (let j = 0; j <= upto; j++) pts.push(`${x(j)},${y(s[j])}`);
+    lines += `<polyline points="${pts.join(" ")}" fill="none" stroke="${CCY_COLORS[c]}" stroke-width="1.5" opacity=".92"/>`;
   }
+  const marker = (opts.upto != null && upto < n - 1)
+    ? `<line x1="${x(upto)}" y1="0" x2="${x(upto)}" y2="${yBot}" stroke="var(--warn)" stroke-width="1.2" stroke-dasharray="4 3"/>`
+    : "";
   const sid = opts.scrollId || "css-scroll";
   // contexto p/ o cursor (crosshair): mapear pointer -> barra -> data/hora + valores
-  cssCurCtx[sid] = { n, P, dataW, H, FOOT, smax, t: hist.t, vals: hist.vals, tf: tfName };
+  cssCurCtx[sid] = { n, P, dataW, H, FOOT, smax, t: hist.t, vals: hist.vals, tf: tfName, hidden: opts.hidden };
   return `
     <div class="css-scroll${cssCursorOn ? " cursoron" : ""}" id="${sid}">
       <svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
@@ -276,7 +288,7 @@ function cssChart(hist, box, smax, tfName, opts = {}) {
         <line x1="0" y1="${yB0}" x2="${W}" y2="${yB0}" stroke="var(--line-2)" stroke-dasharray="3 3"/>
         <line x1="0" y1="${yB1}" x2="${W}" y2="${yB1}" stroke="var(--line-2)" stroke-dasharray="3 3"/>
         <line x1="0" y1="${yMid}" x2="${W}" y2="${yMid}" stroke="var(--line-2)"/>
-        ${extLines}${seps}${lines}
+        ${extLines}${seps}${lines}${marker}
         <g class="css-cur" id="${sid}-cur"></g>
       </svg>
     </div>
@@ -298,7 +310,10 @@ const saveCssHidden = () => localStorage.setItem("css_fs_hidden", JSON.stringify
 let cssFsPanelMin = localStorage.getItem("css_fs_panel_min") === "1";   // painel TF/moedas minimizado?
 /* cursor (crosshair): mostra data/hora + valores da barra sob o dedo/mouse */
 let cssCursorOn = localStorage.getItem("css_cursor") === "1";
-const cssCurCtx = {};   // por scrollId: {n,P,dataW,H,FOOT,smax,t,vals,tf}
+const cssCurCtx = {};   // por scrollId: {n,P,dataW,H,FOOT,smax,t,vals,tf,hidden}
+/* replay (estilo MT5): congela a tela num instante passado. 0 = ao vivo. */
+let cssReplayTime = 0;
+const REPLAY_STEP = 10;   // passo do « / » (barras)
 
 /* preserva a posição de rolagem entre re-renders (encostado à direita = segue) */
 const cssScroll = { inline: { left: null, pin: true, tf: "" }, fs: { left: null, pin: true, tf: "" } };
@@ -321,7 +336,7 @@ function fsDims() {
     ? { rot, L: window.innerHeight, S: window.innerWidth }
     : { rot, L: window.innerWidth, S: window.innerHeight };
 }
-function renderCssFs(hist, box, smax) {
+function renderCssFs(hist, box, smax, upto) {
   const stage = $("chart-fs-stage");
   if (!stage) return;
   const { rot, L, S } = fsDims();
@@ -329,9 +344,10 @@ function renderCssFs(hist, box, smax) {
   stage.style.width = L + "px";
   stage.style.height = S + "px";
   stage.innerHTML = cssChart(hist, box, smax, cssTf,
-    { scrollId: "css-scroll-fs", H: S, minW: L, shiftPx: cssShiftPx, hidden: cssFsHidden });
-  keepScroll("css-scroll-fs", "fs", cssTf + "|fs");
+    { scrollId: "css-scroll-fs", H: S, minW: L, shiftPx: cssShiftPx, hidden: cssFsHidden, upto });
   attachCursor("css-scroll-fs");                        // crosshair na tela cheia
+  if (upto != null) scrollToMarker("css-scroll-fs", upto);
+  else keepScroll("css-scroll-fs", "fs", cssTf + "|fs");
   tfTabs($("fs-tabs"), cssTfList, cssTf, pickCssTf);   // trocar TF sem sair da tela cheia
   ccyLegend($("fs-legend"));                            // isolar moedas
   applyFsPanel();                                       // estado minimizado/aberto
@@ -384,6 +400,16 @@ function initCssControls() {
   $("css-fs").onclick = openCssFs;
   $("css-cursor").onclick = toggleCursor;
   $("fs-cursor").onclick = toggleCursor;
+  // replay (estilo MT5): « ‹ LIVE › » — mesma lógica inline e tela cheia
+  const rpWire = (bb, b, live, f, ff) => {
+    $(bb).onclick = () => replayStep(-REPLAY_STEP);
+    $(b).onclick = () => replayStep(-1);
+    $(live).onclick = replayLive;
+    $(f).onclick = () => replayStep(1);
+    $(ff).onclick = () => replayStep(REPLAY_STEP);
+  };
+  rpWire("rp-bb", "rp-b", "rp-live", "rp-f", "rp-ff");
+  rpWire("fsrp-bb", "fsrp-b", "fsrp-live", "fsrp-f", "fsrp-ff");
   $("fs-zoom-out").onclick = zoomOut;
   $("fs-zoom-in").onclick = zoomIn;
   $("fs-shift-dec").onclick = () => setCssShift(cssShiftPx - 40);
@@ -483,6 +509,7 @@ function attachCursor(sid) {
     let dots = "";
     const rows = [];
     for (const c of CCY_ORDER) {
+      if (ctx.hidden && ctx.hidden.has(c)) continue;   // isolamento: só as destacadas
       const arr = ctx.vals[c]; if (!arr) continue;
       const v = arr[j]; if (v == null) continue;
       dots += `<circle cx="${xs}" cy="${yOf(v).toFixed(1)}" r="2.6" fill="${CCY_COLORS[c]}"/>`;
@@ -503,6 +530,38 @@ function attachCursor(sid) {
   el.onpointerup = (e) => { if (e.pointerType !== "mouse") hide(); };
 }
 
+/* ---------- replay (estilo MT5) do gráfico CSS ---------- */
+/* índice do playhead no hist trimmado (maior barra com t <= cssReplayTime) */
+function replayIdx(t) {
+  if (!cssReplayTime || !t) return null;
+  let j = 0;
+  for (let k = 0; k < t.length; k++) if (t[k] > 0 && t[k] <= cssReplayTime) j = k;
+  return j;
+}
+function replayStep(deltaBars) {
+  const ctx = cssCurCtx["css-scroll"] || cssCurCtx["css-scroll-fs"];
+  const t = ctx && ctx.t;
+  if (!t || t.length < 2) return;
+  let j = cssReplayTime ? (replayIdx(t) ?? t.length - 1) : t.length - 1;
+  j = Math.max(0, Math.min(t.length - 1, j + deltaBars));
+  cssReplayTime = (j >= t.length - 1) ? 0 : t[j];   // chegou no fim => volta ao vivo
+  render(last);
+}
+function replayLive() { cssReplayTime = 0; render(last); }
+function updReplay(t, pj) {
+  const live = !cssReplayTime;
+  ["rp-live", "fsrp-live"].forEach((id) => { const b = $(id); if (b) b.classList.toggle("on", live); });
+  const at = (pj != null && t) ? cursorFmt(t[pj], cssTf) : "ao vivo";
+  ["rp-at", "fsrp-at"].forEach((id) => { const e = $(id); if (e) { e.textContent = at; e.classList.toggle("live", live); } });
+}
+/* segue o playhead: centraliza o marcador na viewport do chart */
+function scrollToMarker(sid, pj) {
+  const el = $(sid), ctx = cssCurCtx[sid];
+  if (!el || !ctx || pj == null) return;
+  const mx = ctx.P + (ctx.dataW - 2 * ctx.P) * pj / (ctx.n - 1);
+  el.scrollLeft = Math.max(0, mx - el.clientWidth / 2);
+}
+
 function renderCSS(src) {
   $("css-meta").innerHTML = metaLine(src, "CSS");
   const data = src && src.data;
@@ -516,13 +575,25 @@ function renderCSS(src) {
   const block = data.tfs.find((t) => t.tf === cssTf);
   const box = data.box || 0.2;
   const smax = data.scale_max || 1.0;
-  $("css-chart").innerHTML = cssChart(block.hist, box, smax, cssTf, { shiftPx: cssShiftPx });
-  keepScroll("css-scroll", "inline", cssTf);
+  // replay: hist trimmado + índice do playhead (pj); congela linhas/painel nele
+  const dHist = cutLeadingEmpty(block.hist);
+  const pj = cssReplayTime ? replayIdx(dHist.t) : null;
+  $("css-chart").innerHTML = cssChart(dHist, box, smax, cssTf, { shiftPx: cssShiftPx, upto: pj });
   attachCursor("css-scroll");
   updCursorBtns();
-  if (cssFs) renderCssFs(block.hist, box, smax);
+  if (pj != null) scrollToMarker("css-scroll", pj); else keepScroll("css-scroll", "inline", cssTf);
+  if (cssFs) renderCssFs(dHist, box, smax, pj);
+  updReplay(dHist.t, pj);
+  // valores/direção do painel: no replay vêm da barra congelada; ao vivo, do export
+  const rowVal = (c) => (pj != null ? (dHist.vals[c] ? dHist.vals[c][pj] : 0) : (block.vals[c] ?? 0));
+  const rowDir = (c) => {
+    if (pj == null) return (block.dir || {})[c] ?? 0;
+    const s = dHist.vals[c]; if (!s) return 0;
+    const d = s[pj] - s[Math.max(0, pj - 3)];   // k=3 (mesma ideia do PhaseDir)
+    return d > 0 ? 1 : d < 0 ? -1 : 0;
+  };
   const rows = CCY_ORDER
-    .map((c) => ({ c, v: block.vals[c] ?? 0, d: (block.dir || {})[c] ?? 0 }))
+    .map((c) => ({ c, v: rowVal(c) ?? 0, d: rowDir(c) }))
     .sort((a, b) => b.v - a.v);
 
   $("css-rows").innerHTML = rows.map(({ c, v, d }) => {
@@ -708,7 +779,7 @@ function render(payload) {
     css: JSON.stringify([cssTf, cssShiftPx, cssPxPerBar, s.css && s.css.stale,
       rvals(cb && cb.vals), cb && cb.hist && last1(cb.hist.t), cd && cd.box, cd && cd.scale_max,
       cssFs, cssFsRotate, cssFs ? window.innerWidth + "x" + window.innerHeight : 0,
-      cssFs ? [...cssFsHidden].join(",") : "", cssCursorOn]),
+      cssFs ? [...cssFsHidden].join(",") : "", cssCursorOn, cssReplayTime]),
     ifm: JSON.stringify([s.ifm && s.ifm.data && s.ifm.data.ts, ifmTf, metTf]),
     // conteúdo VISÍVEL do ATR (só redesenha quando muda uma célula, não a cada export)
     atr: JSON.stringify([s.atr && s.atr.stale, ad && ad.tf, (ad && ad.rows || []).map((r) =>

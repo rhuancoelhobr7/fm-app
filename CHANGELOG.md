@@ -6,6 +6,15 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
 ## [Não lançado]
 
 ### Adicionado
+- **Replay do gráfico CSS (estilo MT5)**: controles `« ‹ LIVE › »` (inline e tela
+  cheia) congelam a tela num instante passado — as linhas são truncadas no
+  playhead (com marcador vertical dourado, feito a VLINE do MT5), o painel de
+  moedas (valores/gauges/setas) reflete **aquela barra**, e a data/hora do
+  instante aparece. `«`/`»` pulam 10 barras, `‹`/`›` 1; `LIVE` volta ao vivo. A
+  âncora é o timestamp (congela mesmo com barras novas chegando); o chart segue o
+  playhead (auto-scroll).
+- **Cursor respeita o isolamento**: com moedas isoladas (tela cheia), o crosshair
+  põe a bolinha e lista na leitura **só as moedas destacadas**.
 - **Cursor (crosshair) no gráfico CSS**: botão ✛ (inline e tela cheia) liga um
   cursor que, ao passar/arrastar o dedo/mouse, mostra uma linha vertical na barra
   + pontos em cada moeda e uma **leitura fixa** com a **data/hora daquele ponto**

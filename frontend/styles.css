@@ -157,6 +157,20 @@ main { padding: 14px 12px; display: grid; gap: 14px; max-width: 720px; margin: 0
 .css-cursor-read b { color: var(--text); font-size: 12px; font-variant-numeric: tabular-nums; }
 .css-cursor-read .cvals { display: flex; flex-wrap: wrap; gap: 4px 9px; font-variant-numeric: tabular-nums; }
 
+/* replay (estilo MT5): « ‹ LIVE › » + instante do playhead */
+.css-replay { display: flex; align-items: center; gap: 5px; margin: 0 0 10px; }
+.css-replay .tlabel { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--mut); }
+.css-replay .rp-at { font-family: var(--mono); font-size: 11px; color: var(--warn); font-variant-numeric: tabular-nums; margin-left: 4px; }
+.css-replay .rp-at.live { color: var(--mut); }
+#rp-live, #fsrp-live { font-size: 10px; letter-spacing: .04em; }
+/* na tela cheia: barra fixa no rodapé-centro (coords de tela, não gira) */
+.css-replay.fs {
+  position: fixed; left: 50%; transform: translateX(-50%);
+  bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 61; margin: 0;
+  padding: 6px 9px; border-radius: 12px; background: rgba(17,21,29,.92); border: 1px solid var(--line);
+}
+.css-replay.fs .mini { background: rgba(255,255,255,.05); }
+
 /* tela cheia (gira 90° no retrato p/ o eixo maior) */
 .chart-fs { position: fixed; inset: 0; z-index: 60; background: var(--bg); display: none; overflow: hidden; }
 .chart-fs.on { display: block; }
