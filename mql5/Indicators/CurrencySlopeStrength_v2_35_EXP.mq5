@@ -1251,6 +1251,7 @@ int OnInit()
    IndicatorSetString(INDICATOR_SHORTNAME,"Currency Slope Strength (CSS original)");
    IndicatorSetInteger(INDICATOR_DIGITS,3);
    EventSetTimer(2);
+   SE_Preload();   // comeca a aquecer o historico dos pares ja na anexacao
    return INIT_SUCCEEDED;
 }
 //+------------------------------------------------------------------+
@@ -1412,8 +1413,47 @@ void SE_ExportCSS()
    gExportLive = false;
 }
 //+------------------------------------------------------------------+
+//| SE_: PRE-CARREGADOR de historico. So DISPARA/checa o download do  |
+//| MT5 pros 28 pares nos TFs usados (linhas + M5/M15/M30 do export +  |
+//| os 5 do painel); NAO calcula nada — nenhuma formula tocada.        |
+//|                                                                    |
+//| Resolve o "carregamento preguicoso" do MT5: sem isto, ao trocar   |
+//| p/ um TF (ex.: MN) com o GRAFICO noutro TF, os simbolos de fundo   |
+//| vem com poucas barras e o par/moeda e pulado ("2+ moedas nao       |
+//| carregam"). CopyRates aqui dispara o download em background e      |
+//| retorna na hora (nao bloqueia); rodando no timer, em poucos ciclos |
+//| tudo sincroniza. Depois de sincronizado, so faz o check barato e   |
+//| nao pede mais nada (self-limiting). Ao trocar de TF, o novo TF     |
+//| entra pela lista e re-aquece sozinho.                              |
+//+------------------------------------------------------------------+
+void SE_Preload()
+{
+   if(gPairsN<1) return;
+   ENUM_TIMEFRAMES tfs[9];
+   tfs[0]=gLineTF; tfs[1]=PERIOD_M5; tfs[2]=PERIOD_M15; tfs[3]=PERIOD_M30;
+   tfs[4]=Rtf(InpTF1); tfs[5]=Rtf(InpTF2); tfs[6]=Rtf(InpTF3);
+   tfs[7]=Rtf(InpTF4); tfs[8]=Rtf(InpTF5);
+   // profundidade alvo = a maior que o calculo pede (linhas: InpBars + folga)
+   int want = InpBars + 12 + InpATRPeriod + (int)MathMax(InpMAPeriod,21) + 8;
+
+   for(int t=0;t<9;t++)
+   {
+      ENUM_TIMEFRAMES tf=tfs[t];
+      bool dup=false; for(int u=0;u<t;u++) if(tfs[u]==tf){ dup=true; break; }
+      if(dup) continue;
+      for(int p=0;p<gPairsN;p++)
+      {
+         // ja sincronizado com o servidor => historico completo disponivel; pula.
+         if(SeriesInfoInteger(gPair[p],tf,SERIES_SYNCHRONIZED)) continue;
+         MqlRates rr[];
+         CopyRates(gPair[p],tf,0,want,rr);   // dispara o download; nao bloqueia
+      }
+   }
+}
+//+------------------------------------------------------------------+
 void OnTimer()
 {
+   SE_Preload();   // garante o historico dos 28 pares nos TFs usados (lazy-load do MT5)
    static int tr=0;
    if(!gReady){ gReady=Compute(); if(++tr>15) gReady=true; if(!gReady) return; }
    SE_ExportCSS();   // SE_: exporta css_state.json a cada tick do timer (2s)

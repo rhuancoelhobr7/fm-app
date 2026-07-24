@@ -228,6 +228,12 @@ function cssChart(hist, box, smax, tfName, opts = {}) {
   const x = (j) => (P + (dataW - 2 * P) * j / (n - 1)).toFixed(1);
   const y = (v) => (P + (H - FOOT - 2 * P) * (1 - (Math.max(-smax, Math.min(smax, v)) / smax + 1) / 2)).toFixed(1);
   const yB0 = y(box), yB1 = y(-box), yMid = y(0), yBot = H - FOOT;
+  // nível de exaustão ±0.5 pontilhado (espelha o InpExtLevel do indicador)
+  const ext = 0.5;
+  const extLines = ext < smax
+    ? `<line x1="0" y1="${y(ext)}" x2="${W}" y2="${y(ext)}" stroke="var(--line-2)" stroke-dasharray="1 3" opacity=".75"/>` +
+      `<line x1="0" y1="${y(-ext)}" x2="${W}" y2="${y(-ext)}" stroke="var(--line-2)" stroke-dasharray="1 3" opacity=".75"/>`
+    : "";
 
   // separadores por DIA OPERACIONAL (broker), como no MT5: MN=ano, D1/W1=mês,
   // H1 e menores = a virada do dia do servidor (fechamento/abertura do mercado)
@@ -261,14 +267,17 @@ function cssChart(hist, box, smax, tfName, opts = {}) {
     lines += `<polyline points="${pts}" fill="none" stroke="${CCY_COLORS[c]}" stroke-width="1.5" opacity=".92"/>`;
   }
   const sid = opts.scrollId || "css-scroll";
+  // contexto p/ o cursor (crosshair): mapear pointer -> barra -> data/hora + valores
+  cssCurCtx[sid] = { n, P, dataW, H, FOOT, smax, t: hist.t, vals: hist.vals, tf: tfName };
   return `
-    <div class="css-scroll" id="${sid}">
+    <div class="css-scroll${cssCursorOn ? " cursoron" : ""}" id="${sid}">
       <svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
         <rect x="0" y="${yB0}" width="${W}" height="${(yB1 - yB0).toFixed(1)}" fill="rgba(124,133,152,.13)"/>
         <line x1="0" y1="${yB0}" x2="${W}" y2="${yB0}" stroke="var(--line-2)" stroke-dasharray="3 3"/>
         <line x1="0" y1="${yB1}" x2="${W}" y2="${yB1}" stroke="var(--line-2)" stroke-dasharray="3 3"/>
         <line x1="0" y1="${yMid}" x2="${W}" y2="${yMid}" stroke="var(--line-2)"/>
-        ${seps}${lines}
+        ${extLines}${seps}${lines}
+        <g class="css-cur" id="${sid}-cur"></g>
       </svg>
     </div>
     <div class="eq-legend">
@@ -287,6 +296,9 @@ let cssFsHidden = new Set(
   (JSON.parse(localStorage.getItem("css_fs_hidden") || "[]") || []).filter((c) => CCY_ORDER.includes(c)));
 const saveCssHidden = () => localStorage.setItem("css_fs_hidden", JSON.stringify([...cssFsHidden]));
 let cssFsPanelMin = localStorage.getItem("css_fs_panel_min") === "1";   // painel TF/moedas minimizado?
+/* cursor (crosshair): mostra data/hora + valores da barra sob o dedo/mouse */
+let cssCursorOn = localStorage.getItem("css_cursor") === "1";
+const cssCurCtx = {};   // por scrollId: {n,P,dataW,H,FOOT,smax,t,vals,tf}
 
 /* preserva a posição de rolagem entre re-renders (encostado à direita = segue) */
 const cssScroll = { inline: { left: null, pin: true, tf: "" }, fs: { left: null, pin: true, tf: "" } };
@@ -319,6 +331,7 @@ function renderCssFs(hist, box, smax) {
   stage.innerHTML = cssChart(hist, box, smax, cssTf,
     { scrollId: "css-scroll-fs", H: S, minW: L, shiftPx: cssShiftPx, hidden: cssFsHidden });
   keepScroll("css-scroll-fs", "fs", cssTf + "|fs");
+  attachCursor("css-scroll-fs");                        // crosshair na tela cheia
   tfTabs($("fs-tabs"), cssTfList, cssTf, pickCssTf);   // trocar TF sem sair da tela cheia
   ccyLegend($("fs-legend"));                            // isolar moedas
   applyFsPanel();                                       // estado minimizado/aberto
@@ -369,6 +382,8 @@ function initCssControls() {
   $("css-shift-dec").onclick = () => setCssShift(cssShiftPx - 40);
   $("css-shift-inc").onclick = () => setCssShift(cssShiftPx + 40);
   $("css-fs").onclick = openCssFs;
+  $("css-cursor").onclick = toggleCursor;
+  $("fs-cursor").onclick = toggleCursor;
   $("fs-zoom-out").onclick = zoomOut;
   $("fs-zoom-in").onclick = zoomIn;
   $("fs-shift-dec").onclick = () => setCssShift(cssShiftPx - 40);
@@ -420,6 +435,74 @@ function ccyLegend(el) {
   el.appendChild(r);
 }
 
+/* ---------- cursor (crosshair) do gráfico CSS ---------- */
+/* data/hora da barra, formato por TF: intraday = data+hora; D1/W1 = data; MN = mês/ano */
+function cursorFmt(ts, tf) {
+  const d = dSrv(ts);
+  const dd = p2(d.getUTCDate()), mm = p2(d.getUTCMonth() + 1);
+  const yy = String(d.getUTCFullYear()).slice(2);
+  const hm = `${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}`;
+  if (tf === "MN") return `${mm}/${d.getUTCFullYear()}`;
+  if (tf === "W1" || tf === "D1") return `${dd}/${mm}/${yy}`;
+  return `${dd}/${mm} ${hm}`;
+}
+function updCursorBtns() {
+  ["css-cursor", "fs-cursor"].forEach((id) => { const b = $(id); if (b) b.classList.toggle("on", cssCursorOn); });
+}
+function toggleCursor() {
+  cssCursorOn = !cssCursorOn;
+  localStorage.setItem("css_cursor", cssCursorOn ? "1" : "0");
+  render(last);
+}
+/* liga o crosshair no chart de id `sid`: pointer -> barra -> linha vertical +
+   pontos nas moedas + leitura (data/hora + valores). Re-liga a cada render. */
+function attachCursor(sid) {
+  const el = $(sid);
+  if (!el) return;
+  el.classList.toggle("cursoron", cssCursorOn);
+  const svg = el.querySelector("svg"), g = $(sid + "-cur"), read = $("css-cursor-read"), ctx = cssCurCtx[sid];
+  if (!svg || !g) return;
+  const hide = () => { g.innerHTML = ""; if (read) read.hidden = true; };
+  if (!cssCursorOn || !ctx) {
+    hide();
+    el.onpointerdown = el.onpointermove = el.onpointerup = el.onpointerleave = null;
+    return;
+  }
+  const xOf = (j) => ctx.P + (ctx.dataW - 2 * ctx.P) * j / (ctx.n - 1);
+  const yOf = (v) => ctx.P + (ctx.H - ctx.FOOT - 2 * ctx.P) * (1 - (Math.max(-ctx.smax, Math.min(ctx.smax, v)) / ctx.smax + 1) / 2);
+  // CTM do svg mapeia tela -> viewBox mesmo com a tela cheia girada
+  const jFrom = (cx, cy) => {
+    const m = svg.getScreenCTM(); if (!m) return null;
+    const pt = new DOMPoint(cx, cy).matrixTransform(m.inverse());
+    const j = Math.round((pt.x - ctx.P) / ((ctx.dataW - 2 * ctx.P) || 1) * (ctx.n - 1));
+    return Math.max(0, Math.min(ctx.n - 1, j));
+  };
+  const draw = (j) => {
+    if (j == null) return;
+    const xs = xOf(j).toFixed(1);
+    let dots = "";
+    const rows = [];
+    for (const c of CCY_ORDER) {
+      const arr = ctx.vals[c]; if (!arr) continue;
+      const v = arr[j]; if (v == null) continue;
+      dots += `<circle cx="${xs}" cy="${yOf(v).toFixed(1)}" r="2.6" fill="${CCY_COLORS[c]}"/>`;
+      rows.push({ c, v });
+    }
+    g.innerHTML = `<line x1="${xs}" y1="0" x2="${xs}" y2="${(ctx.H - ctx.FOOT).toFixed(1)}" stroke="var(--text)" stroke-width="1" opacity=".65"/>${dots}`;
+    if (read) {
+      read.hidden = false;
+      const vals = rows.sort((a, b) => b.v - a.v)
+        .map(({ c, v }) => `<span style="color:${CCY_COLORS[c]}">${c} ${signed(v, 2)}</span>`).join("");
+      read.innerHTML = `<b>${cursorFmt(ctx.t[j], ctx.tf)}</b><span class="cvals">${vals}</span>`;
+    }
+  };
+  const onMove = (e) => draw(jFrom(e.clientX, e.clientY));
+  el.onpointerdown = onMove;
+  el.onpointermove = onMove;
+  el.onpointerleave = hide;
+  el.onpointerup = (e) => { if (e.pointerType !== "mouse") hide(); };
+}
+
 function renderCSS(src) {
   $("css-meta").innerHTML = metaLine(src, "CSS");
   const data = src && src.data;
@@ -435,6 +518,8 @@ function renderCSS(src) {
   const smax = data.scale_max || 1.0;
   $("css-chart").innerHTML = cssChart(block.hist, box, smax, cssTf, { shiftPx: cssShiftPx });
   keepScroll("css-scroll", "inline", cssTf);
+  attachCursor("css-scroll");
+  updCursorBtns();
   if (cssFs) renderCssFs(block.hist, box, smax);
   const rows = CCY_ORDER
     .map((c) => ({ c, v: block.vals[c] ?? 0, d: (block.dir || {})[c] ?? 0 }))
@@ -623,7 +708,7 @@ function render(payload) {
     css: JSON.stringify([cssTf, cssShiftPx, cssPxPerBar, s.css && s.css.stale,
       rvals(cb && cb.vals), cb && cb.hist && last1(cb.hist.t), cd && cd.box, cd && cd.scale_max,
       cssFs, cssFsRotate, cssFs ? window.innerWidth + "x" + window.innerHeight : 0,
-      cssFs ? [...cssFsHidden].join(",") : ""]),
+      cssFs ? [...cssFsHidden].join(",") : "", cssCursorOn]),
     ifm: JSON.stringify([s.ifm && s.ifm.data && s.ifm.data.ts, ifmTf, metTf]),
     // conteúdo VISÍVEL do ATR (só redesenha quando muda uma célula, não a cada export)
     atr: JSON.stringify([s.atr && s.atr.stale, ad && ad.tf, (ad && ad.rows || []).map((r) =>

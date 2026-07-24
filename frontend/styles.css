@@ -141,7 +141,21 @@ main { padding: 14px 12px; display: grid; gap: 14px; max-width: 720px; margin: 0
   padding: 3px 9px; cursor: pointer; line-height: 1.4;
 }
 .mini:active { background: var(--line-2); }
+.mini.on { color: var(--bg); background: var(--accent); border-color: var(--accent); font-weight: 700; }
 .css-toolbar .fs { margin-left: auto; font-size: 11px; }
+
+/* cursor (crosshair): desliga o scroll pra "escanear" o gráfico, e leitura fixa no topo */
+.css-scroll.cursoron { touch-action: none; cursor: crosshair; }
+.css-cursor-read {
+  position: fixed; left: 50%; transform: translateX(-50%);
+  top: calc(6px + env(safe-area-inset-top)); z-index: 70;
+  max-width: 96vw; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 10px;
+  background: rgba(17,21,29,.95); border: 1px solid var(--line-2); border-radius: 10px;
+  padding: 6px 11px; font-family: var(--mono); font-size: 11px; pointer-events: none;
+}
+.css-cursor-read[hidden] { display: none; }
+.css-cursor-read b { color: var(--text); font-size: 12px; font-variant-numeric: tabular-nums; }
+.css-cursor-read .cvals { display: flex; flex-wrap: wrap; gap: 4px 9px; font-variant-numeric: tabular-nums; }
 
 /* tela cheia (gira 90° no retrato p/ o eixo maior) */
 .chart-fs { position: fixed; inset: 0; z-index: 60; background: var(--bg); display: none; overflow: hidden; }

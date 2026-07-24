@@ -78,6 +78,7 @@
       <span class="tlabel">margem</span>
       <button class="mini" id="css-shift-dec" title="menos margem">−</button>
       <button class="mini" id="css-shift-inc" title="mais margem">+</button>
+      <button class="mini" id="css-cursor" title="cursor: data/hora e valores do ponto">✛</button>
       <button class="mini fs" id="css-fs" title="tela cheia">⛶ tela cheia</button>
     </div>
     <div class="css-chart" id="css-chart"></div>
@@ -146,10 +147,14 @@
     <button class="mini" id="fs-zoom-in" title="aproximar">⊕</button>
     <button class="mini" id="fs-shift-dec" title="menos margem">−</button>
     <button class="mini" id="fs-shift-inc" title="mais margem">+</button>
+    <button class="mini" id="fs-cursor" title="cursor: data/hora e valores do ponto">✛</button>
     <button class="mini" id="fs-rotate" title="girar">⟳</button>
     <button class="mini" id="fs-close" title="fechar">✕</button>
   </div>
 </div>
+
+<!-- leitura do cursor (crosshair): fixa no topo, upright em tela cheia e inline -->
+<div class="css-cursor-read" id="css-cursor-read" hidden></div>
 
 <script src="app.js"></script>
 </body>
