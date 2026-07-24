@@ -157,18 +157,38 @@ main { padding: 14px 12px; display: grid; gap: 14px; max-width: 720px; margin: 0
 .css-cursor-read b { color: var(--text); font-size: 12px; font-variant-numeric: tabular-nums; }
 .css-cursor-read .cvals { display: flex; flex-wrap: wrap; gap: 4px 9px; font-variant-numeric: tabular-nums; }
 
-/* tela cheia (gira 90° no retrato p/ o eixo maior) */
-.chart-fs { position: fixed; inset: 0; z-index: 60; background: var(--bg); display: none; overflow: hidden; }
-.chart-fs.on { display: block; }
-.chart-fs-stage { position: absolute; top: 0; left: 0; overflow: hidden; }
-.chart-fs-stage.rot { transform: rotate(90deg) translateY(-100%); transform-origin: top left; }
-.chart-fs-stage .css-scroll { height: 100%; border-radius: 0; background: var(--bg); }
-.chart-fs-stage .eq-legend { position: absolute; left: 8px; right: 8px; bottom: 2px; margin: 0; pointer-events: none; }
-.chart-fs-ctrl {
-  position: fixed; top: calc(8px + env(safe-area-inset-top)); right: 10px; z-index: 61;
-  display: flex; gap: 6px;
+/* replay (estilo MT5): « ‹ LIVE › » + instante do playhead */
+.css-replay { display: flex; align-items: center; gap: 5px; margin: 0 0 10px; }
+.css-replay .tlabel { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--mut); }
+.css-replay .rp-at { font-family: var(--mono); font-size: 11px; color: var(--warn); font-variant-numeric: tabular-nums; margin-left: 4px; }
+.css-replay .rp-at.live { color: var(--mut); }
+#rp-live, #fsrp-live { font-size: 10px; letter-spacing: .04em; }
+/* na tela cheia: na faixa de baixo (centralizada pela faixa, não flutua) */
+.css-replay.fs { margin: 0; }
+.css-replay.fs .mini { background: rgba(255,255,255,.05); }
+
+/* tela cheia: faixa-topo (controles) / gráfico no MEIO / faixa-base (replay).
+   Os controles NÃO sobrepõem o gráfico — cada um na sua faixa (enxuta). */
+.chart-fs { position: fixed; inset: 0; z-index: 60; background: var(--bg); display: none; flex-direction: column; overflow: hidden; }
+.chart-fs.on { display: flex; }
+.chart-fs-top {
+  flex: none; display: flex; align-items: center; gap: 8px;
+  padding: calc(6px + env(safe-area-inset-top)) 10px 6px;
+  border-bottom: 1px solid var(--line); background: var(--card);
 }
-.chart-fs-ctrl .mini { background: rgba(17,21,29,.9); font-size: 15px; padding: 6px 11px; }
+.chart-fs-bottom {
+  flex: none; display: flex; justify-content: center;
+  padding: 6px 10px calc(6px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line); background: var(--card);
+}
+/* stage = área do meio (contexto de posicionamento); inner = chart girável (90° no retrato) */
+.chart-fs-stage { flex: 1; min-height: 0; position: relative; overflow: hidden; }
+.chart-fs-inner { position: absolute; top: 0; left: 0; overflow: hidden; }
+.chart-fs-inner.rot { transform: rotate(90deg) translateY(-100%); transform-origin: top left; }
+.chart-fs-inner .css-scroll { height: 100%; border-radius: 0; background: var(--bg); }
+.chart-fs-inner .eq-legend { position: absolute; left: 8px; right: 8px; bottom: 2px; margin: 0; pointer-events: none; }
+.chart-fs-ctrl { flex: none; display: flex; gap: 6px; }
+.chart-fs-ctrl .mini { background: rgba(255,255,255,.05); font-size: 14px; padding: 6px 10px; }
 
 /* legenda de moedas clicável (isolar linhas) */
 .ccy-legend { display: flex; flex-wrap: wrap; gap: 5px; }
@@ -184,24 +204,17 @@ main { padding: 14px 12px; display: grid; gap: 14px; max-width: 720px; margin: 0
 .ccy-chip.reset { color: var(--mut); }
 .ccy-chip.reset.on { opacity: .5; }
 
-/* tela cheia: painel de TF + isolamento de moedas no canto ESQUERDO, horizontal,
-   com toggle pra minimizar. Fica em coords de tela (não gira com o gráfico).
-   O toggle vai na faixa de cima (esquerda); o corpo abre logo abaixo dela, então
-   não colide com os controles (margem/escala/girar/fechar) do canto direito. */
+/* painel TF + moedas na FAIXA DE CIMA: toggle + corpo numa linha; o corpo rola
+   na horizontal se faltar largura (não empilha, não sobrepõe o gráfico). */
 .chart-fs-panel {
-  position: fixed; top: calc(8px + env(safe-area-inset-top)); left: 10px; z-index: 61;
-  display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
-  max-width: calc(100vw - 20px);
+  display: flex; flex-direction: row; align-items: center; gap: 8px;
+  flex: 1; min-width: 0;
 }
-.chart-fs-panel .fs-panel-toggle { background: rgba(17,21,29,.92); font-size: 15px; padding: 6px 11px; flex: none; }
-/* corpo = UMA linha horizontal (TFs + moedas lado a lado); se faltar largura,
-   rola na horizontal em vez de empilhar (fica horizontal no PC e no celular deitado) */
+.chart-fs-panel .fs-panel-toggle { background: rgba(255,255,255,.05); font-size: 14px; padding: 6px 10px; flex: none; }
 .chart-fs-panel .fs-panel-body {
   display: flex; flex-direction: row; align-items: center; flex-wrap: nowrap; gap: 10px;
-  max-width: calc(100vw - 20px); overflow-x: auto; overflow-y: hidden;
+  min-width: 0; overflow-x: auto; overflow-y: hidden;
   -webkit-overflow-scrolling: touch; scrollbar-width: thin;
-  padding: 7px 10px; border-radius: 12px;
-  background: rgba(17,21,29,.92); border: 1px solid var(--line);
 }
 .chart-fs-panel.min .fs-panel-body { display: none; }   /* minimizado: só o toggle */
 .chart-fs-panel .tf-tabs { flex-wrap: nowrap; flex: none; }
