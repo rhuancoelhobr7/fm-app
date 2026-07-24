@@ -1,0 +1,19 @@
+[Desktop Entry]
+# FM App — autostart de um terminal MT5 no login do desktop (Linux/Wine).
+# Melhor opcao quando voce LOGA NA MAO: o desktop so dispara isto depois que a
+# sessao grafica ja subiu por completo (DISPLAY garantido), entao o MT5 abre
+# certinho. Um arquivo destes POR CONTA.
+#
+# Instalar (uma vez por conta):
+#   mkdir -p ~/.config/autostart
+#   cp deploy/mt5-autostart.desktop.example ~/.config/autostart/mt5-brokerB.desktop
+#   # edite as DUAS coisas abaixo: o caminho do repo e o prefixo Wine da conta.
+#
+# Depois disso: liga o PC -> voce loga -> o(s) MT5 sobe(m) sozinho(s) ->
+# exportam -> e a troca de conta vira 100% no app (seletor). Nao abre nada a mao.
+Type=Application
+Name=MT5 — Broker B (FM App)
+Comment=Sobe o terminal MT5 da conta B (prefixo Wine proprio) p/ exportar ao FM App
+Exec=/home/rhuan/Documentos/fm-app/deploy/mt5-launch.sh /home/rhuan/.wine-brokerB
+Terminal=false
+X-GNOME-Autostart-enabled=true

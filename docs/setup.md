@@ -105,16 +105,58 @@ Teste no PC: `http://localhost:8420` → cole o token → painéis ao vivo.
 
 ## 3b. Várias contas (opcional)
 
-Cada conta = um **MT5 próprio** (broker próprio) rodando ao mesmo tempo, cada um
-com seus exporters + `AccountExport` + `OrderBridge`, exportando pra uma pasta
-diferente. Pra alternar entre elas no app:
+**Por que é assim:** um terminal MT5 fica logado em **uma** conta só, e o app só
+espelha o que os terminais **exportam pra arquivos**. Então, pra ver/alternar N
+contas, roda **N terminais** — um por conta, cada um num **prefixo Wine próprio**
+(instalação portátil isolada), com os `_EXP` + `AccountExport` (+ `OrderBridge`),
+exportando pra sua própria pasta `MQL5\Files\app_state`. O app só troca **de qual
+pasta** ler — não fala com a corretora. Uma vez que os terminais **sobem sozinhos**
+(abaixo), trocar de conta vira 100% no app; você não abre MT5 na mão.
 
-1. Rode um MT5 por conta (instalações portáteis / prefixes Wine separados), cada
-   um com os `_EXP` + serviço + EA, escrevendo em seu próprio `MQL5\Files\app_state`.
-2. Crie `backend/accounts.json` (copie de `accounts.example.json`) listando as
-   contas — `id`, `label` (o que aparece no seletor) e `files_dir` (a pasta
-   `app_state` daquela conta). O backend serve todas; o app ganha um seletor no
-   topo. Sem esse arquivo, roda em conta única a partir de `MT5_FILES_DIR`.
+### Passo a passo (Linux/Wine)
+
+1. **Crie um prefixo Wine só pra 2ª conta** e instale o MT5 nele (não mexe no
+   `~/.wine` da 1ª):
+   ```bash
+   WINEPREFIX="$HOME/.wine-brokerB" wine mt5setup.exe
+   ```
+   Logue esse MT5 no **Broker B** e marque **salvar senha** (reconecta sozinho).
+2. **Anexe os exporters** nesse MT5 (igual ao passo 2): os 3 `_EXP` num gráfico +
+   o serviço `AccountExport` (+ `OrderBridge` se for executar). Ele lembra os
+   anexos por perfil — voltam sozinhos a cada boot.
+3. **Anote o `files_dir`** desse prefixo:
+   `~/.wine-brokerB/drive_c/Program Files/MetaTrader 5/MQL5/Files/app_state`.
+4. **Aponte o backend** — crie `backend/accounts.json` (copie de
+   `accounts.example.json`) com uma entrada por conta: `id`, `label` (aparece no
+   seletor) e `files_dir` (a pasta acima). Sem esse arquivo, roda conta única a
+   partir de `MT5_FILES_DIR`.
+
+### Auto-start (pra a troca ser só no app)
+
+Você **loga na mão** num desktop → o mais simples/confiável é o **autostart do
+desktop** (roda depois que a sessão gráfica subiu, com `DISPLAY` pronto). Um
+arquivo por conta:
+
+```bash
+mkdir -p ~/.config/autostart
+cp ~/Documentos/fm-app/deploy/mt5-autostart.desktop.example \
+   ~/.config/autostart/mt5-brokerB.desktop
+# edite dentro dele: o caminho do repo e o prefixo Wine (ex.: ~/.wine-brokerB).
+# repita p/ a 1ª conta (aponte pro prefixo dela, ex.: ~/.wine).
+```
+
+O `.desktop` chama `deploy/mt5-launch.sh <WINEPREFIX>`, que sobe o terminal em
+modo `/portable`. A partir daí: liga o PC → você loga → os MT5 sobem sozinhos e
+exportam → você só clica no seletor do app.
+
+> **Alternativa (auto-reinício):** `deploy/mt5-terminal@.service` é um serviço
+> systemd `--user` por conta (`Restart=on-failure`). A instância é o sufixo do
+> prefixo — `mt5-terminal@brokerB` → `~/.wine-brokerB` (nomeie os prefixos
+> `~/.wine-<id>`). `systemctl --user enable --now mt5-terminal@brokerB`.
+
+> **Poréns:** cada MT5 come ~algumas centenas de MB (N contas = ~N× RAM/CPU); e o
+> MT5 é gráfico — num PC **headless** (sem monitor) precisaria de um display
+> virtual (Xvfb). Num PC com desktop, roda minimizado, de boa.
 
 ## 4. Acesso de qualquer lugar (Tailscale)
 

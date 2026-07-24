@@ -1,0 +1,24 @@
+[Unit]
+# FM App — alternativa ao autostart .desktop: servico systemd --user por conta.
+# Vantagem: reinicia sozinho se o terminal cair (Restart=on-failure). Use quando
+# quiser essa resiliencia; se voce loga na mao num desktop, o .desktop de
+# ~/.config/autostart tende a ser mais simples e confiavel pra app grafico.
+#
+# A instancia (%i) e o SUFIXO do prefixo Wine: mt5-terminal@brokerB -> ~/.wine-brokerB.
+# Portanto nomeie os prefixos como ~/.wine-<id> (ex.: ~/.wine-main, ~/.wine-brokerB).
+#
+# Instalar:
+#   cp deploy/mt5-terminal@.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now mt5-terminal@brokerB   # sobe ~/.wine-brokerB
+Description=MT5 terminal (%i) — export app_state pro FM App
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+ExecStart=%h/Documentos/fm-app/deploy/mt5-launch.sh %h/.wine-%i
+Restart=on-failure
+RestartSec=15
+
+[Install]
+WantedBy=graphical-session.target
