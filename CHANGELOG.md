@@ -5,6 +5,14 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
 
 ## [Não lançado]
 
+### Alterado
+- **Tela cheia do CSS no MOBILE**: expandindo o painel pelo toggle, o TF+moedas
+  agora abre numa **linha própria abaixo** (largura toda) em vez de dividir a
+  faixa de cima com os controles — na tela estreita cabiam ~3 TFs espremidos,
+  agora aparecem os 8. Escopado a toque (`@media (hover: none)`); **no PC nada
+  muda** (segue tudo numa linha). O gráfico é remedido ao alternar o painel, já
+  que a faixa muda de altura.
+
 ### Corrigido
 - **CSS 1 barra atrasado no modo live**: o export usava a última barra FECHADA
   (kShift=1), enquanto o painel do MT5 mostra a barra VIVA (kShift=0) — então o

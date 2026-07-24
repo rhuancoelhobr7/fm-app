@@ -217,6 +217,18 @@ main { padding: 14px 12px; display: grid; gap: 14px; max-width: 720px; margin: 0
   -webkit-overflow-scrolling: touch; scrollbar-width: thin;
 }
 .chart-fs-panel.min .fs-panel-body { display: none; }   /* minimizado: só o toggle */
+
+/* MOBILE (toque): expandido, o TF+moedas vai pra uma LINHA PRÓPRIA abaixo, com a
+   largura toda — na tela estreita ele ficava espremido dividindo a linha com os
+   controles. `display: contents` solta o toggle e o corpo direto no flex da faixa,
+   então o corpo pode quebrar pra segunda linha. No PC (hover) nada muda. */
+@media (hover: none) {
+  .chart-fs-top { flex-wrap: wrap; row-gap: 6px; }
+  .chart-fs-panel { display: contents; }
+  .chart-fs-panel .fs-panel-toggle { order: 1; }
+  .chart-fs-ctrl { order: 2; margin-left: auto; }
+  .chart-fs-panel .fs-panel-body { order: 3; flex-basis: 100%; width: 100%; }
+}
 .chart-fs-panel .tf-tabs { flex-wrap: nowrap; flex: none; }
 .chart-fs-panel .tf-tabs button { background: rgba(255,255,255,.05); font-size: 13px; padding: 5px 9px; flex: none; }
 .chart-fs-panel .tf-tabs button.on { background: var(--accent); }
