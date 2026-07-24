@@ -5,6 +5,15 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
 
 ## [Não lançado]
 
+### Alterado
+- **Layout da tela cheia do CSS**: os controles não sobrepõem mais o gráfico —
+  agora é uma coluna com **faixa em cima** (toggle + TF + moedas + escala/margem/
+  cursor/girar/fechar) e **faixa embaixo** (replay), e o **gráfico no meio** ocupa
+  o espaço restante. Faixas enxutas (~47px topo, ~38px base); o corpo TF+moedas
+  rola na horizontal quando não cabe (ou minimiza pelo toggle). O gráfico girável
+  virou um `#chart-fs-inner` dentro do `stage` (área do meio); `fsDims` passa a
+  medir o stage, não a janela.
+
 ### Adicionado
 - **Replay do gráfico CSS (estilo MT5)**: controles `« ‹ LIVE › »` (inline e tela
   cheia) congelam a tela num instante passado — as linhas são truncadas no

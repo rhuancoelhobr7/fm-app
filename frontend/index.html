@@ -143,30 +143,39 @@
 </div>
 
 <div class="chart-fs" id="chart-fs">
-  <div class="chart-fs-stage" id="chart-fs-stage"></div>
-  <div class="chart-fs-panel" id="fs-panel">
-    <button class="mini fs-panel-toggle" id="fs-panel-toggle" title="minimizar painel">–</button>
-    <div class="fs-panel-body">
-      <div class="tf-tabs" id="fs-tabs"></div>
-      <div class="ccy-legend fs" id="fs-legend"></div>
+  <!-- faixa de CIMA: TF + moedas + controles (não sobrepõem o gráfico) -->
+  <div class="chart-fs-top">
+    <div class="chart-fs-panel" id="fs-panel">
+      <button class="mini fs-panel-toggle" id="fs-panel-toggle" title="minimizar painel">–</button>
+      <div class="fs-panel-body">
+        <div class="tf-tabs" id="fs-tabs"></div>
+        <div class="ccy-legend fs" id="fs-legend"></div>
+      </div>
+    </div>
+    <div class="chart-fs-ctrl">
+      <button class="mini" id="fs-zoom-out" title="afastar">⊖</button>
+      <button class="mini" id="fs-zoom-in" title="aproximar">⊕</button>
+      <button class="mini" id="fs-shift-dec" title="menos margem">−</button>
+      <button class="mini" id="fs-shift-inc" title="mais margem">+</button>
+      <button class="mini" id="fs-cursor" title="cursor: data/hora e valores do ponto">✛</button>
+      <button class="mini" id="fs-rotate" title="girar">⟳</button>
+      <button class="mini" id="fs-close" title="fechar">✕</button>
     </div>
   </div>
-  <div class="chart-fs-ctrl">
-    <button class="mini" id="fs-zoom-out" title="afastar">⊖</button>
-    <button class="mini" id="fs-zoom-in" title="aproximar">⊕</button>
-    <button class="mini" id="fs-shift-dec" title="menos margem">−</button>
-    <button class="mini" id="fs-shift-inc" title="mais margem">+</button>
-    <button class="mini" id="fs-cursor" title="cursor: data/hora e valores do ponto">✛</button>
-    <button class="mini" id="fs-rotate" title="girar">⟳</button>
-    <button class="mini" id="fs-close" title="fechar">✕</button>
+  <!-- MEIO: o gráfico (inner gira 90° no retrato) -->
+  <div class="chart-fs-stage" id="chart-fs-stage">
+    <div class="chart-fs-inner" id="chart-fs-inner"></div>
   </div>
-  <div class="css-replay fs" id="fs-replay">
-    <button class="mini" id="fsrp-bb" title="voltar rápido">«</button>
-    <button class="mini" id="fsrp-b" title="voltar 1 barra">‹</button>
-    <button class="mini" id="fsrp-live" title="voltar ao vivo">LIVE</button>
-    <button class="mini" id="fsrp-f" title="avançar 1 barra">›</button>
-    <button class="mini" id="fsrp-ff" title="avançar rápido">»</button>
-    <span class="rp-at" id="fsrp-at"></span>
+  <!-- faixa de BAIXO: replay -->
+  <div class="chart-fs-bottom">
+    <div class="css-replay fs" id="fs-replay">
+      <button class="mini" id="fsrp-bb" title="voltar rápido">«</button>
+      <button class="mini" id="fsrp-b" title="voltar 1 barra">‹</button>
+      <button class="mini" id="fsrp-live" title="voltar ao vivo">LIVE</button>
+      <button class="mini" id="fsrp-f" title="avançar 1 barra">›</button>
+      <button class="mini" id="fsrp-ff" title="avançar rápido">»</button>
+      <span class="rp-at" id="fsrp-at"></span>
+    </div>
   </div>
 </div>
 

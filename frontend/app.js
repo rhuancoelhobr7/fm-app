@@ -329,28 +329,31 @@ function keepScroll(elId, key, tf) {
   }, { passive: true });
 }
 
-/* tela cheia: no retrato, gira 90° pra ganhar o eixo maior (feel do MT5) */
+/* tela cheia: mede a ÁREA DO MEIO (stage entre as faixas), não a janela toda;
+   no retrato gira 90° pra ganhar o eixo maior (feel do MT5) */
 function fsDims() {
-  const rot = cssFsRotate === null ? (window.innerWidth < window.innerHeight) : cssFsRotate;
-  return rot
-    ? { rot, L: window.innerHeight, S: window.innerWidth }
-    : { rot, L: window.innerWidth, S: window.innerHeight };
+  const st = $("chart-fs-stage");
+  const W = (st && st.clientWidth) || window.innerWidth;
+  const H = (st && st.clientHeight) || window.innerHeight;
+  const rot = cssFsRotate === null ? (W < H) : cssFsRotate;
+  return rot ? { rot, L: H, S: W } : { rot, L: W, S: H };
 }
 function renderCssFs(hist, box, smax, upto) {
-  const stage = $("chart-fs-stage");
-  if (!stage) return;
-  const { rot, L, S } = fsDims();
-  stage.className = "chart-fs-stage" + (rot ? " rot" : "");
-  stage.style.width = L + "px";
-  stage.style.height = S + "px";
-  stage.innerHTML = cssChart(hist, box, smax, cssTf,
+  const inner = $("chart-fs-inner");
+  if (!inner) return;
+  // popula a FAIXA DE CIMA primeiro, pra o stage do meio já ter o tamanho final
+  tfTabs($("fs-tabs"), cssTfList, cssTf, pickCssTf);   // trocar TF sem sair da tela cheia
+  ccyLegend($("fs-legend"));                            // isolar moedas
+  applyFsPanel();                                       // estado minimizado/aberto
+  const { rot, L, S } = fsDims();                       // mede o stage (após as faixas)
+  inner.className = "chart-fs-inner" + (rot ? " rot" : "");
+  inner.style.width = L + "px";
+  inner.style.height = S + "px";
+  inner.innerHTML = cssChart(hist, box, smax, cssTf,
     { scrollId: "css-scroll-fs", H: S, minW: L, shiftPx: cssShiftPx, hidden: cssFsHidden, upto });
   attachCursor("css-scroll-fs");                        // crosshair na tela cheia
   if (upto != null) scrollToMarker("css-scroll-fs", upto);
   else keepScroll("css-scroll-fs", "fs", cssTf + "|fs");
-  tfTabs($("fs-tabs"), cssTfList, cssTf, pickCssTf);   // trocar TF sem sair da tela cheia
-  ccyLegend($("fs-legend"));                            // isolar moedas
-  applyFsPanel();                                       // estado minimizado/aberto
 }
 function applyFsPanel() {
   const p = $("fs-panel"); if (!p) return;
