@@ -79,6 +79,8 @@ function connect() {
 const fmt = (v, d = 2) => (v == null ? "—" : Number(v).toLocaleString("pt-BR", { minimumFractionDigits: d, maximumFractionDigits: d }));
 const signed = (v, d = 2) => (v > 0 ? "+" : "") + fmt(v, d);
 const cls = (v) => (v > 0 ? "up" : v < 0 ? "dn" : "");
+/* P&L em dinheiro: ganho continua verde; LOSS vira NEUTRO (cinza), não vermelho */
+const clsPnl = (v) => (v > 0 ? "up" : v < 0 ? "loss" : "");
 /* Fuso de CUIABÁ (UTC-4, sem horário de verão). Timestamps do MT5 vêm no
    horário do servidor/broker; srvShift = ts - ts_local (do próprio payload)
    converte servidor→Cuiabá sem chutar e à prova do DST do broker.
@@ -127,7 +129,7 @@ function renderAccount(acc) {
   $("acc-balance").textContent = fmt(a.balance);
   const p = $("acc-profit");
   p.textContent = signed(a.profit);
-  p.className = cls(a.profit);
+  p.className = clsPnl(a.profit);
   $("acc-free").textContent = fmt(a.margin_free);
 
   const box = $("positions");
@@ -139,7 +141,7 @@ function renderAccount(acc) {
     <div class="pos">
       <span><span class="sym">${pos.symbol}</span> <span class="side-${pos.type}">${pos.type === "buy" ? "▲ BUY" : "▼ SELL"}</span> ${fmt(pos.volume, 2)}</span>
       <span>${fmt(pos.price_open, 5)} → ${fmt(pos.price_current, 5)}</span>
-      <span class="${cls(pos.profit)}">${signed(pos.profit)}</span>
+      <span class="${clsPnl(pos.profit)}">${signed(pos.profit)}</span>
       <span class="sub">SL ${pos.sl ? fmt(pos.sl, 5) : "—"} · TP ${pos.tp ? fmt(pos.tp, 5) : "—"}</span>
     </div>`).join("");
 }
@@ -166,7 +168,7 @@ function eqSvg(pts) {
     <div class="eq-legend">
       <span>${hmReal(t0)} → ${hmReal(t1)}</span>
       <span>min ${fmt(lo)} · max ${fmt(hi)}</span>
-      <span class="${cls(lastV - first)}">${fmt(lastV)}</span>
+      <span class="${clsPnl(lastV - first)}">${fmt(lastV)}</span>
     </div>`;
 }
 
@@ -179,7 +181,7 @@ function renderDay(day) {
     <span class="chip">
       <b>${b.ccy}</b>
       <i class="side-${b.dir}">${b.dir === "buy" ? "▲" : "▼"}</i>
-      <span class="${cls(b.pnl)}">${signed(b.pnl)}</span>
+      <span class="${clsPnl(b.pnl)}">${signed(b.pnl)}</span>
       <em>${b.pairs}p</em>
     </span>`).join("");
   const parts = [];
@@ -189,12 +191,12 @@ function renderDay(day) {
 
   const tot = $("day-total");
   tot.textContent = signed(day.closed_total);
-  tot.className = cls(day.closed_total);
+  tot.className = clsPnl(day.closed_total);
   $("day-closed").innerHTML = (day.closed || []).length ? day.closed.map((d) => `
     <div class="pos">
       <span><span class="sym">${d.symbol}</span> <span class="side-${d.type}">${d.type === "buy" ? "▲ BUY" : "▼ SELL"}</span> ${fmt(d.volume, 2)}</span>
       <span class="sub2">${hmSrv(d.time)}</span>
-      <span class="${cls(d.profit)}">${signed(d.profit)}</span>
+      <span class="${clsPnl(d.profit)}">${signed(d.profit)}</span>
     </div>`).join("") : `<div class="empty">Nenhum fechamento hoje.</div>`;
 }
 

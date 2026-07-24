@@ -77,6 +77,7 @@ main { padding: 14px 12px; display: grid; gap: 14px; max-width: 720px; margin: 0
 .pos .sub { grid-column: 1 / -1; color: var(--mut); font-size: 10.5px; }
 .up { color: var(--up); }
 .dn { color: var(--dn); }
+.loss { color: var(--dim); }   /* P&L negativo em tom NEUTRO (cinza), não vermelho */
 .empty { color: var(--mut); font-size: 12px; padding: 8px 2px; }
 
 /* ---- Dia (fase 2) ---- */

@@ -75,7 +75,7 @@ Ordem no arquivo: gate/token → WebSocket (`connect`) → helpers de tempo (fus
 Arquivos grandes; procure pela **função** (nomes estáveis) em vez de rolar.
 
 - **`Include/StateExport.mqh`** — helper compartilhado: `SE_Num`, `SE_JsonEsc`, `SE_TfName`, `SE_Head`, `SE_WriteJson` (grava atômico tmp+FileMove).
-- **`Indicators/CurrencySlopeStrength_v2_34_EXP.mq5`** (~1360 l) — CSS. `ComputeAt` (força/TF, kShift), `SE_ComputeSeries` (hist 500 barras), `SE_ExportCSS` (export; `gExportLive` faz cada TF usar a barra atual, independe do gráfico), `OnTimer` (export a cada 2s).
+- **`Indicators/CurrencySlopeStrength_v2_35_EXP.mq5`** (~1500 l) — CSS. Núcleo v2.35 = fórmula ORIGINAL do CSS (LWMA 21 + ATR 100 True Range estilo MT4, `slope=(tma-prev)/atr`, sem dividir pelo preço) em `PairSlopes`; `ComputeAt` (força/TF, kShift) agrega os slopes e passa por `NormVal` (escala/clamp). Export: `SE_ComputeSeries` (hist 500 barras — réplica inline do `PairSlopes`, tolera TF alto sem histórico completo), `SE_ExportCSS` (`gExportLive` faz cada TF usar a barra atual, independe do gráfico), `OnTimer` (export a cada 2s). `InpIgnoreFuture=true` (LWMA anti-repaint) por padrão; `false` volta à TMA centrada.
 - **`Indicators/IFM_EXP.mq5`** (~2600 l) — IFM. `ComputeCurrencyStrength` (força), `MetRebuild` (anel de métricas, pesado), `RenderMetrics` (painel no gráfico), `SE_MetricsJson` (export MÉTRICAS-Z, espelha o render), `SE_ExportIFM` (força M5..D1 + métricas).
 - **`Indicators/ATR_Orcamento_EXP.mq5`** (~420 l) — ATR. `BuildAll28` (auto-descobre os 28 pares), `ComputeBudget` (orçamento/pips), `SE_ExportATR`. Default: 28 pares, D1.
 - **`Services/AccountExport.mq5`** — serviço (sem gráfico): `ExportAccount`, `PositionsJson`, `ClosedTodayJson` → `account_state.json` a cada 1s.
