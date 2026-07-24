@@ -6,6 +6,20 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
 ## [Não lançado]
 
 ### Adicionado
+- **Cursor (crosshair) no gráfico CSS**: botão ✛ (inline e tela cheia) liga um
+  cursor que, ao passar/arrastar o dedo/mouse, mostra uma linha vertical na barra
+  + pontos em cada moeda e uma **leitura fixa** com a **data/hora daquele ponto**
+  (formato por TF: intraday = data+hora, D1/W1 = data, MN = mês/ano) e os valores
+  das 8 moedas ordenados. Funciona inline e na tela cheia (inclusive girada — o
+  mapeamento usa o `getScreenCTM` do SVG). Estado persiste em `localStorage`.
+- **Linhas ±0.5 pontilhadas** no gráfico CSS (nível de exaustão, espelha o
+  `InpExtLevel`/`InpShowExt` do indicador).
+- **CSS (indicador) — pré-carregador de histórico** (`SE_Preload`): dispara/checa
+  o download do MT5 pros 28 pares nos TFs usados (linhas + M5/M15/M30 + painel),
+  no `OnInit` e a cada timer, resolvendo o "carregamento preguiçoso" que fazia o
+  **MN (e TFs altos) não popularem** quando o gráfico estava noutro TF (moedas
+  sumindo). Self-limiting (pula o que já sincronizou); **não toca em fórmula**.
+  Requer **recompilar e re-anexar** no MT5.
 - **Auto-start dos terminais MT5 (multi-conta)**: `deploy/mt5-launch.sh` sobe um
   terminal num prefixo Wine próprio (`/portable`); `deploy/mt5-autostart.desktop.example`
   (autostart do desktop, recomendado pra quem loga na mão) e
