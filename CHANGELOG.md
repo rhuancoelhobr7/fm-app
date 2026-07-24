@@ -5,6 +5,24 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
 
 ## [Não lançado]
 
+### Alterado
+- **CSS v2.35 — núcleo de cálculo trocado** pela fórmula ORIGINAL do CSS (Paul
+  Geirnaerdt / MT4): `atr=ATR(100)[shift+10]/10` (True Range, média SIMPLES,
+  estilo iATR do MT4, calculado na mão), `tma=LWMA(21)[shift]`,
+  `prev=(LWMA(21)[shift+1]*231 + close*20)/251`, `slope=(tma-prev)/atr` —
+  **sem** dividir pelo preço (numerador e denominador já em unidades de preço).
+  `InpScale` passa a 1.00 (a box 0.20 já é a do original). `InpIgnoreFuture=true`
+  (LWMA anti-repaint) por padrão; `false` volta à TMA centrada da v2.34. Indicador
+  renomeado p/ `CurrencySlopeStrength_v2_35_EXP.mq5`; **recompilar e re-anexar**
+  no MT5. Formato do `css_state.json` INALTERADO — só os números mudam. Os patches
+  `SE_` foram re-portados: o `SE_ComputeSeries` (histórico das linhas) agora
+  replica o `PairSlopes` do v2.35 (mesma fórmula do painel), tolerando TF alto
+  sem histórico completo. Replay/painel/matriz/alertas/dpeso: inalterados.
+- **Cor de loss neutra**: valores de P&L negativos (conta, posições, cestas,
+  total do dia, fechados) agora aparecem em **cinza neutro** (`--dim`) em vez de
+  vermelho; ganhos continuam verdes. Força do CSS e ATR seguem vermelho/verde
+  (ali a cor indica direção/força, não perda).
+
 ### Adicionado
 - **Tela cheia do CSS**: painel no canto ESQUERDO (horizontal, igual aos demais
   controles) com **troca de timeframe** (sem sair da tela cheia) e **isolamento

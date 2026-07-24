@@ -5,6 +5,33 @@
 //|   - Painel com 3 timeframes lado a lado (ranking forte->fraca)   |
 //|   - Sinal: moeda fora da box (|val|>box) = impulso.              |
 //|     Topo fora por cima + fundo fora por baixo = trend novo.      |
+//|   v2.35 - NUCLEO DE CALCULO TROCADO pelo do CSS ORIGINAL (MT4).   |
+//|     A partir daqui o valor por par e, literalmente, a formula do  |
+//|     CurrencySlopeStrength de Paul Geirnaerdt convertida p/ MQL5:  |
+//|                                                                  |
+//|       atr   = ATR(100)[shift+10] / 10                            |
+//|       tma   = LWMA(21)[shift]                                    |
+//|       prev  = (LWMA(21)[shift+1]*231 + close[shift]*20) / 251    |
+//|       slope = (tma - prev) / atr                                 |
+//|       forca(moeda) = media dos slopes dos pares em que aparece   |
+//|                      (+ como base, - como quote)                 |
+//|                                                                  |
+//|     O QUE MUDOU em relacao a v2.34:                              |
+//|     * ATR: era |close-close| medio dividido pelo preco (proxy);  |
+//|       agora e True Range com media SIMPLES, igual ao iATR do MT4 |
+//|       (o MQL5 usa suavizacao de Wilder — por isso e calculado    |
+//|       aqui na mao, e nao via handle: fica fiel E sem estourar o  |
+//|       limite de handles com 28 pares x 6 TFs).                   |
+//|     * Normalizacao: sumiu a divisao pelo preco. Numerador e      |
+//|       denominador ja estao em unidades de preco, entao o slope   |
+//|       e adimensional por construcao — como no original.          |
+//|     * TMA: por padrao usa a LWMA(21) "anti-repaint" (o ramo      |
+//|       ignoreFuture=true do original). InpIgnoreFuture=false      |
+//|       volta a TMA centrada da v2.34, que repinta.                |
+//|     * InpScale passa a 1.00: a box 0.20 do original ja e a box   |
+//|       0.20 daqui, entao nao ha mais fator de ajuste artificial.  |
+//|     NAO mudou: replay, ancora temporal, painel, matriz, botoes,  |
+//|     buffers de dpeso, alertas — tudo consome o mesmo contrato.   |
 //|   v2.34 - botao REPLAY: retrocede o ESTADO das linhas/painel a um |
 //|     instante passado e o reconstroi FIELMENTE (ancora no tempo    |
 //|     ABSOLUTO daquele bar, nao no bar 0). Assim a TMA nao "settla" |
@@ -83,8 +110,8 @@
 //|   OBS: o slope "anti-lag" original e proprietario; aqui e padrao.|
 //+------------------------------------------------------------------+
 #property copyright "Estudo - Camada 2 (forca de moeda)"
-#property version   "2.34"
-#property description "+ botao REPLAY (retrocede o estado das linhas/painel fielmente) + MATRIZ 8x8 + rotulos de ponta"
+#property version   "2.35"
+#property description "v2.35: calculo = formula ORIGINAL do CSS (LWMA 21 + ATR 100 estilo MT4) + REPLAY + MATRIZ 8x8"
 #property indicator_separate_window
 #property indicator_buffers 18
 #property indicator_plots   9
@@ -118,14 +145,16 @@
 #property indicator_color9  clrLime,clrGreen,clrRed,clrFireBrick,clrTeal,clrHotPink
 #property indicator_width9  2
 
+// SE_: helper de export JSON atomico (FM App). So LE/exporta — nao altera calculo.
 #include <StateExport.mqh>
 
-input int    InpMAPeriod = 20;   // periodo da TMA (original: 20)
-input int    InpSlope    = 1;    // lookback do slope (original CSS: 1)
-input int    InpVolWin   = 20;   // janela p/ normalizar pela volatilidade (legado)
-input int    InpATRPeriod= 100;  // ATR p/ normalizar slope (original: 100)
-input bool   InpUseATR   = true; // usar ATR(100) em vez de stdev (modo original)
-input double InpScale    = 0.40; // escala (afine ate bater a faixa do Anderson)
+input int    InpMAPeriod = 21;   // periodo da LWMA/TMA (CSS original: 21)
+input int    InpATRPeriod= 100;  // periodo do ATR que normaliza o slope (original: 100)
+input bool   InpIgnoreFuture = true; // true = LWMA anti-repaint (ignoreFuture do original); false = TMA centrada
+input int    InpSlope    = 1;    // (legado v2.34 - sem efeito no calculo original)
+input int    InpVolWin   = 20;   // (legado v2.34 - sem efeito no calculo original)
+input bool   InpUseATR   = true; // (legado v2.34 - o original sempre normaliza por ATR)
+input double InpScale    = 1.00; // escala (original = 1.00; a box 0.20 ja e a do CSS)
 input double InpBox      = 0.20; // box +/- (LevelCrossValue)
 input double InpScaleMax = 1.00; // escala fixa da janela (+/-): enquadra a box
 input int    InpBars     = 300;  // barras a plotar
@@ -138,8 +167,8 @@ input ENUM_TIMEFRAMES InpTF4 = PERIOD_W1;  // painel coluna 4
 input ENUM_TIMEFRAMES InpTF5 = PERIOD_MN1; // painel coluna 5
 input int    InpWidth    = 2;    // espessura das linhas
 input bool   InpPanel    = true; // mostrar painel
-input double InpExtLevel = 0.50; // nivel exaustao (a19: SEM base empirica; ver InpShowExt)
-input bool   InpShowExt  = false;// mostrar linhas 0.50? (a19 Q1b: transicao real ~0.17, nao 0.50)
+input double InpExtLevel = 0.50; // nivel das linhas pontilhadas cinza (+/-)
+input bool   InpShowExt  = true; // mostrar as linhas pontilhadas em +/-InpExtLevel
 input double InpTrigger  = 0.20; // trigger p/ cores de estado (modo par)
 input int    InpPanelX   = 12;   // painel: margem a partir da DIREITA
 input int    InpPanelY   = 16;   // painel Y
@@ -180,16 +209,23 @@ bool   gBoxPrev[8];     // estado anterior: estava fora da box?
 bool   gHide[8];        // moeda oculta? (toggle pelo painel)
 int    gRowCur[8];      // linha r do painel (col A) -> indice da moeda
 bool   gAlertInit=false;
+// v2.35: corretora entrega candle de domingo? (addSundayToMonday do original)
+bool   gSundayCandles=false;
+// SE_: export AO VIVO — cada TF usa a propria barra atual (ignora o InpSyncBars
+// do grafico); vale so durante SE_ExportCSS. Independe do TF do grafico.
+bool   gExportLive=false;
 // v2.34: REPLAY — congela o estado das linhas/painel num instante passado.
 // gReplayTime=0 => ao vivo. Quando >0, TUDO e recalculado ancorado nesse
 // tempo ABSOLUTO (nao no bar 0), reproduzindo fielmente a tela daquele
 // momento: TMA "one-sided" na borda, ATR relativo aquele bar, sem futuro.
 datetime gReplayTime=0;  // instante do replay (0 = ao vivo)
-// SE_: no export AO VIVO cada TF usa a própria barra atual (ignora o
-// InpSyncBars, que ancora no gráfico e é só p/ backtest). Não afeta o
-// painel — só vale durante SE_ExportCSS. (Ponto 3: sem depender do TF do gráfico.)
-bool gExportLive=false;
 int      gReplayBars=0;  // deslocamento em barras do grafico (derivado, p/ plot)
+// v2.34: TF das LINHAS mutavel em runtime (botoes TF- / TF+). Comeca em
+// Rtf(InpLineTF). Trocar o TF NAO reseta o replay: gReplayTime e um tempo
+// ABSOLUTO, entao o indicador continua no mesmo instante e so muda o TF.
+ENUM_TIMEFRAMES gLineTF=PERIOD_CURRENT;
+ENUM_TIMEFRAMES gTFList[9]={PERIOD_M1,PERIOD_M5,PERIOD_M15,PERIOD_M30,
+                            PERIOD_H1,PERIOD_H4,PERIOD_D1,PERIOD_W1,PERIOD_MN1};
 
 //+------------------------------------------------------------------+
 int CurIdx(string code){ for(int i=0;i<8;i++) if(cur[i]==code) return i; return -1; }
@@ -211,36 +247,67 @@ datetime AnchorTime()
    return 0;
 }
 //+------------------------------------------------------------------+
-//| Desvio-padrao dos retornos (cl em serie: cl[0]=atual)            |
-double Vol(const double &cl[], int n)
+//| v2.35: LWMA(P) sobre o close (cl em serie, cl[0] = barra ancora). |
+//| Peso P na barra i, 1 na mais antiga — identico ao MODE_LWMA do   |
+//| MT4, que e o que o CSS original usa no ramo ignoreFuture=true.   |
+void LWMA(const double &cl[], int copied, int P, double &out[])
 {
-   int m=0; double s=0,s2=0;
-   for(int i=0;i<n;i++){ if(cl[i+1]==0) continue; double r=(cl[i]-cl[i+1])/cl[i+1]; s+=r; s2+=r*r; m++; }
-   if(m<2) return 0;
-   double mean=s/m, var=s2/m-mean*mean;
-   return (var>0)?MathSqrt(var):0;
+   ArrayResize(out,copied); ArraySetAsSeries(out,true);
+   if(P<1) P=1;
+   double wsum=P*(P+1)/2.0;
+   for(int i=0;i<copied;i++)
+   {
+      if(i+P>copied){ out[i]=0.0; continue; }
+      double sum=0.0;
+      for(int j=0;j<P;j++) sum+=cl[i+j]*(P-j);
+      out[i]=sum/wsum;
+   }
 }
 //+------------------------------------------------------------------+
-//| ATR em pontos do par, normalizado pelo proprio preco (cl serie). |
-//| Retorna ATR relativo (ATR/preco) para escala comparavel.         |
-double ATRrel(const double &cl[], int copied, int per)
+//| v2.35: ATR(P) no estilo MT4 = MEDIA SIMPLES do True Range.       |
+//| Deliberadamente nao usa iATR: o iATR do MQL5 aplica suavizacao   |
+//| de Wilder e daria um numero diferente do indicador original.     |
+//| Sai em unidades de preco (nao relativo) — o slope divide por ele.|
+void ATRmt4(const double &hi[], const double &lo[], const double &cl[],
+            int copied, int P, double &out[])
 {
-   // Formula original CSS: ATR(100) deslocando +10 candles, dividido por 10.
-   // addSundayToMonday: corretoras com candle de domingo deslocam +1.
-   int shift=10 + (InpAddSunday?1:0);
-   int n=MathMin(per,copied-1-shift);
-   if(n<2) return 0;
-   double s=0; int m=0;
-   for(int i=shift;i<shift+n;i++)
+   ArrayResize(out,copied); ArraySetAsSeries(out,true);
+   ArrayInitialize(out,0.0);
+   if(P<1 || copied<P+2) return;
+
+   double tr[]; ArrayResize(tr,copied); ArraySetAsSeries(tr,true);
+   for(int i=0;i<copied-1;i++)
    {
-      if(i+1>=copied) break;
-      double tr=MathAbs(cl[i]-cl[i+1]);
-      s+=tr; m++;
+      double h=MathMax(hi[i],cl[i+1]);
+      double l=MathMin(lo[i],cl[i+1]);
+      tr[i]=h-l;
    }
-   if(m<1) return 0;
-   double atr=(s/m)/10.0;            // divisao por 10 (original)
-   double price=cl[0]; if(price==0) return 0;
-   return atr/price;                 // relativo ao preco
+   tr[copied-1]=hi[copied-1]-lo[copied-1];
+
+   double sum=0.0;
+   for(int j=0;j<P;j++) sum+=tr[j];
+   out[0]=sum/P;
+   for(int i=1;i+P<=copied;i++)
+   {
+      sum+=tr[i+P-1]-tr[i-1];
+      out[i]=sum/P;
+   }
+}
+//+------------------------------------------------------------------+
+//| v2.35: deslocamento do "addSundayToMonday" (so faz sentido no D1)|
+int SunPad(ENUM_TIMEFRAMES tf)
+{
+   return (InpAddSunday && gSundayCandles && Rtf(tf)==PERIOD_D1) ? 1 : 0;
+}
+//+------------------------------------------------------------------+
+//| v2.35: soma bruta dos slopes da moeda -> valor plotavel.         |
+//| Media pelas ocorrencias (como o original), depois escala e clamp |
+//| p/ caber na janela +/-InpScaleMax. Unico ponto onde a escala e   |
+//| aplicada — painel, linhas, matriz e dpeso passam todos por aqui. |
+double NormVal(int c, double acc)
+{
+   if(c<0 || c>7 || cnt[c]<=0) return 0.0;
+   return Clamp((acc/cnt[c])*InpScale,-(InpScaleMax-0.02),(InpScaleMax-0.02));
 }
 //+------------------------------------------------------------------+
 //| calcTma — replica EXATA da TMA do CSS original (Paul Gernard).   |
@@ -274,6 +341,104 @@ void TMA(const double &cl[], int copied, int N, double &out[])
    }
 }
 //+------------------------------------------------------------------+
+//| v2.35: NUCLEO. Slope do CSS ORIGINAL para um par/TF, do indice 0 |
+//| (barra ancora) ate need-1. EMPTY_VALUE onde nao deu p/ calcular. |
+//|                                                                  |
+//|   atr   = ATR(100)[shift+10] / 10                                |
+//|   tma   = LWMA(21)[shift]                                        |
+//|   prev  = (LWMA(21)[shift+1]*wsum + close[shift]*(P-1))          |
+//|           / (wsum + P-1)         , wsum = P*(P+1)/2 = 231 p/ P=21|
+//|   slope = (tma - prev) / atr                                     |
+//|                                                                  |
+//| Continua ancorado em AnchorTime(): em REPLAY/backtest nenhuma    |
+//| barra posterior a ancora entra na conta.                         |
+//+------------------------------------------------------------------+
+bool PairSlopes(string sym, ENUM_TIMEFRAMES tf, int need, double &slope[])
+{
+   if(need<1) return false;
+   ArrayResize(slope,need);
+   ArrayInitialize(slope,EMPTY_VALUE);
+
+   ENUM_TIMEFRAMES rtf=Rtf(tf);
+   int pad=SunPad(rtf);
+
+   // barras pedidas + deslocamento do ATR (10) + janela do ATR +
+   // janela da LWMA/TMA + folga
+   int W = need + pad + 12 + InpATRPeriod + (int)MathMax(InpMAPeriod,21) + 8;
+
+   datetime anchor=AnchorTime();
+   // SE_: durante o export ao vivo (gExportLive) ignora o InpSyncBars p/ cada TF
+   // usar a propria barra atual; replay continua ancorando por tempo absoluto.
+   bool useAnchor=((InpSyncBars && !gExportLive) || gReplayTime>0) && anchor>0;
+
+   double cl[],hi[],lo[]; datetime tm[];
+   ArraySetAsSeries(cl,true); ArraySetAsSeries(hi,true);
+   ArraySetAsSeries(lo,true); ArraySetAsSeries(tm,true);
+
+   int nc,nh,nl;
+   if(useAnchor)
+   {
+      nc=CopyClose(sym,rtf,anchor,W,cl);
+      nh=CopyHigh (sym,rtf,anchor,W,hi);
+      nl=CopyLow  (sym,rtf,anchor,W,lo);
+   }
+   else
+   {
+      nc=CopyClose(sym,rtf,0,W,cl);
+      nh=CopyHigh (sym,rtf,0,W,hi);
+      nl=CopyLow  (sym,rtf,0,W,lo);
+   }
+   int copied=MathMin(nc,MathMin(nh,nl));
+   if(copied < need+pad+12+InpATRPeriod) return false;
+
+   if(pad>0)
+   {
+      int nt = useAnchor ? CopyTime(sym,rtf,anchor,need+pad,tm)
+                         : CopyTime(sym,rtf,0,need+pad,tm);
+      if(nt<need+pad) pad=0;      // sem os tempos, ignora o ajuste de domingo
+   }
+
+   double atr[]; ATRmt4(hi,lo,cl,copied,InpATRPeriod,atr);
+
+   double ma[];
+   if(InpIgnoreFuture) LWMA(cl,copied,InpMAPeriod,ma);
+   else                TMA (cl,copied,InpMAPeriod,ma);
+
+   double wsum = InpMAPeriod*(InpMAPeriod+1)/2.0;   // 231 quando P=21
+   double wlst = InpMAPeriod-1.0;                   //  20 quando P=21
+
+   int ok=0;
+   for(int k=0;k<need;k++)
+   {
+      int kk=k;
+      if(pad>0)
+      {
+         MqlDateTime st; TimeToStruct(tm[k],st);
+         if(st.day_of_week==0) kk=k+1;              // addSundayToMonday
+      }
+      if(kk+10>=copied || kk+1>=copied) break;
+
+      double a=atr[kk+10]/10.0;
+      if(a<=0.0) continue;
+
+      double dblTma,dblPrev;
+      if(InpIgnoreFuture)
+      {
+         if(ma[kk]==0.0 || ma[kk+1]==0.0) continue;
+         dblTma  = ma[kk];
+         dblPrev = (ma[kk+1]*wsum + cl[kk]*wlst)/(wsum+wlst);
+      }
+      else
+      {
+         dblTma  = ma[kk];
+         dblPrev = ma[kk+1];
+      }
+      slope[k]=(dblTma-dblPrev)/a;
+      ok++;
+   }
+   return (ok>0);
+}
+//+------------------------------------------------------------------+
 //| Valor de forca por moeda na barra de shift k p/ um TF.           |
 //| k=0: barra em formacao (painel legado). k>=1: barra FECHADA —    |
 //| e o que a camada de peso do v2.30 usa (sem repaint).             |
@@ -281,34 +446,16 @@ int ComputeAt(ENUM_TIMEFRAMES tf, int kShift, double &out[])
 {
    double acc[8]; ArrayInitialize(acc,0);
    int good=0;
-   int W = 2*InpMAPeriod + InpSlope + MathMax(InpVolWin,InpATRPeriod) + 16;
-   double rs = MathSqrt((double)InpSlope);
-
-   // Ancora temporal p/ backtest e REPLAY (v2.34): alinha o calculo com
-   // a barra 0 do grafico (ao vivo) ou com o instante congelado do replay.
-   datetime anchor=AnchorTime();
-   bool useAnchor=((InpSyncBars && !gExportLive) || gReplayTime>0) && anchor>0;
-
    for(int p=0;p<gPairsN;p++)
    {
-      double cl[]; ArraySetAsSeries(cl,true);
-      int copied;
-      if(useAnchor) copied=CopyClose(gPair[p],tf,anchor,W,cl);
-      else          copied=CopyClose(gPair[p],tf,0,W,cl);
-      if(copied < InpMAPeriod+InpSlope+kShift+3) continue;
-      double norm;
-      if(InpUseATR) norm=ATRrel(cl,copied,InpATRPeriod)*rs;
-      else          norm=Vol(cl, MathMin(InpVolWin,copied-1))*rs;
-      double tma[]; TMA(cl,copied,InpMAPeriod,tma);
-      if(kShift+InpSlope>copied-1) continue;
-      double prev=tma[kShift+InpSlope]; if(prev==0) continue;
-      double price=cl[kShift]; if(price==0) continue;
-      double z=((tma[kShift]-prev)/price)/(norm+1e-12);
-      acc[gBaseIdx[p]]  += Clamp(z*InpScale,-(InpScaleMax-0.02),(InpScaleMax-0.02));
-      acc[gQuoteIdx[p]] -= Clamp(z*InpScale,-(InpScaleMax-0.02),(InpScaleMax-0.02));
+      double sl[];
+      if(!PairSlopes(gPair[p],tf,kShift+1,sl)) continue;
+      if(sl[kShift]==EMPTY_VALUE) continue;
+      acc[gBaseIdx[p]]  += sl[kShift];   // moeda base:  + slope
+      acc[gQuoteIdx[p]] -= sl[kShift];   // moeda quote: - slope
       good++;
    }
-   for(int c=0;c<8;c++) out[c]=(cnt[c]>0)?acc[c]/cnt[c]:0;
+   for(int c=0;c<8;c++) out[c]=NormVal(c,acc[c]);
    return good;
 }
 int ComputeNow(ENUM_TIMEFRAMES tf, double &out[]) { return ComputeAt(tf,0,out); }
@@ -322,29 +469,13 @@ int ComputePairVals(ENUM_TIMEFRAMES tf, int kShift, double &pv[], bool &pok[])
 {
    ArrayResize(pv,gPairsN); ArrayResize(pok,gPairsN);
    int good=0;
-   int W = 2*InpMAPeriod + InpSlope + MathMax(InpVolWin,InpATRPeriod) + 16;
-   double rs = MathSqrt((double)InpSlope);
-
-   datetime anchor=AnchorTime();                 // v2.34: ao vivo ou replay
-   bool useAnchor=((InpSyncBars && !gExportLive) || gReplayTime>0) && anchor>0;
-
    for(int p=0;p<gPairsN;p++)
    {
       pv[p]=0.0; pok[p]=false;
-      double cl[]; ArraySetAsSeries(cl,true);
-      int copied;
-      if(useAnchor) copied=CopyClose(gPair[p],tf,anchor,W,cl);
-      else          copied=CopyClose(gPair[p],tf,0,W,cl);
-      if(copied < InpMAPeriod+InpSlope+kShift+3) continue;
-      double norm;
-      if(InpUseATR) norm=ATRrel(cl,copied,InpATRPeriod)*rs;
-      else          norm=Vol(cl, MathMin(InpVolWin,copied-1))*rs;
-      double tma[]; TMA(cl,copied,InpMAPeriod,tma);
-      if(kShift+InpSlope>copied-1) continue;
-      double prev=tma[kShift+InpSlope]; if(prev==0) continue;
-      double price=cl[kShift]; if(price==0) continue;
-      double z=((tma[kShift]-prev)/price)/(norm+1e-12);
-      pv[p]=Clamp(z*InpScale,-(InpScaleMax-0.02),(InpScaleMax-0.02));
+      double sl[];
+      if(!PairSlopes(gPair[p],tf,kShift+1,sl)) continue;
+      if(sl[kShift]==EMPTY_VALUE) continue;
+      pv[p]=Clamp(sl[kShift]*InpScale,-(InpScaleMax-0.02),(InpScaleMax-0.02));
       pok[p]=true; good++;
    }
    return good;
@@ -407,7 +538,7 @@ void Fill(double &buf[],int c,int kbars,int total,const double &S[])
    for(int k=0;k<kbars;k++)
    {
       int idx=total-1-gReplayBars-k; if(idx<0) break;
-      buf[idx]=S[c*kbars+k]/cnt[c];
+      buf[idx]=NormVal(c,S[c*kbars+k]);   // v2.35: media + escala + clamp
    }
 }
 
@@ -426,8 +557,8 @@ void FillPar(int kbars,int total,const double &S[])
    for(int k=kbars-1;k>=0;k--)
    {
       int idx=total-1-gReplayBars-k; if(idx<0) continue;  // v2.34: offset replay
-      double vb=S[iBase *kbars+k]/cnt[iBase];
-      double vq=S[iQuote*kbars+k]/cnt[iQuote];
+      double vb=NormVal(iBase ,S[iBase *kbars+k]);
+      double vq=NormVal(iQuote,S[iQuote*kbars+k]);
       double val=Clamp(vb-vq,-(InpScaleMax-0.02),(InpScaleMax-0.02));
       Bpar[idx]=val;
       ColPar[idx]=ColorState(val, first?val:prevVal);
@@ -450,7 +581,7 @@ void FillDpeso(int kbars,int total,const double &S[])
          int idx=total-1-gReplayBars-k; if(idx<0) break;  // v2.34: offset replay
          double v=EMPTY_VALUE;
          if(cnt[c]>0 && k+InpPesoK<kbars)
-            v=MathAbs(S[c*kbars+k]/cnt[c])-MathAbs(S[c*kbars+k+InpPesoK]/cnt[c]);
+            v=MathAbs(NormVal(c,S[c*kbars+k]))-MathAbs(NormVal(c,S[c*kbars+k+InpPesoK]));
          switch(c)
          {
             case 0: D0[idx]=v;  break; case 1: D1s[idx]=v; break;
@@ -465,44 +596,25 @@ void FillDpeso(int kbars,int total,const double &S[])
 bool ComputeSeries()
 {
    int total=ArraySize(B0);
-   if(total<InpMAPeriod+InpSlope+MathMax(InpVolWin,InpATRPeriod)+6 || gPairsN<1) return false;
+   if(total<InpMAPeriod+InpATRPeriod+16 || gPairsN<1) return false;
    int kbars=MathMin(InpBars,total-2);
    double S[]; ArrayResize(S,8*kbars); ArrayInitialize(S,0);
-   int W=kbars+2*InpMAPeriod+InpSlope+MathMax(InpVolWin,InpATRPeriod)+16;
-   double rs=MathSqrt((double)InpSlope);
    int good=0;
-   ENUM_TIMEFRAMES tf=Rtf(InpLineTF);
+   ENUM_TIMEFRAMES tf=gLineTF;   // v2.34: TF mutavel (botoes TF- / TF+)
 
-   // Ancora temporal: no backtest/historico (e no REPLAY v2.34) usa o tempo
-   // da barra-ancora do grafico para alinhar as linhas com as barras antigas.
-   // Em replay a ancora e o instante congelado (gReplayTime), reconstruindo
-   // fielmente o que estava na tela naquele momento (sem barras futuras).
-   datetime anchor=AnchorTime();
-   bool useAnchor=((InpSyncBars && !gExportLive) || gReplayTime>0) && anchor>0;
-
+   // v2.35: a serie inteira sai do mesmo nucleo que o painel e a matriz.
+   // A ancora temporal (backtest/REPLAY) vive dentro de PairSlopes, entao
+   // o comportamento retrospectivo continua identico ao da v2.34.
    for(int p=0;p<gPairsN;p++)
    {
-      double cl[]; ArraySetAsSeries(cl,true);
-      int copied;
-      if(useAnchor)
-         copied=CopyClose(gPair[p],tf,anchor,W,cl);  // ancorado no tempo
-      else
-         copied=CopyClose(gPair[p],tf,0,W,cl);
-      if(copied < InpMAPeriod+InpSlope+3) continue;
+      double sl[];
+      if(!PairSlopes(gPair[p],tf,kbars,sl)) continue;
       good++;
-      double norm;
-      if(InpUseATR) norm=ATRrel(cl,copied,InpATRPeriod)*rs;
-      else          norm=Vol(cl, MathMin(InpVolWin,copied-1))*rs;
-      double tma[]; TMA(cl,copied,InpMAPeriod,tma);
       int bi=gBaseIdx[p], qi=gQuoteIdx[p];
       for(int k=0;k<kbars;k++)
       {
-         if(k+InpSlope>copied-1) break;
-         double prev=tma[k+InpSlope]; if(prev==0) continue;
-         double price=cl[k]; if(price==0) continue;
-         double z=((tma[k]-prev)/price)/(norm+1e-12);
-         double val=Clamp(z*InpScale,-(InpScaleMax-0.02),(InpScaleMax-0.02));
-         S[bi*kbars+k]+=val; S[qi*kbars+k]-=val;
+         if(sl[k]==EMPTY_VALUE) continue;
+         S[bi*kbars+k]+=sl[k]; S[qi*kbars+k]-=sl[k];
       }
    }
    Fill(B0,0,kbars,total,S); Fill(B1,1,kbars,total,S);
@@ -668,6 +780,14 @@ void DrawBtn(int win)
                          TimeToString(gReplayTime,TIME_DATE|TIME_MINUTES), gReplayBars);
       Lbl(PFX+"rvLbl",win,204,ry+4, st, live?C'150,150,150':clrGold);
    }
+
+   // v2.34: troca do TF das LINHAS (3a linha) — nao reseta o replay.
+   {
+      int ty=48;
+      MkBtn(PFX+"tfDn",win,  6,44,ty,"[ TF- ]");
+      MkBtn(PFX+"tfUp",win, 52,44,ty,"[ TF+ ]");
+      Lbl(PFX+"tfLbl",win,104,ty+4,"linhas: "+TfStr(gLineTF),clrGold);
+   }
 }
 
 void DrawBox(int win)
@@ -675,8 +795,11 @@ void DrawBox(int win)
    HLine(PFX+"bxhi", win,  InpBox,     clrForestGreen, 2);
    HLine(PFX+"bxlo", win, -InpBox,     clrFireBrick,   2);
    HLine(PFX+"bxmid",win,  0.0,        C'70,70,80',    1);
-   // Linhas de exaustao 0.50: DESLIGADAS por padrao (a19 Q1b — a
-   // transicao exaustao->fraqueza real ocorre perto de ~0.17, nao 0.50)
+   // Linhas pontilhadas cinza em +/-InpExtLevel (0.50 por padrao).
+   // LIGADAS por padrao desde a v2.35 — sao referencia VISUAL de escala.
+   // Lembrete do a19 Q1b: 0.50 nao tem base empirica como nivel de
+   // exaustao (a transicao real fica perto de ~0.17), entao nao usar
+   // o toque nessas linhas como gatilho.
    if(InpShowExt)
    {
       if(ObjectFind(0,PFX+"exhi")<0) ObjectCreate(0,PFX+"exhi",OBJ_HLINE,win,0, InpExtLevel);
@@ -776,7 +899,7 @@ void DrawPanel(const double &V1[],const double &V2[],const double &V3[],
    // titulo no estilo do cabecalho do CSSM
    Lbl(PPFX+"hd",win,x,yTop,
        StringFormat("CSS FORCA (TMA)  linhas:%s  box:%.2f",
-                    TfStr(InpLineTF),InpBox), clrWhiteSmoke);
+                    TfStr(gLineTF),InpBox), clrWhiteSmoke);
    // v2.32: setas de direcao por TF (barras fechadas, sem repaint)
    int d1[8],d2[8],d3[8],d4[8],d5[8];
    PhaseDir(Rtf(InpTF1),d1); PhaseDir(Rtf(InpTF2),d2);
@@ -904,7 +1027,7 @@ void DrawMatrix()
    if(!InpPanel || !InpMatrix) return;
    int win=ChartWindowFind(); if(win<0) return;
 
-   ENUM_TIMEFRAMES tf=Rtf(InpLineTF);
+   ENUM_TIMEFRAMES tf=gLineTF;   // v2.34: TF mutavel (matriz acompanha as linhas)
    double pv[]; bool pok[];
    int good=ComputePairVals(tf,1,pv,pok);
 
@@ -1036,7 +1159,7 @@ bool Compute()
    int g4=ComputeNow(Rtf(InpTF4),V4);
    int g5=ComputeNow(Rtf(InpTF5),V5);
    // Alertas usam o TF do grafico (coluna 1 do painel = mais rapido)
-   double Vlinha[8]; ComputeNow(Rtf(InpLineTF),Vlinha);
+   double Vlinha[8]; ComputeNow(gLineTF,Vlinha);
    CheckAlerts(Vlinha);
    int win=ChartWindowFind();
    if(win>=0){ DrawBox(win); DrawBtn(win); DrawEndLabels(win); }
@@ -1087,6 +1210,7 @@ int OnInit()
    SetIndexBuffer(16,D6,INDICATOR_CALCULATIONS);
    SetIndexBuffer(17,D7,INDICATOR_CALCULATIONS);
    PlotIndexSetDouble(8,PLOT_EMPTY_VALUE,EMPTY_VALUE);
+   gLineTF=Rtf(InpLineTF);   // v2.34: TF inicial das linhas (mutavel via botoes)
    for(int i=0;i<8;i++){ gBoxPrev[i]=false; gHide[i]=false; gRowCur[i]=i; }
    for(int p=0;p<8;p++){ PlotIndexSetInteger(p,PLOT_LINE_WIDTH,InpWidth);
                          PlotIndexSetString(p,PLOT_LABEL,cur[p]);
@@ -1111,10 +1235,20 @@ int OnInit()
    }
    Print("CurrencySlopeStrength: ",gPairsN," pares detectados.");
 
+   // v2.35: corretora com candle de domingo? (addSundayToMonday do original)
+   gSundayCandles=false;
+   datetime td[]; ArraySetAsSeries(td,true);
+   if(CopyTime(_Symbol,PERIOD_D1,0,8,td)==8)
+      for(int d=0;d<8;d++)
+      {
+         MqlDateTime st; TimeToStruct(td[d],st);
+         if(st.day_of_week==0){ gSundayCandles=true; break; }
+      }
+
    IndicatorSetInteger(INDICATOR_LEVELS,0);
    IndicatorSetDouble(INDICATOR_MINIMUM,-InpScaleMax);
    IndicatorSetDouble(INDICATOR_MAXIMUM, InpScaleMax);
-   IndicatorSetString(INDICATOR_SHORTNAME,"Currency Slope Strength (TMA)");
+   IndicatorSetString(INDICATOR_SHORTNAME,"Currency Slope Strength (CSS original)");
    IndicatorSetInteger(INDICATOR_DIGITS,3);
    EventSetTimer(2);
    return INIT_SUCCEEDED;
@@ -1122,14 +1256,14 @@ int OnInit()
 //+------------------------------------------------------------------+
 void OnDeinit(const int reason){ EventKillTimer(); Comment(""); ObjectsDeleteAll(0,PFX); }
 //+------------------------------------------------------------------+
-//+------------------------------------------------------------------+
-//| Export: serie da MESMA forca do ComputeAt p/ shifts 1..SE_HIST     |
-//| (barras fechadas), numa passada por par: CopyClose/TMA/norm UMA  |
-//| vez e o z por shift — formula IDENTICA, so o laco muda de lugar. |
-//| norm e TMA independem do kShift no ComputeAt (ATRrel/Vol ancoram |
-//| no indice 0 com janela fixa), entao 1 norm por par reproduz      |
-//| ComputeAt(tf,k) para todo k. out achatado: out[c*SE_HIST+j],     |
-//| j=0 = mais antigo (shift SE_HIST) ... j=SE_HIST-1 (shift 1).     |
+//| SE_: serie da MESMA forca do ComputeAt (v2.35) p/ shifts 1..N,   |
+//| barras FECHADAS. Replica INLINE o PairSlopes numa passada por    |
+//| par (1 CopyClose/High/Low por par, laco pelos shifts) — MESMA    |
+//| formula (ATRmt4 / LWMA-ou-TMA / slope=(tma-prev)/atr / NormVal),  |
+//| so o laco muda de lugar p/ nao chamar PairSlopes 500x. Tolera    |
+//| historico parcial (TF alto): shift sem barra fica 0 e o front    |
+//| corta os zeros do inicio. out achatado: out[c*N+j], j=0 = mais   |
+//| antigo (shift N) ... j=N-1 (shift 1).                            |
 //+------------------------------------------------------------------+
 #define SE_HIST 500
 
@@ -1140,32 +1274,65 @@ int SE_ComputeSeries(ENUM_TIMEFRAMES tf, double &out[], long &tt[])
    ArrayResize(tt, N);    ArrayInitialize(tt, 0);
    double acc[]; ArrayResize(acc, 8*N); ArrayInitialize(acc, 0.0);
 
-   int W = 2*InpMAPeriod + InpSlope + MathMax(InpVolWin,InpATRPeriod) + 16;  // mesmo W do ComputeAt
-   int WN = W + N;
-   double rs = MathSqrt((double)InpSlope);
+   ENUM_TIMEFRAMES rtf=Rtf(tf);
+   int pad=SunPad(rtf);
+   int W = N + pad + 12 + InpATRPeriod + (int)MathMax(InpMAPeriod,21) + 8;  // mesmo W do PairSlopes
+   double wsum = InpMAPeriod*(InpMAPeriod+1)/2.0;   // 231 quando P=21
+   double wlst = InpMAPeriod-1.0;                    //  20 quando P=21
+
    datetime anchor=AnchorTime();
    bool useAnchor=((InpSyncBars && !gExportLive) || gReplayTime>0) && anchor>0;
+
+   // tempos da grade do TF (1o par): eixo do grafico + deteccao de domingo
+   datetime tgrid[]; ArraySetAsSeries(tgrid,true); int ntg=0;
+   if(gPairsN>0)
+      ntg = useAnchor ? CopyTime(gPair[0],rtf,anchor,N+pad+1,tgrid)
+                      : CopyTime(gPair[0],rtf,0,N+pad+1,tgrid);
 
    int good=0;
    for(int p=0;p<gPairsN;p++)
    {
-      double cl[]; ArraySetAsSeries(cl,true);
-      int copied;
-      if(useAnchor) copied=CopyClose(gPair[p],tf,anchor,WN,cl);
-      else          copied=CopyClose(gPair[p],tf,0,WN,cl);
-      if(copied < InpMAPeriod+InpSlope+1+3) continue;
-      double norm;
-      if(InpUseATR) norm=ATRrel(cl,copied,InpATRPeriod)*rs;
-      else          norm=Vol(cl, MathMin(InpVolWin,copied-1))*rs;
-      double tma[]; TMA(cl,copied,InpMAPeriod,tma);
+      double cl[],hi[],lo[];
+      ArraySetAsSeries(cl,true); ArraySetAsSeries(hi,true); ArraySetAsSeries(lo,true);
+      int nc,nh,nl;
+      if(useAnchor){
+         nc=CopyClose(gPair[p],rtf,anchor,W,cl);
+         nh=CopyHigh (gPair[p],rtf,anchor,W,hi);
+         nl=CopyLow  (gPair[p],rtf,anchor,W,lo);
+      } else {
+         nc=CopyClose(gPair[p],rtf,0,W,cl);
+         nh=CopyHigh (gPair[p],rtf,0,W,hi);
+         nl=CopyLow  (gPair[p],rtf,0,W,lo);
+      }
+      int copied=MathMin(nc,MathMin(nh,nl));
+      if(copied < 12+InpATRPeriod+3) continue;   // minimo p/ ao menos 1 ponto de slope
+
+      double atr[]; ATRmt4(hi,lo,cl,copied,InpATRPeriod,atr);
+      double ma[];
+      if(InpIgnoreFuture) LWMA(cl,copied,InpMAPeriod,ma);
+      else                TMA (cl,copied,InpMAPeriod,ma);
       good++;
+
       for(int k=1;k<=N;k++)
       {
-         if(k+InpSlope>copied-1) continue;
-         double prev=tma[k+InpSlope]; if(prev==0) continue;
-         double price=cl[k]; if(price==0) continue;
-         double z=((tma[k]-prev)/price)/(norm+1e-12);
-         double v=Clamp(z*InpScale,-(InpScaleMax-0.02),(InpScaleMax-0.02));
+         int kk=k;
+         if(pad>0 && k<ntg)
+         {
+            MqlDateTime st; TimeToStruct(tgrid[k],st);
+            if(st.day_of_week==0) kk=k+1;      // addSundayToMonday (so D1)
+         }
+         if(kk+10>=copied || kk+1>=copied) break;
+         double a=atr[kk+10]/10.0;
+         if(a<=0.0) continue;
+         double dblTma,dblPrev;
+         if(InpIgnoreFuture)
+         {
+            if(ma[kk]==0.0 || ma[kk+1]==0.0) continue;
+            dblTma  = ma[kk];
+            dblPrev = (ma[kk+1]*wsum + cl[kk]*wlst)/(wsum+wlst);
+         }
+         else { dblTma = ma[kk]; dblPrev = ma[kk+1]; }
+         double v=(dblTma-dblPrev)/a;
          int j=N-k;
          acc[gBaseIdx[p]*N+j]  += v;
          acc[gQuoteIdx[p]*N+j] -= v;
@@ -1173,31 +1340,22 @@ int SE_ComputeSeries(ENUM_TIMEFRAMES tf, double &out[], long &tt[])
    }
    for(int c=0;c<8;c++)
       for(int j=0;j<N;j++)
-         out[c*N+j]=(cnt[c]>0)?acc[c*N+j]/cnt[c]:0;
+         out[c*N+j]=NormVal(c, acc[c*N+j]);   // mesma agregacao/escala do ComputeAt
 
-   // tempos das barras fechadas (o 1o par detectado da a grade do TF)
-   if(gPairsN>0)
-   {
-      datetime tArr[]; ArraySetAsSeries(tArr,true);
-      int ct;
-      if(useAnchor) ct=CopyTime(gPair[0],tf,anchor,N+1,tArr);
-      else          ct=CopyTime(gPair[0],tf,0,N+1,tArr);
-      for(int k=1;k<=N;k++) if(k<ct) tt[N-k]=(long)tArr[k];
-   }
+   for(int k=1;k<=N;k++) if(k<ntg) tt[N-k]=(long)tgrid[k];
    return good;
 }
 
 //+------------------------------------------------------------------+
-//| Export: exporta forca por moeda nos 5 TFs do painel + direcao (k=3) |
-//| + serie historica (SE_HIST barras fechadas) p/ plotar as linhas. |
-//| Barra FECHADA (kShift=1), mesma formula do painel. Nao exporta   |
-//| em replay (valores ancorados no passado).                        |
+//| SE_: exporta forca por moeda nos TFs (M5/M15/M30 + os 5 do painel)|
+//| + direcao (k=InpPesoK) + serie historica (SE_HIST barras fechadas)|
+//| p/ plotar as linhas. Barra FECHADA (kShift=1). Nao exporta em     |
+//| replay (valores ancorados no passado). Formato = css_state.json.  |
 //+------------------------------------------------------------------+
 void SE_ExportCSS()
 {
    if(gReplayTime > 0) return;
-   gExportLive = true;   // cada TF na própria barra atual (independe do gráfico)
-   // M5/M15/M30 fixos no export + os 5 TFs do painel (sem duplicar)
+   gExportLive = true;   // cada TF na propria barra atual (independe do grafico)
    ENUM_TIMEFRAMES want[8], tfs[8]; int ntf = 0;
    want[0]=PERIOD_M5; want[1]=PERIOD_M15; want[2]=PERIOD_M30;
    want[3]=InpTF1; want[4]=InpTF2; want[5]=InpTF3; want[6]=InpTF4; want[7]=InpTF5;
@@ -1253,14 +1411,12 @@ void SE_ExportCSS()
    SE_WriteJson("css_state.json", j);
    gExportLive = false;
 }
-
+//+------------------------------------------------------------------+
 void OnTimer()
 {
    static int tr=0;
    if(!gReady){ gReady=Compute(); if(++tr>15) gReady=true; if(!gReady) return; }
-   static datetime seLast=0;
-   datetime now=TimeCurrent();
-   if(now - seLast >= 2){ seLast = now; SE_ExportCSS(); }
+   SE_ExportCSS();   // SE_: exporta css_state.json a cada tick do timer (2s)
 }
 //+------------------------------------------------------------------+
 // v2.34: move o cursor de replay. barsDelta>0 = volta no tempo (mais
@@ -1276,10 +1432,28 @@ void ReplayStep(int barsDelta)
    if(ns<=0) gReplayTime=0;                       // ao vivo
    else      gReplayTime=iTime(_Symbol,_Period,ns);
 }
+// v2.34: troca o TF das LINHAS (dir=+1 sobe, -1 desce na lista padrao).
+// NAO mexe no replay: gReplayTime e absoluto, entao so o TF muda.
+void TfStep(int dir)
+{
+   int idx=0;
+   for(int i=0;i<9;i++) if(gTFList[i]==gLineTF){ idx=i; break; }
+   idx+=dir; if(idx<0) idx=0; if(idx>8) idx=8;
+   gLineTF=gTFList[idx];
+}
 void OnChartEvent(const int id, const long &lparam,
                   const double &dparam, const string &sparam)
 {
    if(id!=CHARTEVENT_OBJECT_CLICK) return;
+
+   // v2.34: troca de TF das linhas (mantem o instante do replay)
+   if(sparam==PFX+"tfDn" || sparam==PFX+"tfUp")
+   {
+      TfStep(sparam==PFX+"tfUp" ? +1 : -1);
+      ObjectSetInteger(0,sparam,OBJPROP_STATE,false);
+      gReady=false; Compute(); ChartRedraw();
+      return;
+   }
 
    // v2.34: barra de REPLAY
    if(sparam==PFX+"rvBB"||sparam==PFX+"rvB"||sparam==PFX+"rvF"||
