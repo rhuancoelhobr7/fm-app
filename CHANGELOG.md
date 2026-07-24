@@ -5,6 +5,14 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
 
 ## [Não lançado]
 
+### Adicionado
+- **Auto-start dos terminais MT5 (multi-conta)**: `deploy/mt5-launch.sh` sobe um
+  terminal num prefixo Wine próprio (`/portable`); `deploy/mt5-autostart.desktop.example`
+  (autostart do desktop, recomendado pra quem loga na mão) e
+  `deploy/mt5-terminal@.service` (systemd `--user`, com auto-reinício) fazem cada
+  conta subir sozinha no login. Assim, com os terminais sempre no ar, **trocar de
+  conta vira 100% no app** — sem abrir MT5 na mão. Passo-a-passo em `setup.md` §3b.
+
 ### Alterado
 - **CSS v2.35 — núcleo de cálculo trocado** pela fórmula ORIGINAL do CSS (Paul
   Geirnaerdt / MT4): `atr=ATR(100)[shift+10]/10` (True Range, média SIMPLES,
