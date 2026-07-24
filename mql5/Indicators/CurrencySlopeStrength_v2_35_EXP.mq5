@@ -148,6 +148,10 @@
 // SE_: helper de export JSON atomico (FM App). So LE/exporta — nao altera calculo.
 #include <StateExport.mqh>
 
+// SE_: export da barra VIVA (kShift=0, igual ao painel do MT5) x ultima FECHADA
+// (kShift=1, estavel/sem repaint). true = live (nao fica 1 barra atras).
+input bool   InpExportLive = true;
+
 input int    InpMAPeriod = 21;   // periodo da LWMA/TMA (CSS original: 21)
 input int    InpATRPeriod= 100;  // periodo do ATR que normaliza o slope (original: 100)
 input bool   InpIgnoreFuture = true; // true = LWMA anti-repaint (ignoreFuture do original); false = TMA centrada
@@ -1314,8 +1318,10 @@ int SE_ComputeSeries(ENUM_TIMEFRAMES tf, double &out[], long &tt[])
       else                TMA (cl,copied,InpMAPeriod,ma);
       good++;
 
-      for(int k=1;k<=N;k++)
+      int k0 = InpExportLive ? 0 : 1;   // 0 = barra viva (live), 1 = ultima fechada
+      for(int k=k0;k<k0+N;k++)
       {
+         int idx=k-k0;                  // 0..N-1 (0 = ponto mais NOVO)
          int kk=k;
          if(pad>0 && k<ntg)
          {
@@ -1334,7 +1340,7 @@ int SE_ComputeSeries(ENUM_TIMEFRAMES tf, double &out[], long &tt[])
          }
          else { dblTma = ma[kk]; dblPrev = ma[kk+1]; }
          double v=(dblTma-dblPrev)/a;
-         int j=N-k;
+         int j=N-1-idx;
          acc[gBaseIdx[p]*N+j]  += v;
          acc[gQuoteIdx[p]*N+j] -= v;
       }
@@ -1343,15 +1349,17 @@ int SE_ComputeSeries(ENUM_TIMEFRAMES tf, double &out[], long &tt[])
       for(int j=0;j<N;j++)
          out[c*N+j]=NormVal(c, acc[c*N+j]);   // mesma agregacao/escala do ComputeAt
 
-   for(int k=1;k<=N;k++) if(k<ntg) tt[N-k]=(long)tgrid[k];
+   int k0t = InpExportLive ? 0 : 1;
+   for(int k=k0t;k<k0t+N;k++) if(k<ntg) tt[N-1-(k-k0t)]=(long)tgrid[k];
    return good;
 }
 
 //+------------------------------------------------------------------+
 //| SE_: exporta forca por moeda nos TFs (M5/M15/M30 + os 5 do painel)|
-//| + direcao (k=InpPesoK) + serie historica (SE_HIST barras fechadas)|
-//| p/ plotar as linhas. Barra FECHADA (kShift=1). Nao exporta em     |
-//| replay (valores ancorados no passado). Formato = css_state.json.  |
+//| + direcao (k=InpPesoK) + serie historica (SE_HIST barras).        |
+//| Barra VIVA (kShift=0, igual ao painel do MT5) se InpExportLive,    |
+//| senao ultima FECHADA (kShift=1). Direcao segue barras fechadas     |
+//| (seta estavel). Nao exporta em replay. Formato = css_state.json.   |
 //+------------------------------------------------------------------+
 void SE_ExportCSS()
 {
@@ -1370,7 +1378,7 @@ void SE_ExportCSS()
    for(int t = 0; t < ntf; t++)
    {
       double V[8]; int dir[8]; ArrayInitialize(V, 0);
-      int good = ComputeAt(tfs[t], 1, V);
+      int good = ComputeAt(tfs[t], InpExportLive ? 0 : 1, V);   // 0 = barra viva
       if(!PhaseDir(tfs[t], dir)) for(int c=0;c<8;c++) dir[c]=0;
       string vals = "", dirs = "";
       for(int c = 0; c < 8; c++)

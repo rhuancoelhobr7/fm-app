@@ -5,6 +5,15 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
 
 ## [Não lançado]
 
+### Corrigido
+- **CSS 1 barra atrasado no modo live**: o export usava a última barra FECHADA
+  (kShift=1), enquanto o painel do MT5 mostra a barra VIVA (kShift=0) — então o
+  app ficava sempre uma barra atrás (em H4/D1, dado velho por horas). Novo input
+  `InpExportLive` (padrão **true** = viva) no `CurrencySlopeStrength_v2_35_EXP.mq5`:
+  o valor atual e o ponto mais novo do gráfico passam a ser a barra em formação
+  (igual ao MT5); histórico e direção seguem em barras fechadas (estáveis).
+  `false` volta ao comportamento anterior sem recompilar. **Recompilar/re-anexar.**
+
 ### Alterado
 - **Layout da tela cheia do CSS**: os controles não sobrepõem mais o gráfico —
   agora é uma coluna com **faixa em cima** (toggle + TF + moedas + escala/margem/
