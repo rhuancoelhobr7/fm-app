@@ -368,6 +368,9 @@ function toggleFsPanel() {
   cssFsPanelMin = !cssFsPanelMin;
   localStorage.setItem("css_fs_panel_min", cssFsPanelMin ? "1" : "0");
   applyFsPanel();
+  // no mobile o corpo abre numa linha própria: a faixa muda de altura, então o
+  // gráfico do meio precisa ser remedido/redesenhado pro novo stage
+  if (cssFs) render(last);
 }
 function openCssFs() {
   cssFs = true;
@@ -782,7 +785,8 @@ function render(payload) {
     css: JSON.stringify([cssTf, cssShiftPx, cssPxPerBar, s.css && s.css.stale,
       rvals(cb && cb.vals), cb && cb.hist && last1(cb.hist.t), cd && cd.box, cd && cd.scale_max,
       cssFs, cssFsRotate, cssFs ? window.innerWidth + "x" + window.innerHeight : 0,
-      cssFs ? [...cssFsHidden].join(",") : "", cssCursorOn, cssReplayTime]),
+      cssFs ? [...cssFsHidden].join(",") : "", cssCursorOn, cssReplayTime,
+      cssFs ? cssFsPanelMin : 0]),
     ifm: JSON.stringify([s.ifm && s.ifm.data && s.ifm.data.ts, ifmTf, metTf]),
     // conteúdo VISÍVEL do ATR (só redesenha quando muda uma célula, não a cada export)
     atr: JSON.stringify([s.atr && s.atr.stale, ad && ad.tf, (ad && ad.rows || []).map((r) =>
