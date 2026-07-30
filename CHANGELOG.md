@@ -5,6 +5,19 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
 
 ## [Não lançado]
 
+### Corrigido
+- **Linhas de período do gráfico CSS (H4/H1/M30/M15…)**: agora marcam de fato a
+  **abertura de mercado**. Três causas do desalinhamento: (1) candles de
+  **domingo** — em broker que os entrega, aparecia uma linha "domingo" *e* outra
+  na segunda, esta caindo horas **depois** da abertura real da semana; agora
+  domingo conta como o pregão de segunda (`addSundayToMonday`, igual ao MT5), uma
+  linha só, na abertura; (2) **reabertura após pausa** (fim de semana, feriado)
+  não era garantida — agora toda barra depois de um **gap** ganha linha; (3) o
+  rótulo usava a data do **servidor** enquanto o cursor/legenda mostram o horário
+  local, então a linha dizia um dia e o cursor outro — o rótulo passou a usar o
+  mesmo fuso (`dSrv`), com **hora** quando há espaço (`dd/mm HH:MM`), e rótulos
+  que colidiriam são omitidos. D1/W1 (mês) e MN (ano) seguem inalterados.
+
 ### Alterado
 - **Tela cheia do CSS no MOBILE**: expandindo o painel pelo toggle, o TF+moedas
   agora abre numa **linha própria abaixo** (largura toda) em vez de dividir a

@@ -241,27 +241,58 @@ function cssChart(hist, box, smax, tfName, opts = {}) {
       `<line x1="0" y1="${y(-ext)}" x2="${W}" y2="${y(-ext)}" stroke="var(--line-2)" stroke-dasharray="1 3" opacity=".75"/>`
     : "";
 
-  // separadores por DIA OPERACIONAL (broker), como no MT5: MN=ano, D1/W1=mês,
-  // H1 e menores = a virada do dia do servidor (fechamento/abertura do mercado)
+  // Separadores. Intraday (H4/H1/M30/M15…) marcam ABERTURA DE MERCADO:
+  //   (a) toda barra depois de um GAP — o mercado esteve fechado (fim de semana,
+  //       feriado), então a barra seguinte é, por definição, uma reabertura;
+  //   (b) a virada do dia operacional do broker, com os candles de DOMINGO
+  //       contando como segunda (addSundayToMonday do MT5) — sem isso, em broker
+  //       que entrega domingo, a linha da segunda cai HORAS depois da abertura
+  //       real da semana (e ainda sobra uma linha "domingo").
+  // D1/W1 = mês, MN = ano (lá a virada de período é a própria barra).
   const unit = tfName === "MN" ? "y" : (tfName === "D1" || tfName === "W1") ? "m" : "d";
-  const key = (ts) => {
+  const opDate = (ts) => {
     const d = dOp(ts);
+    return d.getUTCDay() === 0 ? dOp(ts + 86400) : d;   // domingo -> pregão de segunda
+  };
+  const key = (ts) => {
+    const d = unit === "d" ? opDate(ts) : dOp(ts);
     return unit === "y" ? d.getUTCFullYear()
       : unit === "m" ? d.getUTCFullYear() * 12 + d.getUTCMonth()
       : d.getUTCFullYear() * 10000 + d.getUTCMonth() * 100 + d.getUTCDate();
   };
-  const seplabel = (ts) => {
-    const d = dOp(ts);
-    return unit === "y" ? String(d.getUTCFullYear())
-      : unit === "m" ? `${p2(d.getUTCMonth() + 1)}/${String(d.getUTCFullYear()).slice(2)}`
-      : `${p2(d.getUTCDate())}/${p2(d.getUTCMonth() + 1)}`;
+  // intraday: rótulo no MESMO fuso do cursor/legenda (dSrv), pra o "17:00" da
+  // linha bater com o que o cursor mostra naquele ponto
+  const seplabel = (ts, withTime) => {
+    if (unit === "y") return String(dOp(ts).getUTCFullYear());
+    if (unit === "m") { const d = dOp(ts); return `${p2(d.getUTCMonth() + 1)}/${String(d.getUTCFullYear()).slice(2)}`; }
+    const d = dSrv(ts);
+    const dm = `${p2(d.getUTCDate())}/${p2(d.getUTCMonth() + 1)}`;
+    return withTime ? `${dm} ${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}` : dm;
   };
-  let seps = "";
+
+  // passo típico do TF = menor distância entre barras (o gap do fim de semana é maior)
+  let step = Infinity;
+  for (let j = 1; j < n; j++) { const dt = hist.t[j] - hist.t[j - 1]; if (dt > 0 && dt < step) step = dt; }
+  const sepIdx = [];
   for (let j = 1; j < n; j++) {
-    if (key(hist.t[j]) === key(hist.t[j - 1])) continue;
-    const xs = x(j);
-    seps += `<line x1="${xs}" y1="0" x2="${xs}" y2="${yBot}" stroke="var(--line-2)" stroke-dasharray="2 4"/>` +
-            `<text x="${xs}" y="${H - 4}" fill="var(--mut)" font-size="9" font-family="monospace" text-anchor="middle">${seplabel(hist.t[j])}</text>`;
+    const gap = unit === "d" && step !== Infinity && (hist.t[j] - hist.t[j - 1]) > step * 1.5;
+    if (gap || key(hist.t[j]) !== key(hist.t[j - 1])) sepIdx.push(j);
+  }
+  // hora no rótulo só se as linhas estiverem folgadas; rótulo pulado se colidir
+  const xNum = (j) => P + (dataW - 2 * P) * j / (n - 1);
+  let minSpace = dataW;
+  for (let i = 1; i < sepIdx.length; i++) minSpace = Math.min(minSpace, xNum(sepIdx[i]) - xNum(sepIdx[i - 1]));
+  const withTime = unit === "d" && minSpace >= 74;
+  let seps = "", lastLx = -1e9;
+  for (const j of sepIdx) {
+    const xs = xNum(j).toFixed(1);
+    seps += `<line x1="${xs}" y1="0" x2="${xs}" y2="${yBot}" stroke="var(--line-2)" stroke-dasharray="2 4"/>`;
+    const txt = seplabel(hist.t[j], withTime);
+    const need = txt.length * 5.6 + 6;
+    if (xNum(j) - lastLx >= need) {
+      seps += `<text x="${xs}" y="${H - 4}" fill="var(--mut)" font-size="9" font-family="monospace" text-anchor="middle">${txt}</text>`;
+      lastLx = xNum(j);
+    }
   }
 
   // replay (estilo MT5): desenha só até o playhead e marca o instante

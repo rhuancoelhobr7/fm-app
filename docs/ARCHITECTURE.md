@@ -25,7 +25,7 @@ Execução (fase 3):  app.js ─POST /api/exec/*─► exec_bridge.py ─arquivo
 |---|---|
 | Adicionar/alterar um campo exportado | o `SE_Export*` do `.mq5` **+** o mock em `backend/mock/` **+** o contrato no `CLAUDE.md` **+** o `render*` no `frontend/app.js` |
 | Mudar cadência de export | inputs `InpRefreshSec`/`InpPeriodSec` nos `.mq5`; do lado do backend, `_WS_POLL_S`/`_WS_HEARTBEAT_S` em `main.py` |
-| Como o gráfico de linhas do CSS desenha | `cssChart()` em `app.js` (escala=`cssPxPerBar`, margem=`cssShiftPx`, separadores=`dOp`) |
+| Como o gráfico de linhas do CSS desenha | `cssChart()` em `app.js` (escala=`cssPxPerBar`, margem=`cssShiftPx`, separadores: intraday = gap + virada do dia operacional com domingo→segunda, rótulo em `dSrv`; D1/W1=mês, MN=ano via `dOp`) |
 | Horários / fuso (Cuiabá) | helpers `dSrv`/`dReal`/`dOp`/`hmSrv`/`hmReal` no topo de `app.js`; `srvShift` é recalculado em `render()` |
 | Painel de conta / posições | `renderAccount()` (front); dados de `mt5_client._read_account_file()` ← `AccountExport.mq5` |
 | Fechados do dia / cestas / equity | `backend/app/day.py` (`group_baskets`, `_closed_today`, `equity_sample`) + `renderDay()` |
