@@ -1261,96 +1261,66 @@ int OnInit()
 //+------------------------------------------------------------------+
 void OnDeinit(const int reason){ EventKillTimer(); Comment(""); ObjectsDeleteAll(0,PFX); }
 //+------------------------------------------------------------------+
-//| SE_: serie da MESMA forca do ComputeAt (v2.35) p/ shifts 1..N,   |
-//| barras FECHADAS. Replica INLINE o PairSlopes numa passada por    |
-//| par (1 CopyClose/High/Low por par, laco pelos shifts) — MESMA    |
-//| formula (ATRmt4 / LWMA-ou-TMA / slope=(tma-prev)/atr / NormVal),  |
-//| so o laco muda de lugar p/ nao chamar PairSlopes 500x. Tolera    |
-//| historico parcial (TF alto): shift sem barra fica 0 e o front    |
-//| corta os zeros do inicio. out achatado: out[c*N+j], j=0 = mais   |
-//| antigo (shift N) ... j=N-1 (shift 1).                            |
+//| SE_: serie da MESMA forca que o GRAFICO do MT5 plota.             |
+//| Usa o proprio PairSlopes (a funcao do indicador) uma vez por par —|
+//| ele ja devolve os N slopes de uma passada. Assim formula, criterio |
+//| de descarte de par sem historico e agregacao sao IDENTICOS ao      |
+//| ComputeSeries do grafico, por construcao.                          |
+//| (A replica inline anterior divergia: aceitava par com historico    |
+//|  PARCIAL, entao o conjunto de pares mudava barra a barra e as      |
+//|  barras antigas saiam achatadas/distorcidas vs o MT5.)             |
+//| N = min(SE_HIST, InpBars): o app espelha o que o grafico mostra.   |
+//| out achatado: out[c*SE_HIST+j], j=SE_HIST-1 = barra mais NOVA.     |
 //+------------------------------------------------------------------+
 #define SE_HIST 500
 
 int SE_ComputeSeries(ENUM_TIMEFRAMES tf, double &out[], long &tt[])
 {
-   int N = SE_HIST;
-   ArrayResize(out, 8*N); ArrayInitialize(out, 0.0);
-   ArrayResize(tt, N);    ArrayInitialize(tt, 0);
-   double acc[]; ArrayResize(acc, 8*N); ArrayInitialize(acc, 0.0);
+   int H = SE_HIST;
+   int N = InpBars; if(N > H) N = H; if(N < 2) N = 2;   // mesmo need do grafico
+   ArrayResize(out, 8*H); ArrayInitialize(out, 0.0);
+   ArrayResize(tt, H);    ArrayInitialize(tt, 0);
+   if(gPairsN < 1) return 0;
+   double acc[]; ArrayResize(acc, 8*H); ArrayInitialize(acc, 0.0);
 
-   ENUM_TIMEFRAMES rtf=Rtf(tf);
-   int pad=SunPad(rtf);
-   int W = N + pad + 12 + InpATRPeriod + (int)MathMax(InpMAPeriod,21) + 8;  // mesmo W do PairSlopes
-   double wsum = InpMAPeriod*(InpMAPeriod+1)/2.0;   // 231 quando P=21
-   double wlst = InpMAPeriod-1.0;                    //  20 quando P=21
+   ENUM_TIMEFRAMES rtf = Rtf(tf);
+   int k0 = InpExportLive ? 0 : 1;   // 0 = barra viva (live), 1 = ultima fechada
 
-   datetime anchor=AnchorTime();
-   bool useAnchor=((InpSyncBars && !gExportLive) || gReplayTime>0) && anchor>0;
-
-   // tempos da grade do TF (1o par): eixo do grafico + deteccao de domingo
-   datetime tgrid[]; ArraySetAsSeries(tgrid,true); int ntg=0;
-   if(gPairsN>0)
-      ntg = useAnchor ? CopyTime(gPair[0],rtf,anchor,N+pad+1,tgrid)
-                      : CopyTime(gPair[0],rtf,0,N+pad+1,tgrid);
-
-   int good=0;
-   for(int p=0;p<gPairsN;p++)
+   int good = 0;
+   for(int p = 0; p < gPairsN; p++)
    {
-      double cl[],hi[],lo[];
-      ArraySetAsSeries(cl,true); ArraySetAsSeries(hi,true); ArraySetAsSeries(lo,true);
-      int nc,nh,nl;
-      if(useAnchor){
-         nc=CopyClose(gPair[p],rtf,anchor,W,cl);
-         nh=CopyHigh (gPair[p],rtf,anchor,W,hi);
-         nl=CopyLow  (gPair[p],rtf,anchor,W,lo);
-      } else {
-         nc=CopyClose(gPair[p],rtf,0,W,cl);
-         nh=CopyHigh (gPair[p],rtf,0,W,hi);
-         nl=CopyLow  (gPair[p],rtf,0,W,lo);
-      }
-      int copied=MathMin(nc,MathMin(nh,nl));
-      if(copied < 12+InpATRPeriod+3) continue;   // minimo p/ ao menos 1 ponto de slope
-
-      double atr[]; ATRmt4(hi,lo,cl,copied,InpATRPeriod,atr);
-      double ma[];
-      if(InpIgnoreFuture) LWMA(cl,copied,InpMAPeriod,ma);
-      else                TMA (cl,copied,InpMAPeriod,ma);
+      double sl[];
+      if(!PairSlopes(gPair[p], rtf, N + k0, sl)) continue;   // mesma funcao do grafico
       good++;
-
-      int k0 = InpExportLive ? 0 : 1;   // 0 = barra viva (live), 1 = ultima fechada
-      for(int k=k0;k<k0+N;k++)
+      for(int idx = 0; idx < N; idx++)
       {
-         int idx=k-k0;                  // 0..N-1 (0 = ponto mais NOVO)
-         int kk=k;
-         if(pad>0 && k<ntg)
-         {
-            MqlDateTime st; TimeToStruct(tgrid[k],st);
-            if(st.day_of_week==0) kk=k+1;      // addSundayToMonday (so D1)
-         }
-         if(kk+10>=copied || kk+1>=copied) break;
-         double a=atr[kk+10]/10.0;
-         if(a<=0.0) continue;
-         double dblTma,dblPrev;
-         if(InpIgnoreFuture)
-         {
-            if(ma[kk]==0.0 || ma[kk+1]==0.0) continue;
-            dblTma  = ma[kk];
-            dblPrev = (ma[kk+1]*wsum + cl[kk]*wlst)/(wsum+wlst);
-         }
-         else { dblTma = ma[kk]; dblPrev = ma[kk+1]; }
-         double v=(dblTma-dblPrev)/a;
-         int j=N-1-idx;
-         acc[gBaseIdx[p]*N+j]  += v;
-         acc[gQuoteIdx[p]*N+j] -= v;
+         double v = sl[k0 + idx];
+         if(v == EMPTY_VALUE) continue;
+         int j = H - 1 - idx;                                // idx 0 = mais nova
+         acc[gBaseIdx[p]*H + j]  += v;
+         acc[gQuoteIdx[p]*H + j] -= v;
       }
    }
-   for(int c=0;c<8;c++)
-      for(int j=0;j<N;j++)
-         out[c*N+j]=NormVal(c, acc[c*N+j]);   // mesma agregacao/escala do ComputeAt
+   if(good < 1) return 0;
 
-   int k0t = InpExportLive ? 0 : 1;
-   for(int k=k0t;k<k0t+N;k++) if(k<ntg) tt[N-1-(k-k0t)]=(long)tgrid[k];
+   for(int c = 0; c < 8; c++)
+      for(int idx = 0; idx < N; idx++)
+      {
+         int j = H - 1 - idx;
+         out[c*H + j] = NormVal(c, acc[c*H + j]);            // agregacao do ComputeAt
+      }
+
+   // eixo do tempo: grade do TF (1o par), so das barras realmente preenchidas
+   datetime anchor = AnchorTime();
+   bool useAnchor = ((InpSyncBars && !gExportLive) || gReplayTime > 0) && anchor > 0;
+   datetime tgrid[]; ArraySetAsSeries(tgrid, true);
+   int ntg = useAnchor ? CopyTime(gPair[0], rtf, anchor, N + k0 + 1, tgrid)
+                       : CopyTime(gPair[0], rtf, 0,      N + k0 + 1, tgrid);
+   for(int idx = 0; idx < N; idx++)
+   {
+      int k = k0 + idx;
+      if(k < ntg) tt[H - 1 - idx] = (long)tgrid[k];
+   }
    return good;
 }
 
@@ -1441,8 +1411,10 @@ void SE_Preload()
    tfs[0]=gLineTF; tfs[1]=PERIOD_M5; tfs[2]=PERIOD_M15; tfs[3]=PERIOD_M30;
    tfs[4]=Rtf(InpTF1); tfs[5]=Rtf(InpTF2); tfs[6]=Rtf(InpTF3);
    tfs[7]=Rtf(InpTF4); tfs[8]=Rtf(InpTF5);
-   // profundidade alvo = a maior que o calculo pede (linhas: InpBars + folga)
-   int want = InpBars + 12 + InpATRPeriod + (int)MathMax(InpMAPeriod,21) + 8;
+   // profundidade alvo = a que o PairSlopes pede p/ InpBars barras (o mesmo que
+   // o grafico e o export usam). Sem isso o par fica curto e e DESCARTADO,
+   // sumindo do calculo — e a moeda dele aparece diluida no app.
+   int want = InpBars + 1 + 12 + InpATRPeriod + (int)MathMax(InpMAPeriod,21) + 8;
 
    for(int t=0;t<9;t++)
    {

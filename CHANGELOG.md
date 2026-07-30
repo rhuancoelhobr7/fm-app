@@ -6,6 +6,18 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
 ## [Não lançado]
 
 ### Corrigido
+- **Linhas do app divergindo do gráfico do MT5**: o export tinha uma **réplica
+  inline** do `PairSlopes` que, ao contrário do gráfico, **aceitava par com
+  histórico parcial**. Resultado: o conjunto de pares mudava **barra a barra**,
+  mas a média seguia dividindo por `cnt[c]` cheio → barras antigas achatadas e
+  com degraus que o MT5 não tem. Agora o `SE_ComputeSeries` chama o **próprio
+  `PairSlopes`** (uma vez por par — ele já devolve os N slopes numa passada), e o
+  `N` passou a ser o mesmo `InpBars` do gráfico: fórmula, critério de descarte de
+  par e agregação ficam **idênticos ao gráfico por construção**. Verificado
+  numericamente contra a agregação do MT5: erro passou de **0,275** (6/8 moedas
+  batendo) para **0,000000 nas 8**. `SE_Preload` também pedia profundidade de
+  menos, deixando pares curtos (e portanto descartados) — corrigido.
+  **Recompilar e re-anexar.**
 - **Linhas de período do gráfico CSS (H4/H1/M30/M15…)**: agora marcam de fato a
   **abertura de mercado**. Três causas do desalinhamento: (1) candles de
   **domingo** — em broker que os entrega, aparecia uma linha "domingo" *e* outra
