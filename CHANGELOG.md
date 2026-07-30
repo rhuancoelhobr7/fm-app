@@ -6,6 +6,12 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
 ## [Não lançado]
 
 ### Corrigido
+- **Linha de período meia barra à direita** (parecia "atrasada" vs MT5): a linha
+  era desenhada em cima do **ponto** da primeira barra do período (o centro da
+  barra), enquanto o MT5 desenha o separador na **borda** entre a última barra do
+  período anterior e a primeira do novo. Agora o app usa a borda — o ponto médio
+  entre as duas barras — alinhando com o MT5.
+
 - **Linhas do app divergindo do gráfico do MT5**: o export tinha uma **réplica
   inline** do `PairSlopes` que, ao contrário do gráfico, **aceitava par com
   histórico parcial**. Resultado: o conjunto de pares mudava **barra a barra**,

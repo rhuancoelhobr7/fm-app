@@ -280,18 +280,22 @@ function cssChart(hist, box, smax, tfName, opts = {}) {
   }
   // hora no rótulo só se as linhas estiverem folgadas; rótulo pulado se colidir
   const xNum = (j) => P + (dataW - 2 * P) * j / (n - 1);
+  // A linha vai na BORDA entre a última barra do período anterior e a primeira do
+  // novo — é onde o MT5 desenha o separador. Desenhar em cima do ponto da barra
+  // (o centro) jogava a linha meia barra pra direita, parecendo "atrasada".
+  const xSep = (j) => (j > 0 ? (xNum(j) + xNum(j - 1)) / 2 : xNum(j));
   let minSpace = dataW;
-  for (let i = 1; i < sepIdx.length; i++) minSpace = Math.min(minSpace, xNum(sepIdx[i]) - xNum(sepIdx[i - 1]));
+  for (let i = 1; i < sepIdx.length; i++) minSpace = Math.min(minSpace, xSep(sepIdx[i]) - xSep(sepIdx[i - 1]));
   const withTime = unit === "d" && minSpace >= 74;
   let seps = "", lastLx = -1e9;
   for (const j of sepIdx) {
-    const xs = xNum(j).toFixed(1);
+    const xv = xSep(j), xs = xv.toFixed(1);
     seps += `<line x1="${xs}" y1="0" x2="${xs}" y2="${yBot}" stroke="var(--line-2)" stroke-dasharray="2 4"/>`;
     const txt = seplabel(hist.t[j], withTime);
     const need = txt.length * 5.6 + 6;
-    if (xNum(j) - lastLx >= need) {
+    if (xv - lastLx >= need) {
       seps += `<text x="${xs}" y="${H - 4}" fill="var(--mut)" font-size="9" font-family="monospace" text-anchor="middle">${txt}</text>`;
-      lastLx = xNum(j);
+      lastLx = xv;
     }
   }
 
