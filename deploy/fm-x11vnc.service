@@ -1,0 +1,21 @@
+[Unit]
+# FM App - VNC pro display virtual da VPS. Serve pra mexer no MT5 na mao
+# (logar na corretora, anexar os _EXP, iniciar o AccountExport). No dia a dia
+# NAO precisa ficar ligado: ligue quando for mexer, desligue depois.
+#
+#   systemctl --user start fm-x11vnc     # liga
+#   systemctl --user stop  fm-x11vnc     # desliga
+#
+# Escuta so em 127.0.0.1 (sem senha, mas inalcancavel de fora). Pra ver a tela,
+# faca um tunel SSH da sua maquina:
+#   ssh -L 5900:localhost:5900 usuario@vps
+# e aponte o cliente VNC pra localhost:5900. NAO habilite (enable) este servico
+# nem exponha a 5900 na internet.
+Description=FM App - x11vnc no display virtual (uso pontual, so localhost)
+Requires=fm-xvfb.service
+After=fm-xvfb.service
+
+[Service]
+ExecStart=/usr/bin/x11vnc -display :99 -localhost -rfbport 5900 -forever -shared -nopw -noxdamage
+Restart=on-failure
+RestartSec=5

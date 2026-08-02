@@ -1,0 +1,18 @@
+[Unit]
+# FM App - display virtual da VPS (ver docs/vps.md). Os terminais MT5
+# (mt5-headless@.service) dependem deste servico.
+#
+# Instalar (o deploy/vps-setup.sh faz isso e ja corrige o caminho do repo):
+#   cp deploy/fm-xvfb.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now fm-xvfb
+Description=FM App - display virtual (Xvfb) para o MT5 headless
+
+[Service]
+Environment=FM_DISPLAY=:99
+Environment=FM_GEOMETRY=1600x900x24
+ExecStart=%h/fm-app/deploy/xvfb-launch.sh
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

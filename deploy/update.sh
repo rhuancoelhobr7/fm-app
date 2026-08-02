@@ -9,7 +9,9 @@
 set -euo pipefail
 export PATH="$HOME/.local/bin:/usr/bin:/bin:$PATH"   # git, uv, gh no timer
 
-REPO="${FM_APP_REPO:-$HOME/Documentos/fm-app}"
+# o proprio script mora em <repo>/deploy/, entao o repo e o pai da pasta dele
+# (funciona em qualquer caminho: ~/Documentos/fm-app no PC, ~/fm-app na VPS)
+REPO="${FM_APP_REPO:-$(cd "$(dirname "$0")/.." && pwd)}"
 SERVICE="${FM_APP_SERVICE:-fm-app.service}"
 cd "$REPO"
 
