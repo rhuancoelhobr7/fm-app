@@ -1269,10 +1269,43 @@ void OnDeinit(const int reason){ EventKillTimer(); Comment(""); ObjectsDeleteAll
 //| (A replica inline anterior divergia: aceitava par com historico    |
 //|  PARCIAL, entao o conjunto de pares mudava barra a barra e as      |
 //|  barras antigas saiam achatadas/distorcidas vs o MT5.)             |
-//| N = min(SE_HIST, InpBars): o app espelha o que o grafico mostra.   |
+//| N = min(SE_HIST, InpBars, profundidade real do TF) — ver           |
+//| SE_MaxSeries: em TF alto (MN/W1) o broker nao tem InpBars +        |
+//| aquecimento, e pedir demais zerava a serie inteira.                |
 //| out achatado: out[c*SE_HIST+j], j=SE_HIST-1 = barra mais NOVA.     |
 //+------------------------------------------------------------------+
 #define SE_HIST 500
+
+//+------------------------------------------------------------------+
+//| SE_: quantas barras de SERIE o TF realmente suporta.              |
+//| O PairSlopes descarta o par que nao cobre need + pad + 12 + ATR   |
+//| barras — ou seja, cada ponto plotado custa ~112 barras de          |
+//| aquecimento (ATR 100 + deslocamento 10 + TMA/LWMA). No MENSAL o    |
+//| broker costuma ter ~300 barras no total: pedir InpBars=300 exigia  |
+//| 412 e TODO par caia fora (good=0) — a serie saia zerada e o app    |
+//| nao mostrava nada no MN. Aqui N encolhe ate caber no par mais      |
+//| curto que ainda tem historico util, entao:                         |
+//|   - o conjunto de pares fica COMPLETO e identico em todas as       |
+//|     barras da serie (a garantia que fez o export usar o            |
+//|     PairSlopes; nada de par entrando/saindo barra a barra);        |
+//|   - nenhuma formula muda — so o comprimento do recorte.            |
+//| Pares ainda sem historico baixado (SE_Preload rodando) ficam de    |
+//| fora da conta: o PairSlopes ja os descartaria, e incluir um zero   |
+//| derrubaria N pra todo mundo. Retorna 0 se ninguem tem historico.   |
+//+------------------------------------------------------------------+
+int SE_MaxSeries(ENUM_TIMEFRAMES rtf)
+{
+   int warm = SunPad(rtf) + 12 + InpATRPeriod;   // exigencia fixa do PairSlopes
+   int lim  = INT_MAX;
+   for(int p = 0; p < gPairsN; p++)
+   {
+      int bars = (int)SeriesInfoInteger(gPair[p], rtf, SERIES_BARS_COUNT);
+      int depth = bars - warm - 2;               // -2 = folga (barra nova entre chamadas)
+      if(depth < 2) continue;                    // par sem historico util p/ este TF
+      if(depth < lim) lim = depth;
+   }
+   return (lim == INT_MAX) ? 0 : lim;
+}
 
 int SE_ComputeSeries(ENUM_TIMEFRAMES tf, double &out[], long &tt[])
 {
@@ -1286,11 +1319,17 @@ int SE_ComputeSeries(ENUM_TIMEFRAMES tf, double &out[], long &tt[])
    ENUM_TIMEFRAMES rtf = Rtf(tf);
    int k0 = InpExportLive ? 0 : 1;   // 0 = barra viva (live), 1 = ultima fechada
 
+   int maxN = SE_MaxSeries(rtf) - k0;             // profundidade real do TF
+   if(N > maxN) N = maxN;
+   if(N < 2) return 0;                            // historico ainda nao baixado
+
    int good = 0;
+   string gridSym = gPair[0];   // par que dita o eixo do tempo (o 1o que cobre a serie)
    for(int p = 0; p < gPairsN; p++)
    {
       double sl[];
       if(!PairSlopes(gPair[p], rtf, N + k0, sl)) continue;   // mesma funcao do grafico
+      if(good == 0) gridSym = gPair[p];
       good++;
       for(int idx = 0; idx < N; idx++)
       {
@@ -1310,12 +1349,12 @@ int SE_ComputeSeries(ENUM_TIMEFRAMES tf, double &out[], long &tt[])
          out[c*H + j] = NormVal(c, acc[c*H + j]);            // agregacao do ComputeAt
       }
 
-   // eixo do tempo: grade do TF (1o par), so das barras realmente preenchidas
+   // eixo do tempo: grade do TF (par que cobre a serie), so das barras preenchidas
    datetime anchor = AnchorTime();
    bool useAnchor = ((InpSyncBars && !gExportLive) || gReplayTime > 0) && anchor > 0;
    datetime tgrid[]; ArraySetAsSeries(tgrid, true);
-   int ntg = useAnchor ? CopyTime(gPair[0], rtf, anchor, N + k0 + 1, tgrid)
-                       : CopyTime(gPair[0], rtf, 0,      N + k0 + 1, tgrid);
+   int ntg = useAnchor ? CopyTime(gridSym, rtf, anchor, N + k0 + 1, tgrid)
+                       : CopyTime(gridSym, rtf, 0,      N + k0 + 1, tgrid);
    for(int idx = 0; idx < N; idx++)
    {
       int k = k0 + idx;

@@ -6,6 +6,22 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
 ## [Não lançado]
 
 ### Corrigido
+- **MENSAL (e qualquer TF alto) sem gráfico no CSS**: cada ponto da série custa
+  **~112 barras de aquecimento** (ATR 100 + deslocamento 10 + TMA/LWMA), e o
+  `PairSlopes` **descarta o par inteiro** que não cobre `N + aquecimento`. Com
+  `N = InpBars = 300`, o MN exigia **412 barras mensais** (34 anos) de *cada* um
+  dos 28 pares — nenhum broker entrega isso, então **todo par caía fora**
+  (`good=0`), a série saía zerada e o app não desenhava nada no MN (o painel de
+  valores continuava certo, porque ele pede só 1 barra + aquecimento). Agora
+  `SE_ComputeSeries` mede a profundidade real do TF (`SE_MaxSeries`, via
+  `SERIES_BARS_COUNT`) e **encolhe o N até caber no par mais curto**: o conjunto
+  de pares fica completo e idêntico em todas as barras da série (a garantia que
+  fez o export usar o `PairSlopes`) e **nenhuma fórmula muda** — só o
+  comprimento do recorte. O eixo do tempo passou a sair de um par que cobre a
+  série, não do primeiro da lista. **Recompilar e re-anexar.**
+- **Gráfico CSS "vazio" desenhado como 500 linhas retas no zero**: sem nenhuma
+  barra válida o front agora mostra *"sem histórico suficiente no `<TF>`"* (vale
+  também enquanto o MT5 baixa o histórico daquele TF).
 - **Linhas do app divergindo do gráfico do MT5**: o export tinha uma **réplica
   inline** do `PairSlopes` que, ao contrário do gráfico, **aceitava par com
   histórico parcial**. Resultado: o conjunto de pares mudava **barra a barra**,
