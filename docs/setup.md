@@ -8,6 +8,9 @@ MT5, próprio token — nada é compartilhado entre instâncias.
 Cobre **Windows** ou **Linux** (via Wine) no PC, e **Android** ou **iPhone** no
 celular. Siga na ordem; cada passo depende do anterior.
 
+> Quer rodar numa **VPS** (24/7, sem depender do seu PC ligado)? Veja
+> `docs/vps.md` — mesma coisa, com display virtual (Xvfb) no lugar do monitor.
+
 ## Antes de começar
 
 - [ ] Um **PC** (Windows ou Linux) que fique ligado enquanto você usa o app —

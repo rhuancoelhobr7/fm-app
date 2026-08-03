@@ -1,0 +1,24 @@
+[Unit]
+# FM App - terminal MT5 numa VPS headless (sem monitor). Variante do
+# mt5-terminal@.service: em vez de esperar uma sessao grafica, usa o display
+# virtual do fm-xvfb.service. Um servico POR CONTA.
+#
+# A instancia (%i) e o SUFIXO do prefixo Wine: mt5-headless@main -> ~/.wine-main.
+# Nomeie os prefixos como ~/.wine-<id> (ex.: ~/.wine-main, ~/.wine-brokerB).
+#
+# Instalar:
+#   systemctl --user enable --now mt5-headless@main
+Description=MT5 terminal (%i) headless - export app_state pro FM App
+Requires=fm-xvfb.service
+After=fm-xvfb.service network-online.target
+
+[Service]
+Environment=DISPLAY=:99
+Environment=WINEDEBUG=-all
+ExecStart=%h/fm-app/deploy/mt5-launch.sh %h/.wine-%i
+# o terminal pode sair sozinho (queda de conexao, update do MT5): sobe de novo
+Restart=always
+RestartSec=20
+
+[Install]
+WantedBy=default.target

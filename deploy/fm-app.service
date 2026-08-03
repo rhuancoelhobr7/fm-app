@@ -3,8 +3,8 @@ Description=FM App backend (FastAPI/uvicorn)
 After=network-online.target
 
 [Service]
-WorkingDirectory=/home/rhuan/Documentos/fm-app/backend
-ExecStart=/home/rhuan/Documentos/fm-app/backend/.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8420
+WorkingDirectory=%h/Documentos/fm-app/backend
+ExecStart=%h/Documentos/fm-app/backend/.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8420
 Restart=on-failure
 RestartSec=5
 
