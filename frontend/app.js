@@ -209,24 +209,25 @@ const tlabel = (ts, spanS) => spanS > 3 * 86400
    com scroll horizontal; separadores onde muda o período (dia/mês/ano).
    opts: {scrollId, H, PX, shiftPx, minW} — shiftPx = margem vazia à direita
    (o "chart shift" do MT5); as linhas de nível seguem até a margem. */
-/* corta as barras sem histórico no início (t<=0): TF alto sem tantas barras */
+/* corta as barras sem histórico no início (t<=0): TF alto sem tantas barras.
+   Sem NENHUMA barra válida (TF que o broker não cobre, ou histórico ainda
+   baixando) devolve vazio — melhor a mensagem do que 500 linhas retas em 0. */
 function cutLeadingEmpty(hist) {
-  if (!hist || !hist.t) return hist;
+  if (!hist || !hist.t) return { t: [], vals: {} };
   let from = 0;
   while (from < hist.t.length && !(hist.t[from] > 0)) from++;
-  if (hist.t.length - from >= 2) {
-    return {
-      t: hist.t.slice(from),
-      vals: Object.fromEntries(CCY_ORDER.map((c) => [c, (hist.vals[c] || []).slice(from)])),
-    };
-  }
-  return hist;
+  if (hist.t.length - from < 2) return { t: [], vals: {} };
+  return {
+    t: hist.t.slice(from),
+    vals: Object.fromEntries(CCY_ORDER.map((c) => [c, (hist.vals[c] || []).slice(from)])),
+  };
 }
 
 function cssChart(hist, box, smax, tfName, opts = {}) {
   if (!hist || !hist.t || hist.t.length < 2 || !hist.vals) return "";
   hist = cutLeadingEmpty(hist);
   const n = hist.t.length;
+  if (n < 2) return "";   // TF sem nenhuma barra válida -> mensagem (chartOrEmpty)
   const H = opts.H || 170, PX = opts.PX || cssPxPerBar, P = 4, FOOT = 16;
   const shift = Math.max(0, opts.shiftPx || 0);
   const dataW = Math.max(opts.minW || 540, n * PX);   // largura só dos dados
@@ -333,6 +334,11 @@ function cssChart(hist, box, smax, tfName, opts = {}) {
     </div>`;
 }
 
+/* sem série no TF (broker sem histórico ou download ainda rodando) */
+const chartOrEmpty = (html, tf) => html ||
+  `<div class="empty">Sem histórico suficiente no ${tf} — o MT5 ainda pode estar
+   baixando as barras desse timeframe.</div>`;
+
 /* margem à direita (chart shift) e estado de tela cheia */
 let cssShiftPx = parseInt(localStorage.getItem("css_shift") || "0", 10) || 0;
 let cssPxPerBar = parseInt(localStorage.getItem("css_px") || "8", 10) || 8;  // escala horizontal
@@ -384,8 +390,8 @@ function renderCssFs(hist, box, smax, upto) {
   inner.className = "chart-fs-inner" + (rot ? " rot" : "");
   inner.style.width = L + "px";
   inner.style.height = S + "px";
-  inner.innerHTML = cssChart(hist, box, smax, cssTf,
-    { scrollId: "css-scroll-fs", H: S, minW: L, shiftPx: cssShiftPx, hidden: cssFsHidden, upto });
+  inner.innerHTML = chartOrEmpty(cssChart(hist, box, smax, cssTf,
+    { scrollId: "css-scroll-fs", H: S, minW: L, shiftPx: cssShiftPx, hidden: cssFsHidden, upto }), cssTf);
   attachCursor("css-scroll-fs");                        // crosshair na tela cheia
   if (upto != null) scrollToMarker("css-scroll-fs", upto);
   else keepScroll("css-scroll-fs", "fs", cssTf + "|fs");
@@ -574,7 +580,7 @@ function attachCursor(sid) {
 /* ---------- replay (estilo MT5) do gráfico CSS ---------- */
 /* índice do playhead no hist trimmado (maior barra com t <= cssReplayTime) */
 function replayIdx(t) {
-  if (!cssReplayTime || !t) return null;
+  if (!cssReplayTime || !t || t.length < 2) return null;
   let j = 0;
   for (let k = 0; k < t.length; k++) if (t[k] > 0 && t[k] <= cssReplayTime) j = k;
   return j;
@@ -619,7 +625,8 @@ function renderCSS(src) {
   // replay: hist trimmado + índice do playhead (pj); congela linhas/painel nele
   const dHist = cutLeadingEmpty(block.hist);
   const pj = cssReplayTime ? replayIdx(dHist.t) : null;
-  $("css-chart").innerHTML = cssChart(dHist, box, smax, cssTf, { shiftPx: cssShiftPx, upto: pj });
+  $("css-chart").innerHTML = chartOrEmpty(
+    cssChart(dHist, box, smax, cssTf, { shiftPx: cssShiftPx, upto: pj }), cssTf);
   attachCursor("css-scroll");
   updCursorBtns();
   if (pj != null) scrollToMarker("css-scroll", pj); else keepScroll("css-scroll", "inline", cssTf);
