@@ -74,6 +74,7 @@ mql5/Experts/OrderBridge.mq5        EA fase 3: executa comandos de app_cmd/
 backend/app/exec_bridge.py         fase 3: kill switch, gates, protocolo
 deploy/fm-app.service              systemd --user (backend sempre no ar)
 deploy/update.sh + *-update.*      auto-deploy: puxa do GitHub a cada 2 min
+deploy/vps-setup.sh + fm-xvfb.*    VPS headless: MT5 em display virtual (docs/vps.md)
 backend/app/config.py              settings (.env) + contas (accounts.json)
 backend/app/state_reader.py        lê/funde app_state/*.json (tolera parcial)
 backend/app/mt5_client.py          conta+posições (read-only nesta fase)

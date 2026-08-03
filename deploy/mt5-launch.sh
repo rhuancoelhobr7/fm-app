@@ -17,5 +17,12 @@ EXE="${2:-$PREFIX/drive_c/Program Files/MetaTrader 5/terminal64.exe}"
 [ -d "$PREFIX" ] || { echo "mt5-launch: WINEPREFIX nao existe: $PREFIX" >&2; exit 1; }
 [ -f "$EXE" ]    || { echo "mt5-launch: terminal64.exe nao encontrado: $EXE" >&2; exit 1; }
 
+# VPS headless: nao ha sessao grafica, entao o display vem do Xvfb
+# (fm-xvfb.service). Num desktop, DISPLAY ja vem preenchido e isto nao faz nada.
+if [ -z "${DISPLAY:-}" ] && [ -n "${FM_DISPLAY:-}" ]; then
+  export DISPLAY="$FM_DISPLAY"
+fi
+export WINEDEBUG="${WINEDEBUG:--all}"
+
 export WINEPREFIX="$PREFIX"
 exec wine "$EXE" /portable

@@ -38,6 +38,7 @@ Execução (fase 3):  app.js ─POST /api/exec/*─► exec_bridge.py ─arquivo
 | Config via `.env` | `backend/app/config.py` (classe `Settings`) |
 | Contas (multi-conta) | `config.py` (`Account`, `get_accounts`, `resolve_account`) + `backend/accounts.json`; front: `initAccounts`/`switchAccount`. Auto-start dos terminais (1 MT5/conta, prefixo Wine próprio): `deploy/mt5-launch.sh` + `mt5-autostart.desktop.example` (ou `mt5-terminal@.service`); passo-a-passo em `docs/setup.md` §3b |
 | Auto-deploy / serviço | `deploy/` (`update.sh`, `fm-app*.service/timer`, `update.bat`) |
+| Rodar numa VPS (headless) | `deploy/vps-setup.sh` (bootstrap) + `fm-xvfb.service`/`xvfb-launch.sh` (display virtual) + `mt5-headless@.service` + `fm-x11vnc.service`; passo-a-passo em `docs/vps.md` |
 
 > Mudou o shell do frontend (html/css/js)? **Bump do cache em `frontend/sw.js`**.
 > Mudou um `.mq5`? **Recompilar** (Wine, um por vez) e **re-anexar** no MT5.

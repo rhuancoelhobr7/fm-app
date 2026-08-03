@@ -5,6 +5,25 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
 
 ## [Não lançado]
 
+### Adicionado
+- **Deploy em VPS (Linux headless)**: o MT5 é gráfico e a VPS não tem monitor —
+  agora existe um **display virtual** (`deploy/fm-xvfb.service` +
+  `xvfb-launch.sh`, Xvfb `:99` com openbox) onde os terminais rodam
+  (`deploy/mt5-headless@.service`, um por conta/prefixo Wine, todos no mesmo
+  display). Para mexer no MT5 na mão (logar, anexar os `_EXP`, iniciar o
+  AccountExport), `deploy/fm-x11vnc.service` sobe um VNC **só em 127.0.0.1**,
+  acessado por túnel SSH e desligado depois. `deploy/vps-setup.sh` faz o
+  bootstrap idempotente (pacotes, linger, venv, `.env` com token aleatório,
+  serviços `--user`). Passo-a-passo em `docs/vps.md`. Nada muda no backend/app:
+  segue MT5 escrevendo os JSONs e o FastAPI lendo, exposto só via Tailscale.
+
+### Alterado
+- **Caminhos do deploy deixaram de ser fixos**: `deploy/update.sh` descobre o
+  repo pela própria localização (em vez de assumir `~/Documentos/fm-app`) e
+  `fm-app.service` usa `%h` no lugar do home hardcoded — o mesmo repo instala
+  em `~/fm-app` na VPS sem editar nada. `mt5-launch.sh` aceita `FM_DISPLAY`
+  (usado só quando não há sessão gráfica; no desktop não muda nada).
+
 ### Corrigido
 - **MENSAL (e qualquer TF alto) sem gráfico no CSS**: cada ponto da série custa
   **~112 barras de aquecimento** (ATR 100 + deslocamento 10 + TMA/LWMA), e o
@@ -22,6 +41,11 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
 - **Gráfico CSS "vazio" desenhado como 500 linhas retas no zero**: sem nenhuma
   barra válida o front agora mostra *"sem histórico suficiente no `<TF>`"* (vale
   também enquanto o MT5 baixa o histórico daquele TF).
+- **Linha de período meia barra à direita** (parecia "atrasada" vs MT5): a linha
+  era desenhada em cima do **ponto** da primeira barra do período (o centro da
+  barra), enquanto o MT5 desenha o separador na **borda** entre a última barra do
+  período anterior e a primeira do novo. Agora o app usa a borda — o ponto médio
+  entre as duas barras — alinhando com o MT5.
 - **Linhas do app divergindo do gráfico do MT5**: o export tinha uma **réplica
   inline** do `PairSlopes` que, ao contrário do gráfico, **aceitava par com
   histórico parcial**. Resultado: o conjunto de pares mudava **barra a barra**,
