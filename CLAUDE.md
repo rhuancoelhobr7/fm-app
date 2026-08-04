@@ -124,8 +124,12 @@ Mudou um exporter? Atualizar TAMBÉM o mock correspondente e este contrato.
 - [x] **Fase 3 — Execução da cesta**: EA `OrderBridge` (Experts/) executa;
   backend só orquestra via `MQL5/Files/app_cmd/` (order_request.txt →
   order_result.json). Montador no EA: moeda+direção → pares do Market
-  Watch; TP = pips do orçamento ATR (réplica do ComputeBudget, TF D1/W1),
-  SL = TP/RR, risco% ÷ pares válidos. As 4 camadas da regra 3 estão em
+  Watch; TP = pips do orçamento ATR (réplica do ComputeBudget, TF D1/W1) **ou**
+  alvo manual em pips (`tp_mode=manual`), SL = TP/RR, risco% ÷ pares válidos.
+  O SL é **opcional** (`sl=0`): a ordem vai sem stop e o lote segue
+  dimensionado pela distância de referência TP/RR — o risco mostrado vira só
+  referência e a perda fica sem trava (o app pede confirmação extra).
+  As 4 camadas da regra 3 estão em
   `exec_bridge.py` + EA: dry-run (plan ≠ execute), kill switch persistido
   (backend/data/kill_switch.json ⇄ app_cmd/kill.txt), exposição
   (max_open_pairs_per_ccy + teto de risco%), confirmação no app.

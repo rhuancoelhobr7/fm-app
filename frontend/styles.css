@@ -247,6 +247,7 @@ main { padding: 14px 12px; display: grid; gap: 14px; max-width: 720px; margin: 0
 }
 .kill.on { color: var(--bg); background: var(--dn); }
 .exec-row { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; padding: 3px 0; }
+.exec-row[hidden] { display: none; }   /* [hidden] sozinho perde pro display:flex */
 .exec-row > label { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--mut); width: 52px; flex: none; }
 .exec-row .pick {
   font-family: var(--mono); font-size: 11px; color: var(--dim);
@@ -254,6 +255,15 @@ main { padding: 14px 12px; display: grid; gap: 14px; max-width: 720px; margin: 0
   padding: 4px 8px; cursor: pointer;
 }
 .exec-row .pick.on { color: var(--bg); background: var(--accent); border-color: var(--accent); font-weight: 700; }
+.exec-row .num {
+  font-family: var(--mono); font-size: 12px; color: var(--fg); width: 68px;
+  background: none; border: 1px solid var(--line-2); border-radius: 6px; padding: 4px 6px;
+}
+.exec-row .unit { font-family: var(--mono); font-size: 10px; color: var(--mut); margin-right: 4px; }
+.badge-nosl {
+  font-family: var(--mono); font-size: 10px; font-weight: 700; letter-spacing: .06em;
+  color: var(--bg); background: var(--dn); border-radius: 4px; padding: 1px 5px;
+}
 .exec-actions { display: flex; gap: 8px; margin: 10px 0 4px; }
 .exec-actions button {
   flex: 1; padding: 10px; border-radius: 9px; border: 0; cursor: pointer;
