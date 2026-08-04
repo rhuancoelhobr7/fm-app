@@ -6,6 +6,17 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
 ## [Não lançado]
 
 ### Adicionado
+- **Ordens sem stop loss e alvo manual em pips** (card Execução): duas linhas
+  novas nos seletores — **Alvo** (`Orçamento` = saldo do ATR, como era, ou
+  `Manual` + um campo em pips, com atalhos 20/30/50/100) e **Stop** (`SL alvo/RR`
+  ou `SEM SL`). No modo manual todos os pares da cesta usam o mesmo alvo e a
+  linha `TF orç.` some (o orçamento não é consultado); sem SL as ordens vão com
+  `sl=0` e o lote continua dimensionado pela distância de referência alvo/RR —
+  o "risco" do plano vira só referência, então o plano mostra o selo `SEM SL`,
+  o aviso de perda sem trava e a execução pede uma **confirmação extra**.
+  Protocolo: campos `sl`, `tp_mode` e `tp_pips` no `order_request.txt`
+  (`exec_bridge.plan` valida; `DoPlan` no `OrderBridge.mq5` monta). As 4 camadas
+  da regra 3 seguem intactas (dry-run, kill switch, exposição, confirmação).
 - **Deploy em VPS (Linux headless)**: o MT5 é gráfico e a VPS não tem monitor —
   agora existe um **display virtual** (`deploy/fm-xvfb.service` +
   `xvfb-launch.sh`, Xvfb `:99` com openbox) onde os terminais rodam

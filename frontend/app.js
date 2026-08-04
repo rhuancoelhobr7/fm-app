@@ -843,7 +843,13 @@ function render(payload) {
 }
 
 /* ---------- execução (fase 3): dry-run -> confirmação -> execute ---------- */
-const ex = { ccy: "NZD", dir: "sell", rr: 2, risk: 1, tf: "D1", plan: null, kill: false, enabled: false };
+const ex = {
+  ccy: "NZD", dir: "sell", rr: 2, risk: 1, tf: "D1",
+  tpMode: "atr",        // atr = saldo do orçamento | manual = pips fixos
+  tpPips: 30,           // alvo manual (pips), usado só com tpMode="manual"
+  useSl: true,          // false = ordens SEM stop loss (perda ilimitada)
+  plan: null, kill: false, enabled: false,
+};
 
 async function api(path, body) {
   const acc = accId ? `&account=${encodeURIComponent(accId)}` : "";
@@ -893,12 +899,46 @@ function pickerRow(el, label, opts, get, set, fmtOpt = (o) => o) {
   el.querySelectorAll("button").forEach((b) => b.onclick = () => { set(b.dataset.v); renderExecPickers(); });
 }
 
+/* alvo manual: input numérico + atalhos. Montado UMA vez (senão perde o foco
+   a cada re-render dos pickers, que reescrevem o innerHTML da linha). */
+function markTpPresets() {
+  $("exec-tp-pips").querySelectorAll("button").forEach((b) =>
+    b.classList.toggle("on", parseFloat(b.dataset.v) === ex.tpPips));
+}
+
+function renderTpPips() {
+  const row = $("exec-tp-pips");
+  row.hidden = ex.tpMode !== "manual";
+  if (!row.dataset.built) {
+    row.innerHTML = `<label>Pips</label>
+      <input id="exec-tp-input" class="num" type="number" inputmode="numeric" min="1" max="20000" step="1">` +
+      [20, 30, 50, 100].map((v) => `<button class="pick" data-v="${v}">${v}</button>`).join("");
+    row.dataset.built = "1";
+    const inp = $("exec-tp-input");
+    inp.oninput = () => { ex.tpPips = parseFloat(inp.value); markTpPresets(); };
+    row.querySelectorAll("button").forEach((b) => b.onclick = () => {
+      ex.tpPips = parseFloat(b.dataset.v); inp.value = ex.tpPips; markTpPresets();
+    });
+  }
+  const inp = $("exec-tp-input");
+  if (document.activeElement !== inp) inp.value = ex.tpPips;
+  markTpPresets();
+}
+
 function renderExecPickers() {
   pickerRow($("exec-ccy"), "Moeda", CCY_ORDER, () => ex.ccy, (v) => ex.ccy = v);
   pickerRow($("exec-dir"), "Lado", ["sell", "buy"], () => ex.dir, (v) => ex.dir = v,
     (o) => o === "sell" ? "▼ Vender" : "▲ Comprar");
+  pickerRow($("exec-tp"), "Alvo", ["atr", "manual"], () => ex.tpMode, (v) => ex.tpMode = v,
+    (o) => o === "atr" ? "Orçamento" : "Manual");
+  renderTpPips();
+  pickerRow($("exec-sl"), "Stop", ["on", "off"], () => ex.useSl ? "on" : "off",
+    (v) => ex.useSl = v === "on", (o) => o === "on" ? "SL alvo/RR" : "SEM SL");
+  // sem SL o RR/risco só dimensionam o lote (distância de referência)
+  if (!ex.useSl) $("exec-sl").insertAdjacentHTML("beforeend", '<span class="unit">RR/risco só dão o lote</span>');
   pickerRow($("exec-rr"), "RR", [1, 1.5, 2, 3], () => ex.rr, (v) => ex.rr = parseFloat(v), (o) => `${o}:1`);
   pickerRow($("exec-risk"), "Risco", [0.25, 0.5, 1, 2], () => ex.risk, (v) => ex.risk = parseFloat(v), (o) => `${o}%`);
+  $("exec-tf").hidden = ex.tpMode !== "atr";        // sem orçamento, o TF não é usado
   pickerRow($("exec-tf"), "TF orç.", ["D1", "W1"], () => ex.tf, (v) => ex.tf = v);
 }
 
@@ -914,36 +954,59 @@ function renderKill() {
   $("btn-plan").disabled = ex.kill;
 }
 
-function renderPlan(res) {
+function renderPlan(res, blocked = "") {
   const el = $("exec-plan");
   const p = res && res.plan;
   if (!p) { el.innerHTML = ""; return; }
-  ex.plan = p;
+  ex.plan = blocked ? null : p;
+  const noSl = p.use_sl === false;                     // EA antigo não manda o campo
   const legs = p.legs.map((l) => `
     <div class="pos">
       <span><span class="sym">${l.sym}</span> <span class="side-${l.side}">${l.side === "buy" ? "▲ BUY" : "▼ SELL"}</span> ${fmt(l.lot, 2)}</span>
-      <span class="sub2">TP ${fmt(l.tp_pips, 0)}p · SL ${fmt(l.sl_pips, 0)}p</span>
+      <span class="sub2">TP ${fmt(l.tp_pips, 0)}p · ${noSl ? "SEM SL" : `SL ${fmt(l.sl_pips, 0)}p`}</span>
       <span class="dn">-${fmt(l.risk_money, 2)}</span>
-      <span class="sub">@ ${l.price} · SL ${l.sl} · TP ${l.tp}</span>
+      <span class="sub">@ ${l.price} · ${noSl ? "sem SL" : `SL ${l.sl}`} · TP ${l.tp}</span>
     </div>`).join("");
   const skipped = (p.skipped || []).map((s) => `<span class="stale">${s.sym}: ${s.reason}</span>`).join(" · ");
+  const alvo = p.tp_mode === "manual" ? `alvo ${fmt(p.tp_pips_manual, 0)}p` : `orç. ${p.tf}`;
   el.innerHTML = `
     <div class="plan-head">
       <span><b>${p.ccy}</b> <span class="side-${p.dir}">${p.dir === "sell" ? "▼ VENDER" : "▲ COMPRAR"}</span>
-        · RR ${fmt(p.rr, 1)}:1 · TF ${p.tf}</span>
-      <span>risco <b class="dn">${fmt(p.risk_total, 2)}</b> (${fmt(p.risk_pct, 2)}%)</span>
+        · RR ${fmt(p.rr, 1)}:1 · ${alvo}${noSl ? ' <span class="badge-nosl">SEM SL</span>' : ""}</span>
+      <span>risco${noSl ? " ref." : ""} <b class="dn">${fmt(p.risk_total, 2)}</b> (${fmt(p.risk_pct, 2)}%)</span>
     </div>
     ${legs}
+    ${noSl ? `<div class="meta stale">SEM STOP LOSS: o lote foi dimensionado por uma
+      distância de referência (alvo/RR), mas a perda NÃO tem trava — só fecha na mão
+      ou no alvo.</div>` : ""}
     ${skipped ? `<div class="meta">${skipped}</div>` : ""}
-    <button id="btn-exec" class="danger">EXECUTAR ${p.legs.length} ORDENS REAIS</button>`;
-  $("btn-exec").onclick = confirmExecute;
+    ${blocked ? `<div class="meta stale">${blocked}</div>`
+              : `<button id="btn-exec" class="danger">EXECUTAR ${p.legs.length} ORDENS REAIS</button>`}`;
+  if (!blocked) $("btn-exec").onclick = confirmExecute;
 }
 
 async function doPlan() {
+  if (ex.tpMode === "manual" && !(ex.tpPips >= 1 && ex.tpPips <= 20000)) {
+    execMsg("alvo manual: informe de 1 a 20000 pips.", true);
+    return;
+  }
   execMsg("montando cesta (dry-run)…");
   $("exec-plan").innerHTML = "";
-  const res = await api("/api/exec/plan", { ccy: ex.ccy, dir: ex.dir, rr: ex.rr, risk_pct: ex.risk, tf: ex.tf });
+  const res = await api("/api/exec/plan", {
+    ccy: ex.ccy, dir: ex.dir, rr: ex.rr, risk_pct: ex.risk, tf: ex.tf,
+    sl: ex.useSl, tp_mode: ex.tpMode, tp_pips: ex.tpPips,
+  });
   if (!res.ok) { execMsg(`plano falhou: ${res.error || res.stage}`, true); return; }
+  // EA < 1.10 ignora sl/tp_mode e devolve SL + alvo do orçamento sem avisar
+  const p = res.plan || {};
+  const ignorou = (!ex.useSl && p.use_sl !== false) ||
+                  (ex.tpMode === "manual" && p.tp_mode !== "manual");
+  if (ignorou) {
+    execMsg("o EA ignorou o alvo manual / o modo sem SL — recompile e re-anexe o "
+      + "OrderBridge (v1.10+). O plano abaixo é o antigo e NÃO pode ser executado.", true);
+    renderPlan(res, "plano fora do que foi pedido — execução bloqueada até atualizar o EA.");
+    return;
+  }
   execMsg(`plano pronto — dry-run, NADA foi enviado. Posições abertas em ${ex.ccy}: ${res.plan.open_pairs_ccy}`);
   renderPlan(res);
 }
@@ -951,10 +1014,19 @@ async function doPlan() {
 async function confirmExecute() {
   const p = ex.plan;
   if (!p) return;
+  const noSl = p.use_sl === false;
+  const alvo = p.tp_mode === "manual" ? `alvo manual ${fmt(p.tp_pips_manual, 0)} pips` : `orçamento ${p.tf}`;
   const txt = `EXECUTAR DE VERDADE?\n\n${p.dir === "sell" ? "VENDER" : "COMPRAR"} cesta ${p.ccy}` +
-    `\n${p.legs.length} ordens a mercado\nrisco total ${fmt(p.risk_total, 2)} (${fmt(p.risk_pct, 2)}% da conta)` +
-    `\nRR ${fmt(p.rr, 1)}:1 · orçamento ${p.tf}`;
+    `\n${p.legs.length} ordens a mercado` +
+    `\nrisco${noSl ? " de referência" : " total"} ${fmt(p.risk_total, 2)} (${fmt(p.risk_pct, 2)}% da conta)` +
+    `\nRR ${fmt(p.rr, 1)}:1 · ${alvo}` +
+    (noSl ? "\n\n*** SEM STOP LOSS ***" : "\nstop loss em alvo/RR");
   if (!window.confirm(txt)) { execMsg("execução cancelada."); return; }
+  if (noSl && !window.confirm(
+    `Confirma ${p.legs.length} ordens SEM STOP LOSS?\n\n` +
+    "Nenhuma perda fica travada: só fecha no alvo, na mão ou por margin call.")) {
+    execMsg("execução cancelada."); return;
+  }
   execMsg("enviando ordens…");
   const res = await api("/api/exec/execute", { plan_id: p.plan_id, ccy: p.ccy });
   if (!res.ok) { execMsg(`execução falhou: ${res.error || res.stage}`, true); return; }

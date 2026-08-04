@@ -59,6 +59,10 @@ git clone https://github.com/rhuancoelhobr7/fm-app.git
    botão direito → Adicionar serviço → OK**. Roda sem gráfico.
 6. Para executar ordens: arraste o Expert **OrderBridge** pra um gráfico e
    deixe o **Algo Trading** ligado (verde). (Pule se só quer ver os painéis.)
+   Já usava o OrderBridge? **Recompile e re-anexe** — o alvo manual em pips e o
+   modo sem stop loss (linhas *Alvo* e *Stop* no card Execução) só funcionam a
+   partir da versão 1.10 do EA; com o `.ex5` antigo o plano sai sempre com SL
+   e alvo do orçamento, ignorando as duas opções.
 7. **Anote o caminho** da pasta de dados + `\MQL5\Files\app_state` — o backend
    vai precisar. Ex.: `...\MetaQuotes\Terminal\<código>\MQL5\Files\app_state`
    (Linux/Wine: `~/.wine/drive_c/Program Files/MetaTrader 5/MQL5/Files/app_state`).

@@ -19,10 +19,17 @@
 //|                                                                  |
 //|  Montador: cesta = moeda+direção → pares dela no Market Watch;   |
 //|  TP = pips restantes do orçamento ATR (réplica EXATA do          |
-//|  ComputeBudget do ATR_Orcamento, TF selecionável), SL = TP/RR,   |
+//|  ComputeBudget do ATR_Orcamento, TF selecionável) OU um alvo     |
+//|  manual em pips (tp_mode=manual), SL = TP/RR,                    |
 //|  risco% da conta dividido igualmente entre os pares válidos.     |
+//|                                                                  |
+//|  SL opcional (sl=0): as ordens vão SEM stop loss. O lote continua |
+//|  dimensionado pela distância de referência TP/RR — ou seja, o     |
+//|  "risco" mostrado no plano vira só referência, a perda real fica  |
+//|  ILIMITADA até fechar na mão. As 4 camadas da regra 3 seguem      |
+//|  todas ativas (dry-run, kill, exposição, confirmação).           |
 //+------------------------------------------------------------------+
-#property version   "1.00"
+#property version   "1.10"
 #property description "Ponte de execucao do FM App: le app_cmd/order_request.txt, responde order_result.json"
 
 #include <Trade\Trade.mqh>
@@ -49,6 +56,7 @@ CTrade gTrade;
 string   gPlanId = "";
 datetime gPlanTime = 0;
 string   gPlanCcy = "", gPlanDir = "";
+bool     gPlanUseSL = true;
 int      gPlanN = 0;
 string   gLegSym[MAXLEGS];
 int      gLegSide[MAXLEGS];         // +1 buy, -1 sell
@@ -257,12 +265,18 @@ void DoPlan(const string id)
    double rr = StringToDouble(Req("rr", "2"));
    double riskPct = StringToDouble(Req("risk_pct", "1"));
    ENUM_TIMEFRAMES tf = (Req("tf", "D1") == "W1") ? PERIOD_W1 : PERIOD_D1;
+   bool   useSL    = (Req("sl", "1") != "0");        // sl=0 → ordens SEM stop loss
+   string tpMode   = Req("tp_mode", "atr");          // atr = orçamento | manual = pips fixos
+   double tpManual = StringToDouble(Req("tp_pips", "0"));
    bool okCcy = false;
    for(int c = 0; c < 8; c++) if(CUR[c] == ccy) okCcy = true;
    if(!okCcy || (dir != "buy" && dir != "sell")) { Fail(id, "plan", "ccy/dir inválidos"); return; }
    if(rr < 0.5 || rr > 10) { Fail(id, "plan", "RR fora de 0.5..10"); return; }
    if(riskPct <= 0) { Fail(id, "plan", "risco <= 0"); return; }
    if(riskPct > InpMaxRiskPct) riskPct = InpMaxRiskPct;   // camada (c): teto
+   if(tpMode != "atr" && tpMode != "manual") { Fail(id, "plan", "tp_mode inválido"); return; }
+   if(tpMode == "manual" && (tpManual < 1 || tpManual > 20000))
+   { Fail(id, "plan", "alvo manual fora de 1..20000 pips"); return; }
 
    string syms[]; int sides[];
    int n = BuildPairs(ccy, syms, sides, dir);
@@ -270,13 +284,21 @@ void DoPlan(const string id)
 
    double equity = AccountInfoDouble(ACCOUNT_EQUITY);
 
-   // 1a passada: quais pares têm orçamento válido
+   // 1a passada: alvo de cada par (orçamento ATR restante ou pips manuais)
    double tpPips[]; ArrayResize(tpPips, n);
    bool   okB[];    ArrayResize(okB, n);
    string why[];    ArrayResize(why, n);
    int valid = 0;
    for(int i = 0; i < n; i++)
    {
+      if(tpMode == "manual")
+      {
+         // sem orçamento: só exige preço vivo pro par
+         if(SymbolInfoDouble(syms[i], SYMBOL_BID) <= 0)
+         { okB[i] = false; why[i] = "sem preço"; continue; }
+         okB[i] = true; tpPips[i] = tpManual; valid++;
+         continue;
+      }
       double orc, andou, saldo, pips, uso, net;
       okB[i] = ComputeBudget(syms[i], tf, orc, andou, saldo, pips, uso, net);
       if(!okB[i]) { why[i] = "sem dados"; continue; }
@@ -284,7 +306,8 @@ void DoPlan(const string id)
       tpPips[i] = pips;
       valid++;
    }
-   if(valid == 0) { Fail(id, "plan", "nenhum par com orçamento válido"); return; }
+   if(valid == 0)
+   { Fail(id, "plan", tpMode == "manual" ? "nenhum par com preço" : "nenhum par com orçamento válido"); return; }
 
    double riskLeg = equity * riskPct / 100.0 / valid;
 
@@ -312,6 +335,7 @@ void DoPlan(const string id)
          continue;
       }
       double pipValue = tickVal * (pip / tickSz);        // $ por pip por 1.0 lote
+      // distância do stop; sem SL ela vira só a referência que dimensiona o lote
       double slPips = tpPips[i] / rr;
       double lot = NormalizeLot(sym, riskLeg / (slPips * pipValue));
       if(lot <= 0)
@@ -325,6 +349,7 @@ void DoPlan(const string id)
       double sl = (sides[i] > 0) ? price - slPips * pip : price + slPips * pip;
       double tp = (sides[i] > 0) ? price + tpPips[i] * pip : price - tpPips[i] * pip;
       sl = NormalizeDouble(sl, digits); tp = NormalizeDouble(tp, digits);
+      if(!useSL) sl = 0.0;                               // 0 = ordem sem stop loss
       double riskMoney = lot * slPips * pipValue;
       riskTotal += riskMoney;
 
@@ -340,12 +365,13 @@ void DoPlan(const string id)
               ",\"sl\":" + SE_Num(sl, digits) +
               ",\"tp\":" + SE_Num(tp, digits) +
               ",\"tp_pips\":" + SE_Num(tpPips[i], 0) +
-              ",\"sl_pips\":" + SE_Num(slPips, 0) +
+              ",\"sl_pips\":" + SE_Num(useSL ? slPips : 0.0, 0) +
+              ",\"ref_sl_pips\":" + SE_Num(slPips, 0) +
               ",\"risk_money\":" + SE_Num(riskMoney, 2) + "}";
    }
    if(gPlanN == 0) { Fail(id, "plan", "nenhuma perna executável (lotes abaixo do mínimo?)"); return; }
 
-   gPlanId = id; gPlanTime = TimeCurrent(); gPlanCcy = ccy; gPlanDir = dir;
+   gPlanId = id; gPlanTime = TimeCurrent(); gPlanCcy = ccy; gPlanDir = dir; gPlanUseSL = useSL;
 
    WriteResult("{" + SE_Head() + ",\"id\":\"" + SE_JsonEsc(id) + "\",\"ok\":true,\"stage\":\"plan\"" +
                ",\"kill\":" + (KillOn() ? "true" : "false") +
@@ -353,6 +379,9 @@ void DoPlan(const string id)
                ",\"ccy\":\"" + ccy + "\",\"dir\":\"" + dir + "\"" +
                ",\"rr\":" + SE_Num(rr, 2) + ",\"risk_pct\":" + SE_Num(riskPct, 2) +
                ",\"tf\":\"" + SE_TfName(tf) + "\"" +
+               ",\"use_sl\":" + (useSL ? "true" : "false") +
+               ",\"tp_mode\":\"" + tpMode + "\"" +
+               ",\"tp_pips_manual\":" + SE_Num(tpMode == "manual" ? tpManual : 0.0, 0) +
                ",\"equity\":" + SE_Num(equity, 2) +
                ",\"risk_total\":" + SE_Num(riskTotal, 2) +
                ",\"open_pairs_ccy\":" + IntegerToString(OpenPairsOfCcy(ccy)) +
@@ -397,6 +426,7 @@ void DoExecute(const string id)
    WriteResult("{" + SE_Head() + ",\"id\":\"" + SE_JsonEsc(id) + "\",\"ok\":" + (okCount > 0 ? "true" : "false") +
                ",\"stage\":\"executed\",\"kill\":false" +
                ",\"plan_id\":\"" + SE_JsonEsc(oldPlan) + "\"" +
+               ",\"use_sl\":" + (gPlanUseSL ? "true" : "false") +
                ",\"filled\":" + IntegerToString(okCount) + ",\"total\":" + IntegerToString(gPlanN) +
                ",\"fills\":[" + fills + "]}");
 }

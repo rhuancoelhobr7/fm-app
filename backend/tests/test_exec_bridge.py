@@ -85,3 +85,43 @@ def test_valida_entradas(bridge):
     assert exec_bridge.plan("main", "EUR", "lado", 2, 1, "D1")["ok"] is False
     assert exec_bridge.plan("main", "EUR", "buy", 2, 1, "H4")["ok"] is False
     assert exec_bridge.close_basket("main", "XXX")["ok"] is False
+
+
+@pytest.fixture()
+def captura_req(bridge, monkeypatch):
+    """Intercepta o request escrito pro EA (sem esperar resposta)."""
+    got = {}
+
+    def fake_wait(files_dir, rid, timeout=1.0):
+        got["req"] = (bridge / "Files" / "app_cmd" / "order_request.txt").read_text()
+        return {"id": rid, "ok": True, "stage": "plan"}
+
+    monkeypatch.setattr(exec_bridge, "_wait_result", fake_wait)
+    return got
+
+
+def test_plan_sl_opcional(captura_req):
+    exec_bridge.plan("main", "NZD", "sell", 2, 1, "D1")
+    assert "sl=1" in captura_req["req"]
+    exec_bridge.plan("main", "NZD", "sell", 2, 1, "D1", use_sl=False)
+    assert "sl=0" in captura_req["req"]
+
+
+def test_plan_alvo_manual(captura_req):
+    exec_bridge.plan("main", "NZD", "sell", 2, 1, "W1", tp_mode="manual", tp_pips=45)
+    req = captura_req["req"]
+    assert "tp_mode=manual" in req and "tp_pips=45.0" in req
+    assert "tf=D1" in req                      # sem orçamento, o TF é irrelevante
+
+
+def test_plan_alvo_atr_nao_manda_pips(captura_req):
+    exec_bridge.plan("main", "NZD", "sell", 2, 1, "W1", tp_mode="atr", tp_pips=45)
+    assert "tp_mode=atr" in captura_req["req"] and "tp_pips=" not in captura_req["req"]
+
+
+def test_plan_valida_alvo_manual(bridge):
+    for pips in (0, 0.5, 20001, "abc"):
+        r = exec_bridge.plan("main", "NZD", "sell", 2, 1, "D1", tp_mode="manual", tp_pips=pips)
+        assert r["ok"] is False and "1..20000" in r["error"]
+    r = exec_bridge.plan("main", "NZD", "sell", 2, 1, "D1", tp_mode="xpto")
+    assert r["ok"] is False and "atr ou manual" in r["error"]
