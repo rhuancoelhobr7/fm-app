@@ -44,6 +44,13 @@ def test_exposicao_bloqueia_execute(bridge, monkeypatch):
     assert r["ok"] is False and "exposição" in r["error"]
 
 
+def test_exposicao_ignora_nao_g8(bridge, monkeypatch):
+    # BTCUSD/XAUUSD não são pares de USD: não podem consumir a cota da moeda
+    monkeypatch.setattr(settings, "max_open_pairs_per_ccy", 2)
+    pos = [{"symbol": "BTCUSD"}, {"symbol": "XAUUSD"}, {"symbol": "EURUSD"}]
+    assert exec_bridge.open_pairs_of_ccy(pos, "USD") == 1
+
+
 def test_conta_desconhecida(bridge):
     r = exec_bridge.plan("nao_existe", "NZD", "sell", 2, 1, "D1")
     assert r["ok"] is False and "desconhecida" in r["error"]

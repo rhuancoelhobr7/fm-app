@@ -15,6 +15,25 @@ def test_pair_currencies():
     assert day.pair_currencies("US30") is None
 
 
+def test_pair_currencies_ignora_nao_g8():
+    # 6+ letras não basta: cripto/metal/índice não é par de cesta
+    assert day.pair_currencies("BTCUSD") is None
+    assert day.pair_currencies("XAUUSD") is None
+    assert day.pair_currencies("USDBTC") is None
+    assert day.pair_currencies("USDUSD") is None
+
+
+def test_cesta_nao_engole_cripto():
+    items = [
+        {"symbol": "USDCHF", "type": "sell", "profit": 10.0},
+        {"symbol": "USDCAD", "type": "sell", "profit": 5.0},
+        {"symbol": "BTCUSD", "type": "buy", "profit": 900.0},
+    ]
+    out = day.group_baskets(items)
+    assert [(b["ccy"], b["dir"], b["pairs"]) for b in out] == [("USD", "sell", 2)]
+    assert out[0]["pnl"] == pytest.approx(15.0)   # o BTC não entra no P&L da cesta
+
+
 def test_cesta_compra_da_base():
     items = [
         {"symbol": "EURUSD", "type": "buy", "profit": 29.0},

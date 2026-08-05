@@ -55,6 +55,8 @@ Execução (fase 3):  app.js ─POST /api/exec/*─► exec_bridge.py ─arquivo
   senão `_read_account_file()` (o `account_state.json` do serviço). `stale_account` derruba p/ offline.
 - **`day.py`** — fase 2: `group_baskets` (moeda+direção), `_closed_today`
   (do arquivo ou `history_deals_get`), `equity_sample` (curva intraday, persiste em `data/`).
+  `CCY8` + `pair_currencies` (símbolo → par G8, `None` p/ BTCUSD/XAUUSD/índice)
+  são a fonte única de "isto é par de cesta?" — o `exec_bridge` importa daqui.
 - **`exec_bridge.py`** — fase 3: `kill_get/set` (persist + espelho `app_cmd/kill.txt`),
   `plan/execute/close_basket` (escrevem `order_request.txt`, leem `order_result.json`), gates.
   Campos do `plan`: `ccy/dir/rr/risk_pct/tf` + `sl` (`0` = sem stop loss) e

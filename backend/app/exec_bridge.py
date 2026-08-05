@@ -25,13 +25,14 @@ from pathlib import Path
 from typing import Any
 
 from .config import settings, get_accounts, resolve_account
+from .day import CCY8, pair_currencies
 
 _KILL_FILE = Path(__file__).resolve().parent.parent / "data" / "kill_switch.json"
 # o 1º plano após restart do terminal baixa histórico D1/W1 dos pares e
 # pode levar >10s — timeout folgado (o app mostra "montando…" enquanto isso)
 _RESULT_TIMEOUT_S = 30.0
 
-CCYS = {"USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD"}
+CCYS = CCY8   # moedas aceitas em ccy (a lista vive em day.pair_currencies)
 
 
 def _cmd_dir(files_dir: str) -> Path:
@@ -118,10 +119,15 @@ def _wait_result(files_dir: str, rid: str, timeout: float = _RESULT_TIMEOUT_S) -
 # ---------------- exposição (camada c, lado backend) ----------------
 
 def open_pairs_of_ccy(positions: list[dict[str, Any]], ccy: str) -> int:
+    """Posições abertas que têm `ccy` numa das pontas (só pares G8).
+
+    Sem o filtro G8 um BTCUSD/XAUUSD contava como par de USD e podia sozinho
+    estourar o max_open_pairs_per_ccy, bloqueando uma cesta USD legítima.
+    """
     n = 0
     for p in positions:
-        s = "".join(ch for ch in p.get("symbol", "") if ch.isalpha()).upper()
-        if len(s) >= 6 and (s[:3] == ccy or s[3:6] == ccy):
+        cc = pair_currencies(p.get("symbol", ""))
+        if cc and ccy in cc:
             n += 1
     return n
 
