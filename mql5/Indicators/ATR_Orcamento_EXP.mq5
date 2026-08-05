@@ -86,6 +86,25 @@ int SplitCsv(string s, string &out[])
 // Auto-descoberta dos 28 pares entre as 8 moedas (mesma lógica do CSS):
 // robusto a sufixos do broker (usa CURRENCY_BASE/PROFIT, não o nome).
 string CCY8_ATR[8] = {"USD","EUR","GBP","JPY","CHF","CAD","AUD","NZD"};
+
+// O símbolo é par entre duas das 8 moedas? Usa CURRENCY_BASE/PROFIT (não o
+// nome), então aguenta sufixo do broker e derruba cripto/metal/índice:
+// BTCUSD tem base BTC, XAUUSD tem base XAU — nenhum dos dois é cesta.
+// Símbolo inexistente devolve string vazia e cai aqui também.
+bool IsG8Pair(const string sym)
+{
+   string b = SymbolInfoString(sym, SYMBOL_CURRENCY_BASE);
+   string q = SymbolInfoString(sym, SYMBOL_CURRENCY_PROFIT);
+   if(b == q) return false;
+   bool okB = false, okQ = false;
+   for(int c = 0; c < 8; c++)
+   {
+      if(CCY8_ATR[c] == b) okB = true;
+      if(CCY8_ATR[c] == q) okQ = true;
+   }
+   return (okB && okQ);
+}
+
 void BuildAll28()
 {
    ArrayResize(gSyms, 0);
@@ -117,23 +136,42 @@ void BuildSymbols()
       Print("ATR_Orcamento: ", ArraySize(gSyms), " pares auto-detectados (28 esperado).");
       return;
    }
-   SplitCsv(InpSymbols, gSyms);
-   if(InpIncludeChart)
+   string wanted[];
+   SplitCsv(InpSymbols, wanted);
+   if(InpIncludeChart && IsG8Pair(_Symbol))   // gráfico de BTC/ouro não entra
    {
       string cs = _Symbol;
       bool found = false;
-      for(int i = 0; i < ArraySize(gSyms); i++)
-         if(gSyms[i] == cs) { found = true; break; }
+      for(int i = 0; i < ArraySize(wanted); i++)
+         if(wanted[i] == cs) { found = true; break; }
       if(!found)
       {
-         int n = ArraySize(gSyms);
-         ArrayResize(gSyms, n + 1);
-         for(int i = n; i > 0; i--) gSyms[i] = gSyms[i - 1];
-         gSyms[0] = cs;   // o par do gráfico vai pro topo
+         int n = ArraySize(wanted);
+         ArrayResize(wanted, n + 1);
+         for(int i = n; i > 0; i--) wanted[i] = wanted[i - 1];
+         wanted[0] = cs;   // o par do gráfico vai pro topo
       }
    }
-   for(int i = 0; i < ArraySize(gSyms); i++)
-      SymbolSelect(gSyms[i], true);   // garante que o broker carregue o símbolo
+
+   // a lista manual também passa pelo filtro das 8 moedas: o orçamento só faz
+   // sentido pra par de cesta, e uma lista velha salva no gráfico (o default
+   // antigo era manual) não pode arrastar cripto pro painel nem pro JSON
+   ArrayResize(gSyms, 0);
+   for(int i = 0; i < ArraySize(wanted); i++)
+   {
+      if(!IsG8Pair(wanted[i]))
+      {
+         Print("ATR_Orcamento: ", wanted[i], " ignorado (não é par das 8 moedas ou não existe no broker).");
+         continue;
+      }
+      if(!SymbolSelect(wanted[i], true)) continue;   // garante que o broker carregue o símbolo
+      int n = ArraySize(gSyms); ArrayResize(gSyms, n + 1); gSyms[n] = wanted[i];
+   }
+   if(ArraySize(gSyms) == 0)   // lista manual inteira caiu fora: volta pro auto
+   {
+      Print("ATR_Orcamento: lista manual sem par válido — usando auto-detecção.");
+      BuildAll28();
+   }
 }
 
 void BuildWindows()

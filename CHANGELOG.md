@@ -6,6 +6,16 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
 ## [Não lançado]
 
 ### Corrigido
+- **ATR: BTC (ou ouro) no painel de orçamento**. A auto-detecção dos 28 pares
+  já filtrava por `CURRENCY_BASE/PROFIT`, mas ela só roda com `InpSymbols`
+  **vazio** — e o default *antigo* do indicador era uma lista manual. Gráfico
+  com inputs salvos de antes continua entrando pelo caminho manual, onde nada
+  era filtrado e `InpIncludeChart` ainda empurrava o símbolo do gráfico pro
+  topo: num gráfico de BTCUSD, BTC aparecia no painel e no `atr_state.json`
+  (com "orçamento" calculado, que não significa nada fora de par de cesta).
+  Agora `IsG8Pair()` filtra os dois caminhos (lista manual e símbolo do
+  gráfico); se a lista manual inteira cair fora, o indicador volta pro auto.
+  Nenhuma fórmula muda — só quais símbolos entram na lista.
 - **Cripto/metal virava "par" no backend**: `day.pair_currencies` só exigia 6
   letras, então `BTCUSD`/`XAUUSD` passavam como par FX — apareciam como cesta
   **BTC**/**XAU** no painel do dia e ainda somavam o P&L na cesta USD pela
