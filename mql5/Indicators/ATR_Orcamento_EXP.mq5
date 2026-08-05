@@ -15,7 +15,7 @@
 //|  Material de estudo. Não é recomendação de investimento.          |
 //+------------------------------------------------------------------+
 #property copyright "Material de estudo"
-#property version   "1.1"
+#property version   "1.2"
 #property indicator_chart_window
 #property indicator_plots 0
 
@@ -83,14 +83,36 @@ int SplitCsv(string s, string &out[])
    return ArraySize(out);
 }
 
-// Auto-descoberta dos 28 pares entre as 8 moedas (mesma lógica do CSS):
-// robusto a sufixos do broker (usa CURRENCY_BASE/PROFIT, não o nome).
+// Auto-descoberta dos 28 pares entre as 8 moedas: robusto a sufixo do broker
+// (o teste é por CURRENCY_BASE/PROFIT + nome, ver IsG8Pair).
 string CCY8_ATR[8] = {"USD","EUR","GBP","JPY","CHF","CAD","AUD","NZD"};
 
-// O símbolo é par entre duas das 8 moedas? Usa CURRENCY_BASE/PROFIT (não o
-// nome), então aguenta sufixo do broker e derruba cripto/metal/índice:
-// BTCUSD tem base BTC, XAUUSD tem base XAU — nenhum dos dois é cesta.
-// Símbolo inexistente devolve string vazia e cai aqui também.
+// só as letras do símbolo, em maiúsculas: "eurusd.pro" -> "EURUSDPRO"
+string SymAlpha(const string sym)
+{
+   string out = "";
+   int n = StringLen(sym);
+   for(int i = 0; i < n; i++)
+   {
+      ushort ch = StringGetCharacter(sym, i);
+      if((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z'))
+         out += StringSubstr(sym, i, 1);
+   }
+   StringToUpper(out);
+   return out;
+}
+
+// O símbolo é par entre duas das 8 moedas?
+//
+// Duas checagens, porque nenhuma sozinha basta:
+//  1. CURRENCY_BASE/PROFIT (não o nome) — aguenta sufixo do broker e derruba
+//     BTCUSD (base BTC) e XAUUSD (base XAU). Símbolo inexistente devolve
+//     string vazia e cai aqui também.
+//  2. o NOME tem que conter as duas moedas declaradas — CFD de cripto/índice
+//     costuma vir declarado com a moeda de MARGEM (quase sempre USD) no lugar
+//     da base, e aí passa na checagem 1 se fingindo de par G8. Pior: como o
+//     BuildAll28 deduplica por par de moedas, esse impostor pode tomar a vaga
+//     do par de verdade. O nome é o desempate.
 bool IsG8Pair(const string sym)
 {
    string b = SymbolInfoString(sym, SYMBOL_CURRENCY_BASE);
@@ -102,7 +124,16 @@ bool IsG8Pair(const string sym)
       if(CCY8_ATR[c] == b) okB = true;
       if(CCY8_ATR[c] == q) okQ = true;
    }
-   return (okB && okQ);
+   if(!okB || !okQ) return false;
+
+   string nm = SymAlpha(sym);
+   if(StringFind(nm, b) < 0 || StringFind(nm, q) < 0)
+   {
+      Print("ATR_Orcamento: ", sym, " ignorado — o broker declara ", b, "/", q,
+            ", mas o nome não bate (CFD com moeda de margem?).");
+      return false;
+   }
+   return true;
 }
 
 void BuildAll28()
@@ -113,11 +144,11 @@ void BuildAll28()
    for(int s = 0; s < total; s++)
    {
       string sym = SymbolName(s, false);
+      if(!IsG8Pair(sym)) continue;   // mesma regra do caminho manual
       string b = SymbolInfoString(sym, SYMBOL_CURRENCY_BASE);
       string q = SymbolInfoString(sym, SYMBOL_CURRENCY_PROFIT);
       int bi = -1, qi = -1;
       for(int c = 0; c < 8; c++) { if(CCY8_ATR[c] == b) bi = c; if(CCY8_ATR[c] == q) qi = c; }
-      if(bi < 0 || qi < 0 || bi == qi) continue;
       int key = (bi < qi) ? bi*8 + qi : qi*8 + bi;
       if(seen[key]) continue;
       if(!SymbolSelect(sym, true)) continue;
@@ -427,7 +458,7 @@ int OnInit()
    // que passou no filtro são indistinguíveis pelo painel.
    string lst = "";
    for(int i = 0; i < ArraySize(gSyms); i++) lst += ((i > 0) ? "," : "") + gSyms[i];
-   Print("ATR_Orcamento v1.1 (filtro G8) em ", _Symbol, ": ",
+   Print("ATR_Orcamento v1.2 (filtro G8+nome) em ", _Symbol, ": ",
          ArraySize(gSyms), " pares -> ", lst);
    EventSetTimer(InpRefreshSec > 0 ? InpRefreshSec : 5);
    Build();

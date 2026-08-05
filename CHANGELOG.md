@@ -5,6 +5,17 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
 
 ## [Não lançado]
 
+### Corrigido
+- **ATR: símbolo mal declarado pelo broker passava como par G8** (a causa real
+  do BTC no painel). Confiar em `CURRENCY_BASE/PROFIT` não basta: CFD de cripto
+  costuma ser declarado com a moeda de **margem** no lugar da base — um
+  `BTCJPY` declarado `USD/JPY` passa por qualquer filtro que só leia a
+  declaração. E como o `BuildAll28` deduplica por par de moedas, o impostor
+  ainda podia **tomar a vaga** do USDJPY de verdade. Agora `IsG8Pair` cruza as
+  duas informações: as moedas declaradas têm que estar as duas no nome do
+  símbolo (só letras, maiúsculas — sufixo/prefixo de broker continua ok), e o
+  descarte sai no log com o motivo. Vale nos dois caminhos (auto e manual).
+
 ### Adicionado
 - **ATR: marcador de build no log**. `OnInit` imprime `ATR_Orcamento v1.1
   (filtro G8) em <símbolo>: N pares -> ...`. O repo não é copiado pro MT5 pelo
