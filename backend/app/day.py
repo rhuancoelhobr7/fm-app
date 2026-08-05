@@ -23,10 +23,26 @@ from . import mt5_client
 # ---------------- cestas ----------------
 
 
+# As 8 moedas do projeto. Mesma lista (e mesmo papel) do CCY8_ATR/CUR no MQL:
+# símbolo cujas duas pontas não sejam G8 não é par de cesta.
+CCY8 = frozenset({"USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD"})
+
+
 def pair_currencies(symbol: str) -> tuple[str, str] | None:
-    """'EURUSD', 'EURUSD.m', 'eurusd_i' -> ('EUR', 'USD'); não-FX -> None."""
+    """'EURUSD', 'EURUSD.m', 'eurusd_i' -> ('EUR', 'USD'); não-FX G8 -> None.
+
+    O filtro G8 não é decoração: BTCUSD e XAUUSD têm 6 letras e passavam num
+    split cego, virando cesta "BTC"/"XAU" no painel do dia (e contaminando a
+    cesta USD pela outra ponta). Os exportadores MQL já descartam esses
+    símbolos por CURRENCY_BASE/PROFIT — aqui é a mesma regra.
+    """
     s = "".join(ch for ch in symbol if ch.isalpha()).upper()
-    return (s[:3], s[3:6]) if len(s) >= 6 else None
+    if len(s) < 6:
+        return None
+    base, quote = s[:3], s[3:6]
+    if base not in CCY8 or quote not in CCY8 or base == quote:
+        return None
+    return base, quote
 
 
 def group_baskets(items: list[dict[str, Any]]) -> list[dict[str, Any]]:

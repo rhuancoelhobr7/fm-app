@@ -5,6 +5,18 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
 
 ## [Não lançado]
 
+### Corrigido
+- **Cripto/metal virava "par" no backend**: `day.pair_currencies` só exigia 6
+  letras, então `BTCUSD`/`XAUUSD` passavam como par FX — apareciam como cesta
+  **BTC**/**XAU** no painel do dia e ainda somavam o P&L na cesta USD pela
+  outra ponta. Pior: `exec_bridge.open_pairs_of_ccy` usava o mesmo split cego,
+  e uma posição de BTC contava como par de USD no `max_open_pairs_per_ccy` —
+  a camada (c) da regra 3 podia bloquear uma cesta USD legítima por causa de um
+  trade de cripto. Agora as duas pontas têm que ser G8 (`CCY8` em `day.py`,
+  mesma regra do `BuildAll28`/`BuildPairs` no MQL); `exec_bridge` importa daí
+  em vez de manter a própria lista. Os exportadores (CSS/IFM/ATR) e o montador
+  do EA já filtravam por `CURRENCY_BASE/PROFIT` — nenhum deles muda.
+
 ### Adicionado
 - **Ordens sem stop loss e alvo manual em pips** (card Execução): duas linhas
   novas nos seletores — **Alvo** (`Orçamento` = saldo do ATR, como era, ou
