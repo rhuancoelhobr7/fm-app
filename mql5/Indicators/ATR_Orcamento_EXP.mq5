@@ -15,7 +15,7 @@
 //|  Material de estudo. Não é recomendação de investimento.          |
 //+------------------------------------------------------------------+
 #property copyright "Material de estudo"
-#property version   "1.0"
+#property version   "1.1"
 #property indicator_chart_window
 #property indicator_plots 0
 
@@ -421,6 +421,14 @@ int OnInit()
 {
    BuildSymbols();
    BuildWindows();
+   // marcador de build + lista final: é o jeito de saber, olhando o log de
+   // Experts, QUAL .ex5 está rodando e o que ele vai exportar. Sem isto, um
+   // .ex5 velho (o repo não é copiado pro MT5 pelo update.sh) e um símbolo
+   // que passou no filtro são indistinguíveis pelo painel.
+   string lst = "";
+   for(int i = 0; i < ArraySize(gSyms); i++) lst += ((i > 0) ? "," : "") + gSyms[i];
+   Print("ATR_Orcamento v1.1 (filtro G8) em ", _Symbol, ": ",
+         ArraySize(gSyms), " pares -> ", lst);
    EventSetTimer(InpRefreshSec > 0 ? InpRefreshSec : 5);
    Build();
    return INIT_SUCCEEDED;

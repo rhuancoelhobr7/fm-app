@@ -5,6 +5,15 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
 
 ## [Não lançado]
 
+### Adicionado
+- **ATR: marcador de build no log**. `OnInit` imprime `ATR_Orcamento v1.1
+  (filtro G8) em <símbolo>: N pares -> ...`. O repo não é copiado pro MT5 pelo
+  `update.sh` (ele só avisa), então "o painel ainda mostra X" era ambíguo:
+  podia ser `.ex5` velho ou símbolo que passou no filtro. Agora o log de
+  Experts responde — e a linha aparece **uma vez por instância**, o que também
+  denuncia o indicador anexado em mais de um gráfico (todos escrevem o mesmo
+  `atr_state.json`; o último a rodar ganha).
+
 ### Corrigido
 - **ATR: BTC (ou ouro) no painel de orçamento**. A auto-detecção dos 28 pares
   já filtrava por `CURRENCY_BASE/PROFIT`, mas ela só roda com `InpSymbols`
