@@ -847,6 +847,7 @@ const ex = {
   ccy: "NZD", dir: "sell", rr: 2, risk: 1, tf: "D1",
   tpMode: "atr",        // atr = saldo do orçamento | manual = pips fixos
   tpPips: 30,           // alvo manual (pips), usado só com tpMode="manual"
+  tpPct: 100,           // % do orçamento a buscar (só com tpMode="atr"); não mexe no risco
   useSl: true,          // false = ordens SEM stop loss (perda ilimitada)
   plan: null, kill: false, enabled: false,
 };
@@ -899,30 +900,30 @@ function pickerRow(el, label, opts, get, set, fmtOpt = (o) => o) {
   el.querySelectorAll("button").forEach((b) => b.onclick = () => { set(b.dataset.v); renderExecPickers(); });
 }
 
-/* alvo manual: input numérico + atalhos. Montado UMA vez (senão perde o foco
-   a cada re-render dos pickers, que reescrevem o innerHTML da linha). */
-function markTpPresets() {
-  $("exec-tp-pips").querySelectorAll("button").forEach((b) =>
-    b.classList.toggle("on", parseFloat(b.dataset.v) === ex.tpPips));
+/* linha "input numérico + atalhos" (alvo manual em pips, % do orçamento).
+   O conteúdo é montado UMA vez: os pickers reescrevem o innerHTML das outras
+   linhas a cada re-render e isso faria o input perder o foco enquanto digita. */
+function markPresets(row, get) {
+  row.querySelectorAll("button").forEach((b) =>
+    b.classList.toggle("on", parseFloat(b.dataset.v) === get()));
 }
 
-function renderTpPips() {
-  const row = $("exec-tp-pips");
-  row.hidden = ex.tpMode !== "manual";
+function numRow(id, label, presets, get, set, min, max, unit = "") {
+  const row = $(id);
   if (!row.dataset.built) {
-    row.innerHTML = `<label>Pips</label>
-      <input id="exec-tp-input" class="num" type="number" inputmode="numeric" min="1" max="20000" step="1">` +
-      [20, 30, 50, 100].map((v) => `<button class="pick" data-v="${v}">${v}</button>`).join("");
+    row.innerHTML = `<label>${label}</label>` +
+      `<input class="num" type="number" inputmode="numeric" min="${min}" max="${max}" step="1">` +
+      presets.map((v) => `<button class="pick" data-v="${v}">${v}${unit}</button>`).join("");
     row.dataset.built = "1";
-    const inp = $("exec-tp-input");
-    inp.oninput = () => { ex.tpPips = parseFloat(inp.value); markTpPresets(); };
+    const inp = row.querySelector("input");
+    inp.oninput = () => { set(parseFloat(inp.value)); markPresets(row, get); };
     row.querySelectorAll("button").forEach((b) => b.onclick = () => {
-      ex.tpPips = parseFloat(b.dataset.v); inp.value = ex.tpPips; markTpPresets();
+      set(parseFloat(b.dataset.v)); inp.value = get(); markPresets(row, get);
     });
   }
-  const inp = $("exec-tp-input");
-  if (document.activeElement !== inp) inp.value = ex.tpPips;
-  markTpPresets();
+  const inp = row.querySelector("input");
+  if (document.activeElement !== inp) inp.value = get();
+  markPresets(row, get);
 }
 
 function renderExecPickers() {
@@ -931,7 +932,13 @@ function renderExecPickers() {
     (o) => o === "sell" ? "▼ Vender" : "▲ Comprar");
   pickerRow($("exec-tp"), "Alvo", ["atr", "manual"], () => ex.tpMode, (v) => ex.tpMode = v,
     (o) => o === "atr" ? "Orçamento" : "Manual");
-  renderTpPips();
+  $("exec-tp-pips").hidden = ex.tpMode !== "manual";
+  numRow("exec-tp-pips", "Pips", [20, 30, 50, 100], () => ex.tpPips,
+    (v) => ex.tpPips = v, 1, 20000);
+  // fatia do orçamento a buscar: alvo mais curto, MESMO risco (SL=alvo/RR, lote sobe)
+  $("exec-tp-pct").hidden = ex.tpMode !== "atr";
+  numRow("exec-tp-pct", "% orç.", [25, 50, 75, 100], () => ex.tpPct,
+    (v) => ex.tpPct = v, 1, 100, "%");
   pickerRow($("exec-sl"), "Stop", ["on", "off"], () => ex.useSl ? "on" : "off",
     (v) => ex.useSl = v === "on", (o) => o === "on" ? "SL alvo/RR" : "SEM SL");
   // sem SL o RR/risco só dimensionam o lote (distância de referência)
@@ -954,6 +961,13 @@ function renderKill() {
   $("btn-plan").disabled = ex.kill;
 }
 
+/* rótulo do alvo: manual em pips, ou orçamento do TF (e a fatia dele, se < 100%) */
+function alvoTxt(p, curto = true) {
+  if (p.tp_mode === "manual") return `alvo${curto ? "" : " manual"} ${fmt(p.tp_pips_manual, 0)}p`;
+  const pct = p.tp_pct == null ? 100 : Number(p.tp_pct);
+  return `${curto ? "orç." : "orçamento"} ${p.tf}` + (pct < 100 ? ` · ${fmt(pct, 0)}%` : "");
+}
+
 function renderPlan(res, blocked = "") {
   const el = $("exec-plan");
   const p = res && res.plan;
@@ -963,12 +977,12 @@ function renderPlan(res, blocked = "") {
   const legs = p.legs.map((l) => `
     <div class="pos">
       <span><span class="sym">${l.sym}</span> <span class="side-${l.side}">${l.side === "buy" ? "▲ BUY" : "▼ SELL"}</span> ${fmt(l.lot, 2)}</span>
-      <span class="sub2">TP ${fmt(l.tp_pips, 0)}p · ${noSl ? "SEM SL" : `SL ${fmt(l.sl_pips, 0)}p`}</span>
+      <span class="sub2">TP ${fmt(l.tp_pips, 0)}p${l.budget_pips > l.tp_pips ? ` de ${fmt(l.budget_pips, 0)}p` : ""} · ${noSl ? "SEM SL" : `SL ${fmt(l.sl_pips, 0)}p`}</span>
       <span class="dn">-${fmt(l.risk_money, 2)}</span>
       <span class="sub">@ ${l.price} · ${noSl ? "sem SL" : `SL ${l.sl}`} · TP ${l.tp}</span>
     </div>`).join("");
   const skipped = (p.skipped || []).map((s) => `<span class="stale">${s.sym}: ${s.reason}</span>`).join(" · ");
-  const alvo = p.tp_mode === "manual" ? `alvo ${fmt(p.tp_pips_manual, 0)}p` : `orç. ${p.tf}`;
+  const alvo = alvoTxt(p);
   el.innerHTML = `
     <div class="plan-head">
       <span><b>${p.ccy}</b> <span class="side-${p.dir}">${p.dir === "sell" ? "▼ VENDER" : "▲ COMPRAR"}</span>
@@ -990,20 +1004,25 @@ async function doPlan() {
     execMsg("alvo manual: informe de 1 a 20000 pips.", true);
     return;
   }
+  if (ex.tpMode === "atr" && !(ex.tpPct >= 1 && ex.tpPct <= 100)) {
+    execMsg("% do orçamento: informe de 1 a 100.", true);
+    return;
+  }
   execMsg("montando cesta (dry-run)…");
   $("exec-plan").innerHTML = "";
   const res = await api("/api/exec/plan", {
     ccy: ex.ccy, dir: ex.dir, rr: ex.rr, risk_pct: ex.risk, tf: ex.tf,
-    sl: ex.useSl, tp_mode: ex.tpMode, tp_pips: ex.tpPips,
+    sl: ex.useSl, tp_mode: ex.tpMode, tp_pips: ex.tpPips, tp_pct: ex.tpPct,
   });
   if (!res.ok) { execMsg(`plano falhou: ${res.error || res.stage}`, true); return; }
-  // EA < 1.10 ignora sl/tp_mode e devolve SL + alvo do orçamento sem avisar
+  // EA antigo ignora sl/tp_mode/tp_pct e devolve SL + orçamento inteiro sem avisar
   const p = res.plan || {};
   const ignorou = (!ex.useSl && p.use_sl !== false) ||
-                  (ex.tpMode === "manual" && p.tp_mode !== "manual");
+                  (ex.tpMode === "manual" && p.tp_mode !== "manual") ||
+                  (ex.tpMode === "atr" && ex.tpPct !== 100 && Number(p.tp_pct) !== ex.tpPct);
   if (ignorou) {
-    execMsg("o EA ignorou o alvo manual / o modo sem SL — recompile e re-anexe o "
-      + "OrderBridge (v1.10+). O plano abaixo é o antigo e NÃO pode ser executado.", true);
+    execMsg("o EA ignorou o alvo manual / a % do orçamento / o modo sem SL — recompile e "
+      + "re-anexe o OrderBridge (v1.11+). O plano abaixo é o antigo e NÃO pode ser executado.", true);
     renderPlan(res, "plano fora do que foi pedido — execução bloqueada até atualizar o EA.");
     return;
   }
@@ -1015,7 +1034,7 @@ async function confirmExecute() {
   const p = ex.plan;
   if (!p) return;
   const noSl = p.use_sl === false;
-  const alvo = p.tp_mode === "manual" ? `alvo manual ${fmt(p.tp_pips_manual, 0)} pips` : `orçamento ${p.tf}`;
+  const alvo = alvoTxt(p, false);
   const txt = `EXECUTAR DE VERDADE?\n\n${p.dir === "sell" ? "VENDER" : "COMPRAR"} cesta ${p.ccy}` +
     `\n${p.legs.length} ordens a mercado` +
     `\nrisco${noSl ? " de referência" : " total"} ${fmt(p.risk_total, 2)} (${fmt(p.risk_pct, 2)}% da conta)` +

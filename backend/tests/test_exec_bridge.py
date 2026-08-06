@@ -126,6 +126,22 @@ def test_plan_alvo_atr_nao_manda_pips(captura_req):
     assert "tp_mode=atr" in captura_req["req"] and "tp_pips=" not in captura_req["req"]
 
 
+def test_plan_pct_do_orcamento(captura_req):
+    exec_bridge.plan("main", "NZD", "sell", 2, 1, "D1")
+    assert "tp_pct=100.0" in captura_req["req"]        # default: orçamento inteiro
+    exec_bridge.plan("main", "NZD", "sell", 2, 1, "D1", tp_pct=40)
+    assert "tp_pct=40.0" in captura_req["req"]
+    # alvo manual não usa a % (o número de pips já é absoluto)
+    exec_bridge.plan("main", "NZD", "sell", 2, 1, "D1", tp_mode="manual", tp_pips=30, tp_pct=40)
+    assert "tp_pct=" not in captura_req["req"]
+
+
+def test_plan_valida_pct(bridge):
+    for pct in (0, 0.5, 101, "abc"):
+        r = exec_bridge.plan("main", "NZD", "sell", 2, 1, "D1", tp_pct=pct)
+        assert r["ok"] is False and "1..100" in r["error"]
+
+
 def test_plan_valida_alvo_manual(bridge):
     for pips in (0, 0.5, 20001, "abc"):
         r = exec_bridge.plan("main", "NZD", "sell", 2, 1, "D1", tp_mode="manual", tp_pips=pips)

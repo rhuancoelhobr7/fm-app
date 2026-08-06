@@ -5,9 +5,10 @@ escreve um comando em MQL5/Files/app_cmd/order_request.txt e espera o
 order_result.json que o EA responde. Toda a matemática de lote/SL/TP é do
 EA (réplica do orçamento ATR).
 
-O alvo pode vir do orçamento ATR (tp_mode=atr) ou ser um número fixo de
-pips (tp_mode=manual + tp_pips), e o stop é opcional (sl=0 → ordens sem SL,
-perda ilimitada até fechar na mão; o lote segue dimensionado por TP/RR).
+O alvo pode vir do orçamento ATR (tp_mode=atr, opcionalmente só uma fatia
+dele via tp_pct) ou ser um número fixo de pips (tp_mode=manual + tp_pips),
+e o stop é opcional (sl=0 → ordens sem SL, perda ilimitada até fechar na
+mão; o lote segue dimensionado por TP/RR).
 
 Camadas de segurança (regra 3 do CLAUDE.md):
  (a) dry-run: plan() nunca executa; execute() é chamada separada.
@@ -149,12 +150,17 @@ def status(account_id: str | None = None) -> dict[str, Any]:
 
 
 def plan(account_id: str, ccy: str, direction: str, rr: float, risk_pct: float, tf: str,
-         use_sl: bool = True, tp_mode: str = "atr", tp_pips: float = 0.0) -> dict[str, Any]:
+         use_sl: bool = True, tp_mode: str = "atr", tp_pips: float = 0.0,
+         tp_pct: float = 100.0) -> dict[str, Any]:
     """Monta a cesta (dry-run).
 
-    `tp_mode="atr"` = alvo é o saldo do orçamento ATR no `tf`; `"manual"` = alvo
-    fixo de `tp_pips` em todos os pares. `use_sl=False` manda as ordens SEM stop:
-    o lote continua dimensionado por TP/RR, mas essa perda vira só referência.
+    `tp_mode="atr"` = alvo é o saldo do orçamento ATR no `tf`, ou só `tp_pct`%
+    dele (100 = orçamento inteiro; menos = alvo mais curto). `"manual"` = alvo
+    fixo de `tp_pips` em todos os pares. Encurtar o alvo NÃO mexe no risco: o
+    SL continua em alvo/RR e o lote cresce na mesma proporção, então o risco%
+    da cesta é o mesmo — só a distância até o alvo diminui.
+    `use_sl=False` manda as ordens SEM stop: o lote continua dimensionado por
+    TP/RR, mas essa perda vira só referência.
     """
     if kill_get():
         return {"ok": False, "stage": "plan", "error": "kill switch ativo"}
@@ -174,14 +180,23 @@ def plan(account_id: str, ccy: str, direction: str, rr: float, risk_pct: float, 
         if not 1.0 <= tp_pips <= 20000.0:
             return {"ok": False, "stage": "plan", "error": "alvo manual deve ser 1..20000 pips"}
         tf = "D1"                       # sem orçamento, o TF não é usado
-    elif tf not in ("D1", "W1"):
-        return {"ok": False, "stage": "plan", "error": "tf deve ser D1 ou W1"}
+    else:
+        if tf not in ("D1", "W1"):
+            return {"ok": False, "stage": "plan", "error": "tf deve ser D1 ou W1"}
+        try:
+            tp_pct = float(tp_pct)
+        except (TypeError, ValueError):
+            tp_pct = 0.0
+        if not 1.0 <= tp_pct <= 100.0:
+            return {"ok": False, "stage": "plan", "error": "% do orçamento deve ser 1..100"}
     risk_pct = min(float(risk_pct), settings.max_risk_pct)
     fields = {"action": "plan", "ccy": ccy, "dir": direction,
               "rr": f"{float(rr):.2f}", "risk_pct": f"{risk_pct:.2f}", "tf": tf,
               "sl": "1" if use_sl else "0", "tp_mode": tp_mode}
     if tp_mode == "manual":
         fields["tp_pips"] = f"{tp_pips:.1f}"
+    else:
+        fields["tp_pct"] = f"{tp_pct:.1f}"
     rid = _write_request(files_dir, fields)
     return _wait_result(files_dir, rid)
 
