@@ -19,9 +19,14 @@
 //|                                                                  |
 //|  Montador: cesta = moeda+direção → pares dela no Market Watch;   |
 //|  TP = pips restantes do orçamento ATR (réplica EXATA do          |
-//|  ComputeBudget do ATR_Orcamento, TF selecionável) OU um alvo     |
+//|  ComputeBudget do ATR_Orcamento, TF selecionável), ou só uma     |
+//|  fatia deles (tp_pct%, 100 = orçamento inteiro), OU um alvo      |
 //|  manual em pips (tp_mode=manual), SL = TP/RR,                    |
 //|  risco% da conta dividido igualmente entre os pares válidos.     |
+//|                                                                  |
+//|  Encurtar o alvo (tp_pct<100) NÃO reduz o risco: o SL segue em   |
+//|  alvo/RR e o lote sobe na mesma proporção, então o risco% da      |
+//|  cesta é idêntico — muda só quantos pips faltam pro alvo.        |
 //|                                                                  |
 //|  SL opcional (sl=0): as ordens vão SEM stop loss. O lote continua |
 //|  dimensionado pela distância de referência TP/RR — ou seja, o     |
@@ -29,7 +34,7 @@
 //|  ILIMITADA até fechar na mão. As 4 camadas da regra 3 seguem      |
 //|  todas ativas (dry-run, kill, exposição, confirmação).           |
 //+------------------------------------------------------------------+
-#property version   "1.10"
+#property version   "1.11"
 #property description "Ponte de execucao do FM App: le app_cmd/order_request.txt, responde order_result.json"
 
 #include <Trade\Trade.mqh>
@@ -268,6 +273,7 @@ void DoPlan(const string id)
    bool   useSL    = (Req("sl", "1") != "0");        // sl=0 → ordens SEM stop loss
    string tpMode   = Req("tp_mode", "atr");          // atr = orçamento | manual = pips fixos
    double tpManual = StringToDouble(Req("tp_pips", "0"));
+   double tpPct    = StringToDouble(Req("tp_pct", "100"));   // fatia do orçamento (100 = tudo)
    bool okCcy = false;
    for(int c = 0; c < 8; c++) if(CUR[c] == ccy) okCcy = true;
    if(!okCcy || (dir != "buy" && dir != "sell")) { Fail(id, "plan", "ccy/dir inválidos"); return; }
@@ -277,6 +283,8 @@ void DoPlan(const string id)
    if(tpMode != "atr" && tpMode != "manual") { Fail(id, "plan", "tp_mode inválido"); return; }
    if(tpMode == "manual" && (tpManual < 1 || tpManual > 20000))
    { Fail(id, "plan", "alvo manual fora de 1..20000 pips"); return; }
+   if(tpMode == "atr" && (tpPct < 1 || tpPct > 100))
+   { Fail(id, "plan", "% do orçamento fora de 1..100"); return; }
 
    string syms[]; int sides[];
    int n = BuildPairs(ccy, syms, sides, dir);
@@ -284,13 +292,15 @@ void DoPlan(const string id)
 
    double equity = AccountInfoDouble(ACCOUNT_EQUITY);
 
-   // 1a passada: alvo de cada par (orçamento ATR restante ou pips manuais)
-   double tpPips[]; ArrayResize(tpPips, n);
-   bool   okB[];    ArrayResize(okB, n);
-   string why[];    ArrayResize(why, n);
+   // 1a passada: alvo de cada par (fatia do orçamento ATR restante ou pips manuais)
+   double tpPips[];  ArrayResize(tpPips, n);
+   double budPips[]; ArrayResize(budPips, n);      // orçamento cheio (só p/ mostrar)
+   bool   okB[];     ArrayResize(okB, n);
+   string why[];     ArrayResize(why, n);
    int valid = 0;
    for(int i = 0; i < n; i++)
    {
+      budPips[i] = 0;
       if(tpMode == "manual")
       {
          // sem orçamento: só exige preço vivo pro par
@@ -303,7 +313,9 @@ void DoPlan(const string id)
       okB[i] = ComputeBudget(syms[i], tf, orc, andou, saldo, pips, uso, net);
       if(!okB[i]) { why[i] = "sem dados"; continue; }
       if(pips < 5) { okB[i] = false; why[i] = "orçamento esgotado"; continue; }
-      tpPips[i] = pips;
+      budPips[i] = pips;
+      tpPips[i]  = pips * tpPct / 100.0;            // só a fatia pedida do saldo
+      if(tpPips[i] < 1) { okB[i] = false; why[i] = "alvo curto demais"; continue; }
       valid++;
    }
    if(valid == 0)
@@ -365,6 +377,7 @@ void DoPlan(const string id)
               ",\"sl\":" + SE_Num(sl, digits) +
               ",\"tp\":" + SE_Num(tp, digits) +
               ",\"tp_pips\":" + SE_Num(tpPips[i], 0) +
+              ",\"budget_pips\":" + SE_Num(budPips[i], 0) +
               ",\"sl_pips\":" + SE_Num(useSL ? slPips : 0.0, 0) +
               ",\"ref_sl_pips\":" + SE_Num(slPips, 0) +
               ",\"risk_money\":" + SE_Num(riskMoney, 2) + "}";
@@ -382,6 +395,7 @@ void DoPlan(const string id)
                ",\"use_sl\":" + (useSL ? "true" : "false") +
                ",\"tp_mode\":\"" + tpMode + "\"" +
                ",\"tp_pips_manual\":" + SE_Num(tpMode == "manual" ? tpManual : 0.0, 0) +
+               ",\"tp_pct\":" + SE_Num(tpMode == "manual" ? 100.0 : tpPct, 1) +
                ",\"equity\":" + SE_Num(equity, 2) +
                ",\"risk_total\":" + SE_Num(riskTotal, 2) +
                ",\"open_pairs_ccy\":" + IntegerToString(OpenPairsOfCcy(ccy)) +

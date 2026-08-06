@@ -124,8 +124,10 @@ Mudou um exporter? Atualizar TAMBÉM o mock correspondente e este contrato.
 - [x] **Fase 3 — Execução da cesta**: EA `OrderBridge` (Experts/) executa;
   backend só orquestra via `MQL5/Files/app_cmd/` (order_request.txt →
   order_result.json). Montador no EA: moeda+direção → pares do Market
-  Watch; TP = pips do orçamento ATR (réplica do ComputeBudget, TF D1/W1) **ou**
-  alvo manual em pips (`tp_mode=manual`), SL = TP/RR, risco% ÷ pares válidos.
+  Watch; TP = pips do orçamento ATR (réplica do ComputeBudget, TF D1/W1) —
+  inteiro ou só `tp_pct`% dele, p/ alvo mais curto — **ou** alvo manual em pips
+  (`tp_mode=manual`), SL = TP/RR, risco% ÷ pares válidos. Encurtar o alvo não
+  mexe no risco: o SL encolhe junto (alvo/RR) e o lote sobe na mesma proporção.
   O SL é **opcional** (`sl=0`): a ordem vai sem stop e o lote segue
   dimensionado pela distância de referência TP/RR — o risco mostrado vira só
   referência e a perda fica sem trava (o app pede confirmação extra).

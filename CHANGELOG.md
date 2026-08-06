@@ -5,6 +5,19 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
 
 ## [Não lançado]
 
+### Adicionado
+- **Execução: % do orçamento como alvo** (`tp_pct`, linha "% ORÇ." no card de
+  execução; atalhos 25/50/75/100 + campo livre 1..100). Com `tp_mode=atr` o TP
+  passa a ser `saldo do orçamento × tp_pct/100` em cada par — dá pra buscar um
+  alvo mais curto (mais chance de ser atingido) sem trocar pro alvo manual em
+  pips, que ignora o orçamento. **Não reduz o risco**: o SL continua em
+  alvo/RR, então ele encolhe na mesma proporção e o lote sobe junto — o risco%
+  da cesta é exatamente o mesmo, muda só a distância até o alvo. O plano mostra
+  `TP 30p de 60p` por perna e a % no cabeçalho/confirmação. Pares cujo alvo
+  encurtado ficaria abaixo de 1 pip saem como "alvo curto demais". Precisa do
+  `OrderBridge` **v1.11+** (o app detecta EA velho pelo `tp_pct` do plano e
+  bloqueia a execução, igual já fazia com o alvo manual/sem SL).
+
 ### Corrigido
 - **ATR: símbolo mal declarado pelo broker passava como par G8** (a causa real
   do BTC no painel). Confiar em `CURRENCY_BASE/PROFIT` não basta: CFD de cripto

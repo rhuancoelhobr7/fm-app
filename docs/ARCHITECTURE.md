@@ -32,7 +32,7 @@ Execução (fase 3):  app.js ─POST /api/exec/*─► exec_bridge.py ─arquivo
 | Fechados do dia / cestas / equity | `backend/app/day.py` (`group_baskets`, `_closed_today`, `equity_sample`) + `renderDay()` |
 | Painel MÉTRICAS-Z (IFM) | export: `SE_MetricsJson()` em `IFM_EXP.mq5` (espelha `RenderMetrics`); front: `renderMetrics()` |
 | Execução de cesta / travas | `exec_bridge.py` (kill/gates/protocolo) **+** `OrderBridge.mq5` (`DoPlan`/`DoExecute`/`DoClose`) **+** UI em `app.js` (`doPlan`/`confirmExecute`/`doClose`) |
-| Alvo (orçamento ATR × pips manuais) / SL opcional | campos `tp_mode`/`tp_pips`/`sl` do request: `exec_bridge.plan` (valida) → `DoPlan` no `OrderBridge.mq5` (1ª passada do alvo, `useSL` zera o SL) → pickers `renderExecPickers`/`renderTpPips` e avisos em `renderPlan`/`confirmExecute` |
+| Alvo (orçamento ATR × % dele × pips manuais) / SL opcional | campos `tp_mode`/`tp_pct`/`tp_pips`/`sl` do request: `exec_bridge.plan` (valida) → `DoPlan` no `OrderBridge.mq5` (1ª passada do alvo: `tpPips = saldo × tp_pct/100`; `useSL` zera o SL) → pickers `renderExecPickers`/`numRow` e rótulo `alvoTxt` em `renderPlan`/`confirmExecute` |
 | Nova rota HTTP/WS | `backend/app/main.py` |
 | Staleness (idade "DESATUALIZADO") | `config.py` (`stale_*`) + `state_reader.py` |
 | Frequência/flicker de re-render no app | `scheduleRender()` (throttle) e a montagem de `sig` em `render()` |
@@ -60,7 +60,7 @@ Execução (fase 3):  app.js ─POST /api/exec/*─► exec_bridge.py ─arquivo
 - **`exec_bridge.py`** — fase 3: `kill_get/set` (persist + espelho `app_cmd/kill.txt`),
   `plan/execute/close_basket` (escrevem `order_request.txt`, leem `order_result.json`), gates.
   Campos do `plan`: `ccy/dir/rr/risk_pct/tf` + `sl` (`0` = sem stop loss) e
-  `tp_mode` (`atr` = saldo do orçamento | `manual` + `tp_pips` = alvo fixo).
+  `tp_mode` (`atr` = saldo do orçamento × `tp_pct`% | `manual` + `tp_pips` = alvo fixo).
 - **`config.py`** — `Settings` (`.env`): tokens, `MT5_FILES_DIR`, `mock`, `stale_*`, `exec_*`.
   Multi-conta: `get_accounts()` (de `accounts.json`, ou 1 conta `main` de `MT5_FILES_DIR`),
   `resolve_account(id)`. Rotas/WS aceitam `?account=id`; ordens vão pra pasta da conta.
@@ -74,9 +74,10 @@ Ordem no arquivo: gate/token → WebSocket (`connect`) → helpers de tempo (fus
 - **Painéis**: `renderAccount`, `renderDay` (+`eqSvg`), `renderCSS` (+`cssChart`), `renderIFM` (+`renderMetrics`), `renderATR`.
 - **Gráfico CSS**: `cssChart` (SVG, separadores, escala, margem, linhas ±0.5 pontilhadas; `cutLeadingEmpty` corta barras vazias; `opts.hidden` filtra moedas; `opts.upto` trunca no playhead do replay + marcador), `keepScroll`, tela cheia (`openCssFs`/`renderCssFs`/`fsDims`), controles (`initCssControls`, `setCssShift`, `setCssPx`, `pickCssTf`). Na tela cheia: troca de TF (`fs-tabs`) e **isolar moedas** (`ccyLegend`/`toggleCcy`/`resetCcy`, estado em `cssFsHidden`, persistido). **Cursor/crosshair**: `attachCursor`/`toggleCursor`/`cursorFmt` (pointer→barra via `getScreenCTM`; mostra data/hora+valores; ctx em `cssCurCtx`, estado `cssCursorOn`; respeita o isolamento). **Replay (estilo MT5)**: `replayStep`/`replayLive`/`replayIdx`/`updReplay`/`scrollToMarker` (estado `cssReplayTime` = timestamp do playhead; painel/linhas congelam nele).
 - **Loop de render**: `render(payload)` só redesenha o painel cujo `sig` (conteúdo visível) mudou; `scheduleRender` limita a ~1/s.
-- **Execução**: `renderExecPickers` (+`renderTpPips`: input do alvo manual, montado
-  uma vez pra não perder o foco), `doPlan`, `renderPlan`, `confirmExecute` (confirmação
-  extra quando é sem SL), `doClose`, `toggleKill`, `initExec`.
+- **Execução**: `renderExecPickers` (+`numRow`: linhas de input numérico — alvo manual
+  em pips e % do orçamento —, montadas uma vez pra não perder o foco), `doPlan`,
+  `renderPlan` (+`alvoTxt`), `confirmExecute` (confirmação extra quando é sem SL),
+  `doClose`, `toggleKill`, `initExec`.
 - **`index.html`/`styles.css`**: markup dos cards + estilos; `sw.js`: cache do shell (bump por versão).
 
 ## MQL5 (`mql5/`) — funções-chave
