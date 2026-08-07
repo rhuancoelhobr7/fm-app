@@ -33,6 +33,7 @@ Execução (fase 3):  app.js ─POST /api/exec/*─► exec_bridge.py ─arquivo
 | Painel MÉTRICAS-Z (IFM) | export: `SE_MetricsJson()` em `IFM_EXP.mq5` (espelha `RenderMetrics`); front: `renderMetrics()` |
 | Execução de cesta / travas | `exec_bridge.py` (kill/gates/protocolo) **+** `OrderBridge.mq5` (`DoPlan`/`DoExecute`/`DoClose`) **+** UI em `app.js` (`doPlan`/`confirmExecute`/`doClose`) |
 | Alvo (orçamento ATR × % dele × pips manuais) / SL opcional | campos `tp_mode`/`tp_pct`/`tp_pips`/`sl` do request: `exec_bridge.plan` (valida) → `DoPlan` no `OrderBridge.mq5` (1ª passada do alvo: `tpPips = saldo × tp_pct/100`; `useSL` zera o SL) → pickers `renderExecPickers`/`numRow` e rótulo `alvoTxt` em `renderPlan`/`confirmExecute` |
+| Cores / tema claro-escuro | tokens no topo do `frontend/styles.css` (`:root` = escuro, `[data-theme="light"]` = claro); ciclo do botão em `applyTheme`/`cycleTheme`/`initTheme` no `app.js`; resolução inicial no script inline do `<head>` do `index.html`. Cor nova? **crie um token nos dois blocos**, não escreva hex na regra |
 | Nova rota HTTP/WS | `backend/app/main.py` |
 | Staleness (idade "DESATUALIZADO") | `config.py` (`stale_*`) + `state_reader.py` |
 | Frequência/flicker de re-render no app | `scheduleRender()` (throttle) e a montagem de `sig` em `render()` |
@@ -78,7 +79,12 @@ Ordem no arquivo: gate/token → WebSocket (`connect`) → helpers de tempo (fus
   em pips e % do orçamento —, montadas uma vez pra não perder o foco), `doPlan`,
   `renderPlan` (+`alvoTxt`), `confirmExecute` (confirmação extra quando é sem SL),
   `doClose`, `toggleKill`, `initExec`.
-- **`index.html`/`styles.css`**: markup dos cards + estilos; `sw.js`: cache do shell (bump por versão).
+- **Tema**: `initTheme`/`applyTheme`/`cycleTheme` (auto→claro→escuro, `fm_theme`
+  no localStorage; "auto" apaga a chave e segue o `matchMedia`). O `<head>` já
+  põe o `data-theme` antes da 1ª pintura; o `applyTheme` só repinta o ícone e a
+  meta `theme-color` (lida do token `--bg`, pra não duplicar cor no JS).
+- **`index.html`/`styles.css`**: markup dos cards + estilos (**todos por token**,
+  ver a linha "Cores / tema" na tabela acima); `sw.js`: cache do shell (bump por versão).
 
 ## MQL5 (`mql5/`) — funções-chave
 

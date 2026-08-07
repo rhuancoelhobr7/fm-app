@@ -1,4 +1,12 @@
+/* TEMA — dois conjuntos do MESMO vocabulário de tokens. O escuro mora no
+   :root (default, e o que o app sempre foi); o claro sobrescreve os tokens em
+   [data-theme="light"]. Nada abaixo daqui usa cor literal: quem precisa de cor
+   pede o token. O atributo `data-theme` é resolvido no <head> do index.html
+   (antes da 1ª pintura, sem flash) e trocado por `setTheme()` no app.js;
+   "auto" = preferência do sistema, e nesse modo NÃO fica gravado no
+   localStorage — o sistema continua mandando. */
 :root {
+  color-scheme: dark;
   --bg: #0b0e13;
   --card: #11151d;
   --line: #1d2330;
@@ -10,8 +18,69 @@
   --dn: #e5484d;
   --warn: #e0a83c;
   --accent: #6ea8fe;
+  /* texto sobre preenchimento cheio (botão ativo, badge, kill ligado) */
+  --on-accent: #0b0e13;
+  --on-dn: #0b0e13;
+  /* superfícies derivadas */
+  --glass: rgba(11,14,19,.92);       /* topbar (com blur) */
+  --glass-card: rgba(17,21,29,.95);  /* leitura do cursor, flutuante */
+  --ctrl: rgba(255,255,255,.05);     /* botão sobre fundo escuro (tela cheia) */
+  --chart-bg: rgba(0,0,0,.18);       /* fundo da área do gráfico CSS */
+  --boxzone: rgba(124,133,152,.14);  /* faixa da box no gauge/gráfico */
+  --statusbar: transparent;          /* faixa sob a status bar do iOS (PWA) */
+  /* tintas (fundo fraco da cor de estado) */
+  --tint-up: rgba(47,191,113,.12);
+  --tint-warn: rgba(224,168,60,.12);
+  --tint-dn: rgba(229,72,77,.12);
+  /* fundos de linha da tabela MÉTRICAS-Z (mesmos estados do painel MT5) */
+  --met-cand-up: rgba(24,98,48,.40);
+  --met-cand-dn: rgba(110,36,36,.40);
+  --met-al-up: rgba(26,66,44,.22);
+  --met-al-dn: rgba(76,34,36,.22);
+  --met-al-late: rgba(64,60,38,.25);
+  /* moedas: mesmas cores das linhas no indicador MT5 (identidade visual).
+     O app.js referencia estes tokens (`var(--c-USD)`) dentro do SVG. */
+  --c-USD: #32e132; --c-EUR: #1e90ff; --c-GBP: #ff4a4a; --c-JPY: #ff4aff;
+  --c-CHF: #c0c0c0; --c-CAD: #ffa500; --c-AUD: #ffd700; --c-NZD: #00e5e5;
   --mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
   --sans: -apple-system, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f4f6f9;
+  --card: #ffffff;
+  --line: #e4e8ee;
+  --line-2: #c8cfdb;
+  --text: #171c26;
+  --dim: #58627a;
+  --mut: #8a93a6;
+  --up: #12894c;      /* verde/vermelho escurecidos: sobre branco os tons do */
+  --dn: #cf2a2f;      /* escuro perdem contraste (texto pequeno, tabular)    */
+  --warn: #a76c07;
+  --accent: #2563eb;
+  --on-accent: #ffffff;
+  --on-dn: #ffffff;
+  --glass: rgba(244,246,249,.92);
+  --glass-card: rgba(255,255,255,.96);
+  --ctrl: rgba(15,23,42,.05);
+  --chart-bg: rgba(15,23,42,.035);
+  --boxzone: rgba(88,98,122,.11);
+  /* a status bar do iOS fica BRANCA em PWA instalada (black-translucent, e o
+     estilo é lido só no launch — trocar a meta em runtime não adianta). No
+     tema claro ela sumiria: esta faixa escura sob o recorte a mantém legível.
+     Fora da PWA o inset é 0 e a faixa não existe. */
+  --statusbar: #10141c;
+  --tint-up: rgba(18,137,76,.13);
+  --tint-warn: rgba(167,108,7,.14);
+  --tint-dn: rgba(207,42,47,.11);
+  --met-cand-up: rgba(18,137,76,.22);
+  --met-cand-dn: rgba(207,42,47,.18);
+  --met-al-up: rgba(18,137,76,.10);
+  --met-al-dn: rgba(207,42,47,.09);
+  --met-al-late: rgba(167,108,7,.14);
+  --c-USD: #14913f; --c-EUR: #1d4ed8; --c-GBP: #d61f26; --c-JPY: #b31fb3;
+  --c-CHF: #5c6675; --c-CAD: #c9600a; --c-AUD: #96700a; --c-NZD: #0b7f8c;
 }
 * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
 html { background: var(--bg); }
@@ -27,9 +96,15 @@ body {
   position: sticky; top: 0; z-index: 5;
   display: flex; justify-content: space-between; align-items: center;
   padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
-  background: rgba(11,14,19,.92);
+  background: var(--glass);
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--line);
+}
+/* faixa sob a status bar (só existe em PWA instalada, onde o inset > 0) */
+.topbar::before {
+  content: ""; position: absolute; left: 0; right: 0; top: 0;
+  height: env(safe-area-inset-top); background: var(--statusbar);
+  pointer-events: none;
 }
 .brand { font-family: var(--mono); font-size: 15px; letter-spacing: .18em; font-weight: 700; }
 .brand span { color: var(--accent); }
@@ -41,6 +116,12 @@ body {
   padding: 4px 8px; max-width: 44vw; cursor: pointer; outline: none;
 }
 .acc-select:focus { border-color: var(--accent); }
+.theme-btn {
+  font-size: 13px; line-height: 1; color: var(--dim);
+  background: var(--card); border: 1px solid var(--line-2); border-radius: 7px;
+  padding: 5px 8px; cursor: pointer;
+}
+.theme-btn:active { background: var(--line-2); }
 .conn { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--dim); }
 .conn .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--mut); }
 .conn.ok .dot { background: var(--up); }
@@ -108,7 +189,7 @@ main { padding: 14px 12px; display: grid; gap: 14px; max-width: 720px; margin: 0
   background: none; border: 1px solid var(--line-2); border-radius: 6px;
   padding: 3px 8px; cursor: pointer;
 }
-.tf-tabs button.on { color: var(--bg); background: var(--accent); border-color: var(--accent); font-weight: 700; }
+.tf-tabs button.on { color: var(--on-accent); background: var(--accent); border-color: var(--accent); font-weight: 700; }
 
 /* ---- CSS: linha de moeda com gauge da box ---- */
 .ccy-row {
@@ -122,7 +203,7 @@ main { padding: 14px 12px; display: grid; gap: 14px; max-width: 720px; margin: 0
 .ccy-row .arrow { font-size: 13px; text-align: center; color: var(--mut); }
 .gauge { position: relative; height: 16px; }
 .gauge .track { position: absolute; inset: 6px 0; background: var(--line); border-radius: 2px; }
-.gauge .boxzone { position: absolute; top: 3px; bottom: 3px; background: rgba(124,133,152,.14); border-left: 1px solid var(--line-2); border-right: 1px solid var(--line-2); }
+.gauge .boxzone { position: absolute; top: 3px; bottom: 3px; background: var(--boxzone); border-left: 1px solid var(--line-2); border-right: 1px solid var(--line-2); }
 .gauge .mid { position: absolute; top: 0; bottom: 0; width: 1px; left: 50%; background: var(--line-2); }
 .gauge .fill { position: absolute; top: 5px; bottom: 5px; border-radius: 2px; }
 .gauge .fill.pos { background: var(--up); }
@@ -130,7 +211,7 @@ main { padding: 14px 12px; display: grid; gap: 14px; max-width: 720px; margin: 0
 .gauge .fill.inbox { opacity: .38; }
 
 /* ---- CSS: gráfico de linhas navegável ---- */
-.css-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; background: rgba(0,0,0,.18); border-radius: 8px; }
+.css-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; background: var(--chart-bg); border-radius: 8px; }
 .css-scroll svg { display: block; }
 .css-chart { margin-bottom: 10px; }
 .css-toolbar { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; }
@@ -141,7 +222,7 @@ main { padding: 14px 12px; display: grid; gap: 14px; max-width: 720px; margin: 0
   padding: 3px 9px; cursor: pointer; line-height: 1.4;
 }
 .mini:active { background: var(--line-2); }
-.mini.on { color: var(--bg); background: var(--accent); border-color: var(--accent); font-weight: 700; }
+.mini.on { color: var(--on-accent); background: var(--accent); border-color: var(--accent); font-weight: 700; }
 .css-toolbar .fs { margin-left: auto; font-size: 11px; }
 
 /* cursor (crosshair): desliga o scroll pra "escanear" o gráfico, e leitura fixa no topo */
@@ -150,7 +231,7 @@ main { padding: 14px 12px; display: grid; gap: 14px; max-width: 720px; margin: 0
   position: fixed; left: 50%; transform: translateX(-50%);
   top: calc(6px + env(safe-area-inset-top)); z-index: 70;
   max-width: 96vw; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 10px;
-  background: rgba(17,21,29,.95); border: 1px solid var(--line-2); border-radius: 10px;
+  background: var(--glass-card); border: 1px solid var(--line-2); border-radius: 10px;
   padding: 6px 11px; font-family: var(--mono); font-size: 11px; pointer-events: none;
 }
 .css-cursor-read[hidden] { display: none; }
@@ -165,7 +246,7 @@ main { padding: 14px 12px; display: grid; gap: 14px; max-width: 720px; margin: 0
 #rp-live, #fsrp-live { font-size: 10px; letter-spacing: .04em; }
 /* na tela cheia: na faixa de baixo (centralizada pela faixa, não flutua) */
 .css-replay.fs { margin: 0; }
-.css-replay.fs .mini { background: rgba(255,255,255,.05); }
+.css-replay.fs .mini { background: var(--ctrl); }
 
 /* tela cheia: faixa-topo (controles) / gráfico no MEIO / faixa-base (replay).
    Os controles NÃO sobrepõem o gráfico — cada um na sua faixa (enxuta). */
@@ -188,7 +269,7 @@ main { padding: 14px 12px; display: grid; gap: 14px; max-width: 720px; margin: 0
 .chart-fs-inner .css-scroll { height: 100%; border-radius: 0; background: var(--bg); }
 .chart-fs-inner .eq-legend { position: absolute; left: 8px; right: 8px; bottom: 2px; margin: 0; pointer-events: none; }
 .chart-fs-ctrl { flex: none; display: flex; gap: 6px; }
-.chart-fs-ctrl .mini { background: rgba(255,255,255,.05); font-size: 14px; padding: 6px 10px; }
+.chart-fs-ctrl .mini { background: var(--ctrl); font-size: 14px; padding: 6px 10px; }
 
 /* legenda de moedas clicável (isolar linhas) */
 .ccy-legend { display: flex; flex-wrap: wrap; gap: 5px; }
@@ -210,7 +291,7 @@ main { padding: 14px 12px; display: grid; gap: 14px; max-width: 720px; margin: 0
   display: flex; flex-direction: row; align-items: center; gap: 8px;
   flex: 1; min-width: 0;
 }
-.chart-fs-panel .fs-panel-toggle { background: rgba(255,255,255,.05); font-size: 14px; padding: 6px 10px; flex: none; }
+.chart-fs-panel .fs-panel-toggle { background: var(--ctrl); font-size: 14px; padding: 6px 10px; flex: none; }
 .chart-fs-panel .fs-panel-body {
   display: flex; flex-direction: row; align-items: center; flex-wrap: nowrap; gap: 10px;
   min-width: 0; overflow-x: auto; overflow-y: hidden;
@@ -230,7 +311,7 @@ main { padding: 14px 12px; display: grid; gap: 14px; max-width: 720px; margin: 0
   .chart-fs-panel .fs-panel-body { order: 3; flex-basis: 100%; width: 100%; }
 }
 .chart-fs-panel .tf-tabs { flex-wrap: nowrap; flex: none; }
-.chart-fs-panel .tf-tabs button { background: rgba(255,255,255,.05); font-size: 13px; padding: 5px 9px; flex: none; }
+.chart-fs-panel .tf-tabs button { background: var(--ctrl); font-size: 13px; padding: 5px 9px; flex: none; }
 .chart-fs-panel .tf-tabs button.on { background: var(--accent); }
 .chart-fs-panel .ccy-legend.fs {
   flex-wrap: nowrap; flex: none; max-width: none;
@@ -245,7 +326,7 @@ main { padding: 14px 12px; display: grid; gap: 14px; max-width: 720px; margin: 0
   color: var(--dn); background: none; border: 1px solid var(--dn); border-radius: 6px;
   padding: 4px 10px; cursor: pointer;
 }
-.kill.on { color: var(--bg); background: var(--dn); }
+.kill.on { color: var(--on-dn); background: var(--dn); }
 .exec-row { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; padding: 3px 0; }
 .exec-row[hidden] { display: none; }   /* [hidden] sozinho perde pro display:flex */
 .exec-row > label { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--mut); width: 52px; flex: none; }
@@ -254,20 +335,20 @@ main { padding: 14px 12px; display: grid; gap: 14px; max-width: 720px; margin: 0
   background: none; border: 1px solid var(--line-2); border-radius: 6px;
   padding: 4px 8px; cursor: pointer;
 }
-.exec-row .pick.on { color: var(--bg); background: var(--accent); border-color: var(--accent); font-weight: 700; }
+.exec-row .pick.on { color: var(--on-accent); background: var(--accent); border-color: var(--accent); font-weight: 700; }
 .exec-row .num {
-  font-family: var(--mono); font-size: 12px; color: var(--fg); width: 68px;
+  font-family: var(--mono); font-size: 12px; color: var(--text); width: 68px;
   background: none; border: 1px solid var(--line-2); border-radius: 6px; padding: 4px 6px;
 }
 .exec-row .unit { font-family: var(--mono); font-size: 10px; color: var(--mut); margin-right: 4px; }
 .badge-nosl {
   font-family: var(--mono); font-size: 10px; font-weight: 700; letter-spacing: .06em;
-  color: var(--bg); background: var(--dn); border-radius: 4px; padding: 1px 5px;
+  color: var(--on-dn); background: var(--dn); border-radius: 4px; padding: 1px 5px;
 }
 .exec-actions { display: flex; gap: 8px; margin: 10px 0 4px; }
 .exec-actions button {
   flex: 1; padding: 10px; border-radius: 9px; border: 0; cursor: pointer;
-  background: var(--accent); color: var(--bg); font-weight: 700; font-size: 13px;
+  background: var(--accent); color: var(--on-accent); font-weight: 700; font-size: 13px;
 }
 .exec-actions button:disabled { opacity: .35; cursor: default; }
 .exec-actions .ghost { background: none; border: 1px solid var(--line-2); color: var(--dim); }
@@ -315,11 +396,11 @@ main { padding: 14px 12px; display: grid; gap: 14px; max-width: 720px; margin: 0
 .met-table .nd { color: var(--mut); }
 .met-table .gold { color: var(--warn); font-weight: 700; }
 /* fundos de linha: mesmos estados do painel MT5 (candidata forte / alerta suave) */
-tr.met-cand-up td { background: rgba(24, 98, 48, .40); }
-tr.met-cand-dn td { background: rgba(110, 36, 36, .40); }
-tr.met-al-up td   { background: rgba(26, 66, 44, .22); }
-tr.met-al-dn td   { background: rgba(76, 34, 36, .22); }
-tr.met-al-late td { background: rgba(64, 60, 38, .25); }
+tr.met-cand-up td { background: var(--met-cand-up); }
+tr.met-cand-dn td { background: var(--met-cand-dn); }
+tr.met-al-up td   { background: var(--met-al-up); }
+tr.met-al-dn td   { background: var(--met-al-dn); }
+tr.met-al-late td { background: var(--met-al-late); }
 
 /* ---- ATR ---- */
 .atr-table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -328,9 +409,9 @@ tr.met-al-late td { background: rgba(64, 60, 38, .25); }
 .atr-table td { padding: 7px 6px; text-align: right; border-top: 1px solid var(--line); }
 .atr-table td:first-child { text-align: left; font-weight: 700; }
 .badge { display: inline-block; font-size: 10px; font-weight: 700; border-radius: 5px; padding: 2px 6px; }
-.badge.ok { color: var(--up); background: rgba(47,191,113,.12); }
-.badge.aperta { color: var(--warn); background: rgba(224,168,60,.12); }
-.badge.esgot { color: var(--dn); background: rgba(229,72,77,.12); }
+.badge.ok { color: var(--up); background: var(--tint-up); }
+.badge.aperta { color: var(--warn); background: var(--tint-warn); }
+.badge.esgot { color: var(--dn); background: var(--tint-dn); }
 .badge.nd { color: var(--mut); background: var(--line); }
 
 /* ---- Gate de token ---- */
@@ -350,7 +431,7 @@ tr.met-al-late td { background: rgba(64, 60, 38, .25); }
 .gate-box input:focus { border-color: var(--accent); }
 .gate-box button {
   width: 100%; padding: 12px; border-radius: 10px; border: 0;
-  background: var(--accent); color: var(--bg); font-weight: 700; font-size: 14px; cursor: pointer;
+  background: var(--accent); color: var(--on-accent); font-weight: 700; font-size: 14px; cursor: pointer;
 }
 .gate-err { color: var(--dn); min-height: 18px; margin-top: 10px; font-size: 12px; }
 
