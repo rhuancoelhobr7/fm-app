@@ -161,7 +161,7 @@ input bool   InpUseATR   = true; // (legado v2.34 - o original sempre normaliza 
 input double InpScale    = 1.00; // escala (original = 1.00; a box 0.20 ja e a do CSS)
 input double InpBox      = 0.20; // box +/- (LevelCrossValue)
 input double InpScaleMax = 1.00; // escala fixa da janela (+/-): enquadra a box
-input int    InpBars     = 300;  // barras a plotar
+input int    InpBars     = 800;  // barras a plotar (teto; SE_HIST limita o export)
 input ENUM_TIMEFRAMES InpLineTF = PERIOD_CURRENT; // TF das LINHAS
 input bool InpSyncBars = true; // sincronizar linhas com a barra do grafico (backtest)
 input ENUM_TIMEFRAMES InpTF1 = PERIOD_H1;  // painel coluna 1
@@ -1274,7 +1274,13 @@ void OnDeinit(const int reason){ EventKillTimer(); Comment(""); ObjectsDeleteAll
 //| aquecimento, e pedir demais zerava a serie inteira.                |
 //| out achatado: out[c*SE_HIST+j], j=SE_HIST-1 = barra mais NOVA.     |
 //+------------------------------------------------------------------+
-#define SE_HIST 500
+//| SE_HIST anda JUNTO com o InpBars: N = min(InpBars, SE_HIST, ...),  |
+//| entao subir so um dos dois nao muda o que o app recebe. O JSON     |
+//| tem tamanho FIXO em SE_HIST (as barras que faltam vao zeradas e o  |
+//| `cutLeadingEmpty` do app as corta), ~0,5 KB por barra somando os   |
+//| 8 TFs — 800 barras dao ~400 KB por escrita, ~75 KB no fio (o WS    |
+//| do uvicorn usa permessage-deflate, e numero repetido comprime ~5x).|
+#define SE_HIST 800
 
 //+------------------------------------------------------------------+
 //| SE_: quantas barras de SERIE o TF realmente suporta.              |

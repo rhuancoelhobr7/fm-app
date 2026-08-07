@@ -93,9 +93,10 @@ Mapa detalhado (arquivo→funções, tarefa→onde mexer): `docs/ARCHITECTURE.md
 ## Formato dos estados (contrato entre MQL e Python)
 
 - `css_state.json`: `{ts, box, scale_max, tfs:[{tf, good, vals:{USD..NZD},
-  dir:{USD..NZD}, hist:{t:[500 ts], vals:{USD..NZD:[500]}}}]}` — slope TMA
+  dir:{USD..NZD}, hist:{t:[800 ts], vals:{USD..NZD:[800]}}}]}` — slope TMA
   normalizado, barra fechada (kShift=1); TFs = M5/M15/M30 fixos + os 5 do
-  painel (dedup); `hist` são até 500 barras fechadas mais recentes.
+  painel (dedup); `hist` são até 800 barras fechadas mais recentes (tamanho
+  FIXO: o que o TF não tem vai zerado, e o app corta na hora de desenhar).
 - `ifm_state.json`: `{ts, active:{sym,ifm,rank,conf}, gate_rank, gate_conf,
   tfs:[{tf, good, vals:{USD..NZD}} p/ M5..D1], metrics:{vel_k, zvel_n,
   thr:{zs,zvel,cesta}, late_hour, score_cut, by_ccy:{CCY:{zmov, zhist,

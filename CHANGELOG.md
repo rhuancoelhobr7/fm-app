@@ -5,7 +5,34 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
 
 ## [Não lançado]
 
+### Alterado
+- **CSS: 800 barras no gráfico** (era 300 no MT5 e 500 no app). `InpBars`
+  300 → 800 e `SE_HIST` 500 → 800 — os dois **andam juntos**, porque
+  `N = min(InpBars, SE_HIST, profundidade real do TF)`; subir só um não muda
+  nada. O `SE_MaxSeries` segue encolhendo o N nos TFs em que o broker não tem
+  800 + ~112 de aquecimento (MN/W1), então lá continua vindo o que existe.
+  Custo: o `css_state.json` tem tamanho fixo em `SE_HIST` e passa de ~250 KB
+  para ~400 KB por escrita (a cada 2s) — no fio o WS comprime (permessage-
+  deflate, ligado por padrão no uvicorn) e fica em ~75 KB. O pré-carregamento
+  passa a pedir ~940 barras/par/TF, então a primeira sincronia depois de
+  recompilar demora mais. **`InpBars` é input**: gráfico já aberto mantém o 300
+  salvo no template — trocar nas propriedades do indicador ou re-anexar.
+
 ### Adicionado
+- **Modo claro** (o app só tinha o escuro). Botão no topo cicla
+  **auto → claro → escuro**; "auto" segue o sistema (e não grava nada, então
+  continua acompanhando o iOS quando ele vira à noite), os outros dois ficam em
+  `localStorage.fm_theme`. O tema é resolvido num script inline no `<head>`,
+  antes da 1ª pintura — abrir no claro não pisca escuro. O `styles.css` agora é
+  todo por token (`--bg`, `--card`, `--glass`, `--tint-*`, `--met-*`, …): o
+  escuro segue no `:root` (**nada mudou** nele) e o claro só sobrescreve os
+  tokens em `[data-theme="light"]`. As cores das moedas viraram tokens
+  (`--c-USD`…) com jogo próprio no claro — os tons neon do escuro (prata do
+  CHF, ouro do AUD) sumiam no branco; o `app.js` referencia `var(--c-XXX)`,
+  que vale dentro do SVG, então trocar de tema repinta o gráfico na hora.
+  `theme-color` acompanha o tema (barra do Safari). Em PWA instalada no iOS a
+  status bar é fixada no launch (`black-translucent`, texto branco), então o
+  tema claro pinta uma faixa escura só sob o recorte pra ela não sumir.
 - **Execução: % do orçamento como alvo** (`tp_pct`, linha "% ORÇ." no card de
   execução; atalhos 25/50/75/100 + campo livre 1..100). Com `tp_mode=atr` o TP
   passa a ser `saldo do orçamento × tp_pct/100` em cada par — dá pra buscar um

@@ -5,11 +5,12 @@
 
 const $ = (id) => document.getElementById(id);
 const CCY_ORDER = ["USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD"];
-/* mesmas cores das linhas no indicador MT5 (identidade visual) */
-const CCY_COLORS = {
-  USD: "#32e132", EUR: "#1e90ff", GBP: "#ff4a4a", JPY: "#ff4aff",
-  CHF: "#c0c0c0", CAD: "#ffa500", AUD: "#ffd700", NZD: "#00e5e5",
-};
+/* Cores das moedas: os valores moram no styles.css (`--c-USD`…), um jogo por
+   tema — no claro os tons neon do escuro somem no branco. Aqui só os tokens:
+   var() vale tanto em style inline quanto em atributo de SVG inline, então a
+   troca de tema repinta as linhas do gráfico sem re-render. */
+const CCY_COLORS = Object.fromEntries(
+  ["USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD"].map((c) => [c, `var(--c-${c})`]));
 
 let token = localStorage.getItem("app_token") || "";
 let ws = null;
@@ -20,6 +21,47 @@ let metTf = localStorage.getItem("met_tf") || "M30";
 let last = null;
 let accId = localStorage.getItem("acc_id") || "";   // conta MT5 selecionada
 let accounts = [];
+
+/* ---------- tema ---------- */
+/* 3 estados no mesmo botão: auto (segue o sistema) → claro → escuro → auto.
+   Em "auto" a chave sai do localStorage — assim o sistema volta a mandar, em
+   vez de congelar o valor de hoje. O <head> já resolveu o tema inicial; aqui
+   só o ciclo, o ícone e a cor da barra do navegador. */
+const THEMES = ["auto", "light", "dark"];
+/* emoji (com VS16) em vez de glifo mono: ☀/☾ caem em fonte de símbolo e saem
+   minúsculos e desalinhados em parte dos aparelhos */
+const THEME_UI = {
+  auto: ["🌗", "automático (segue o sistema)"],
+  light: ["☀️", "claro"],
+  dark: ["🌙", "escuro"],
+};
+const sysLight = window.matchMedia("(prefers-color-scheme: light)");
+let theme = localStorage.getItem("fm_theme") || "auto";
+if (!THEMES.includes(theme)) theme = "auto";
+
+function applyTheme() {
+  const eff = theme === "auto" ? (sysLight.matches ? "light" : "dark") : theme;
+  document.documentElement.dataset.theme = eff;
+  /* a meta theme-color sai do próprio token: o CSS é a fonte única das cores */
+  const bg = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
+  if (bg) $("meta-theme").setAttribute("content", bg);
+  const [icon, label] = THEME_UI[theme];
+  $("theme-btn").textContent = icon;
+  $("theme-btn").title = `tema: ${label} — toque p/ trocar`;
+}
+
+function cycleTheme() {
+  theme = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length];
+  if (theme === "auto") localStorage.removeItem("fm_theme");
+  else localStorage.setItem("fm_theme", theme);
+  applyTheme();
+}
+
+function initTheme() {
+  $("theme-btn").addEventListener("click", cycleTheme);
+  sysLight.addEventListener("change", () => { if (theme === "auto") applyTheme(); });
+  applyTheme();
+}
 
 /* ---------- gate ---------- */
 async function tryToken(t) {
@@ -320,7 +362,7 @@ function cssChart(hist, box, smax, tfName, opts = {}) {
   return `
     <div class="css-scroll${cssCursorOn ? " cursoron" : ""}" id="${sid}">
       <svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
-        <rect x="0" y="${yB0}" width="${W}" height="${(yB1 - yB0).toFixed(1)}" fill="rgba(124,133,152,.13)"/>
+        <rect x="0" y="${yB0}" width="${W}" height="${(yB1 - yB0).toFixed(1)}" fill="var(--boxzone)"/>
         <line x1="0" y1="${yB0}" x2="${W}" y2="${yB0}" stroke="var(--line-2)" stroke-dasharray="3 3"/>
         <line x1="0" y1="${yB1}" x2="${W}" y2="${yB1}" stroke="var(--line-2)" stroke-dasharray="3 3"/>
         <line x1="0" y1="${yMid}" x2="${W}" y2="${yMid}" stroke="var(--line-2)"/>
@@ -1088,6 +1130,7 @@ async function initExec() {
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
 
 (async () => {
+  initTheme();   // antes do gate: vale também na tela do token
   if (token && (await tryToken(token).catch(() => false))) { await initAccounts(); connect(); initExec(); initCssControls(); }
   else showGate();
 })();

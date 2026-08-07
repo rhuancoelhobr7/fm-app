@@ -5,8 +5,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="theme-color" content="#0b0e13">
+<meta name="theme-color" content="#0b0e13" id="meta-theme">
 <title>FM App</title>
+<!-- tema resolvido ANTES do css/1ª pintura: sem flash de escuro ao abrir no claro.
+     Fica inline de propósito (o app.js carrega no fim do body). -->
+<script>
+(function () {
+  var pref = "auto";
+  try { pref = localStorage.getItem("fm_theme") || "auto"; } catch (e) {}
+  var dark = pref === "dark" || (pref !== "light" && !matchMedia("(prefers-color-scheme: light)").matches);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+})();
+</script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="stylesheet" href="styles.css">
@@ -16,6 +26,7 @@
 <header class="topbar">
   <div class="brand">FM<span>APP</span></div>
   <div class="top-right">
+    <button class="theme-btn" id="theme-btn" title="tema"></button>
     <select class="acc-select" id="acc-select" hidden></select>
     <div class="conn" id="conn"><span class="dot"></span><span id="conn-txt">conectando…</span></div>
   </div>

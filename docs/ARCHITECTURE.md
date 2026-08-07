@@ -26,13 +26,14 @@ Execução (fase 3):  app.js ─POST /api/exec/*─► exec_bridge.py ─arquivo
 | Adicionar/alterar um campo exportado | o `SE_Export*` do `.mq5` **+** o mock em `backend/mock/` **+** o contrato no `CLAUDE.md` **+** o `render*` no `frontend/app.js` |
 | Mudar cadência de export | inputs `InpRefreshSec`/`InpPeriodSec` nos `.mq5`; do lado do backend, `_WS_POLL_S`/`_WS_HEARTBEAT_S` em `main.py` |
 | Como o gráfico de linhas do CSS desenha | `cssChart()` em `app.js` (escala=`cssPxPerBar`, margem=`cssShiftPx`, separadores: intraday = gap + virada do dia operacional com domingo→segunda, rótulo em `dSrv`; D1/W1=mês, MN=ano via `dOp`; `cutLeadingEmpty` corta as barras sem histórico e `chartOrEmpty` troca o gráfico pela mensagem quando o TF não tem série) |
-| Quantas barras o app mostra num TF | `InpBars` (teto) e `SE_MaxSeries` (piso real do broker) no `..._EXP.mq5`; `SE_HIST=500` é o teto do JSON |
+| Quantas barras o app mostra num TF | `InpBars` (teto) e `SE_MaxSeries` (piso real do broker) no `..._EXP.mq5`; `SE_HIST=800` é o teto do JSON. **Os dois andam juntos** (`N = min(InpBars, SE_HIST, profundidade)`): subir só um não muda nada |
 | Horários / fuso (Cuiabá) | helpers `dSrv`/`dReal`/`dOp`/`hmSrv`/`hmReal` no topo de `app.js`; `srvShift` é recalculado em `render()` |
 | Painel de conta / posições | `renderAccount()` (front); dados de `mt5_client._read_account_file()` ← `AccountExport.mq5` |
 | Fechados do dia / cestas / equity | `backend/app/day.py` (`group_baskets`, `_closed_today`, `equity_sample`) + `renderDay()` |
 | Painel MÉTRICAS-Z (IFM) | export: `SE_MetricsJson()` em `IFM_EXP.mq5` (espelha `RenderMetrics`); front: `renderMetrics()` |
 | Execução de cesta / travas | `exec_bridge.py` (kill/gates/protocolo) **+** `OrderBridge.mq5` (`DoPlan`/`DoExecute`/`DoClose`) **+** UI em `app.js` (`doPlan`/`confirmExecute`/`doClose`) |
 | Alvo (orçamento ATR × % dele × pips manuais) / SL opcional | campos `tp_mode`/`tp_pct`/`tp_pips`/`sl` do request: `exec_bridge.plan` (valida) → `DoPlan` no `OrderBridge.mq5` (1ª passada do alvo: `tpPips = saldo × tp_pct/100`; `useSL` zera o SL) → pickers `renderExecPickers`/`numRow` e rótulo `alvoTxt` em `renderPlan`/`confirmExecute` |
+| Cores / tema claro-escuro | tokens no topo do `frontend/styles.css` (`:root` = escuro, `[data-theme="light"]` = claro); ciclo do botão em `applyTheme`/`cycleTheme`/`initTheme` no `app.js`; resolução inicial no script inline do `<head>` do `index.html`. Cor nova? **crie um token nos dois blocos**, não escreva hex na regra |
 | Nova rota HTTP/WS | `backend/app/main.py` |
 | Staleness (idade "DESATUALIZADO") | `config.py` (`stale_*`) + `state_reader.py` |
 | Frequência/flicker de re-render no app | `scheduleRender()` (throttle) e a montagem de `sig` em `render()` |
@@ -78,14 +79,19 @@ Ordem no arquivo: gate/token → WebSocket (`connect`) → helpers de tempo (fus
   em pips e % do orçamento —, montadas uma vez pra não perder o foco), `doPlan`,
   `renderPlan` (+`alvoTxt`), `confirmExecute` (confirmação extra quando é sem SL),
   `doClose`, `toggleKill`, `initExec`.
-- **`index.html`/`styles.css`**: markup dos cards + estilos; `sw.js`: cache do shell (bump por versão).
+- **Tema**: `initTheme`/`applyTheme`/`cycleTheme` (auto→claro→escuro, `fm_theme`
+  no localStorage; "auto" apaga a chave e segue o `matchMedia`). O `<head>` já
+  põe o `data-theme` antes da 1ª pintura; o `applyTheme` só repinta o ícone e a
+  meta `theme-color` (lida do token `--bg`, pra não duplicar cor no JS).
+- **`index.html`/`styles.css`**: markup dos cards + estilos (**todos por token**,
+  ver a linha "Cores / tema" na tabela acima); `sw.js`: cache do shell (bump por versão).
 
 ## MQL5 (`mql5/`) — funções-chave
 
 Arquivos grandes; procure pela **função** (nomes estáveis) em vez de rolar.
 
 - **`Include/StateExport.mqh`** — helper compartilhado: `SE_Num`, `SE_JsonEsc`, `SE_TfName`, `SE_Head`, `SE_WriteJson` (grava atômico tmp+FileMove).
-- **`Indicators/CurrencySlopeStrength_v2_35_EXP.mq5`** (~1500 l) — CSS. Núcleo v2.35 = fórmula ORIGINAL do CSS (LWMA 21 + ATR 100 True Range estilo MT4, `slope=(tma-prev)/atr`, sem dividir pelo preço) em `PairSlopes`; `ComputeAt` (força/TF, kShift) agrega os slopes e passa por `NormVal` (escala/clamp). Export: `SE_ComputeSeries` (hist até 500 barras; chama o próprio `PairSlopes`, e `SE_MaxSeries` encolhe o N até caber na profundidade real do TF — sem isso, no MN/TF alto o aquecimento de ~112 barras derrubava todos os pares e a série saía vazia), `SE_ExportCSS` (`gExportLive` faz cada TF usar a barra atual, independe do gráfico), `SE_Preload` (pré-carrega o histórico dos 28 pares nos TFs usados; resolve o MN/TF alto não popular fora do gráfico daquele TF), `OnTimer` (preload + export a cada 2s). `InpIgnoreFuture=true` (LWMA anti-repaint) por padrão; `false` volta à TMA centrada.
+- **`Indicators/CurrencySlopeStrength_v2_35_EXP.mq5`** (~1500 l) — CSS. Núcleo v2.35 = fórmula ORIGINAL do CSS (LWMA 21 + ATR 100 True Range estilo MT4, `slope=(tma-prev)/atr`, sem dividir pelo preço) em `PairSlopes`; `ComputeAt` (força/TF, kShift) agrega os slopes e passa por `NormVal` (escala/clamp). Export: `SE_ComputeSeries` (hist até 800 barras; chama o próprio `PairSlopes`, e `SE_MaxSeries` encolhe o N até caber na profundidade real do TF — sem isso, no MN/TF alto o aquecimento de ~112 barras derrubava todos os pares e a série saía vazia), `SE_ExportCSS` (`gExportLive` faz cada TF usar a barra atual, independe do gráfico), `SE_Preload` (pré-carrega o histórico dos 28 pares nos TFs usados; resolve o MN/TF alto não popular fora do gráfico daquele TF), `OnTimer` (preload + export a cada 2s). `InpIgnoreFuture=true` (LWMA anti-repaint) por padrão; `false` volta à TMA centrada.
 - **`Indicators/IFM_EXP.mq5`** (~2600 l) — IFM. `ComputeCurrencyStrength` (força), `MetRebuild` (anel de métricas, pesado), `RenderMetrics` (painel no gráfico), `SE_MetricsJson` (export MÉTRICAS-Z, espelha o render), `SE_ExportIFM` (força M5..D1 + métricas).
 - **`Indicators/ATR_Orcamento_EXP.mq5`** (~420 l) — ATR. `BuildAll28` (auto-descobre os 28 pares), `IsG8Pair` (filtro `CURRENCY_BASE/PROFIT` **+** nome do símbolo — a declaração sozinha deixa passar CFD de cripto declarado com a moeda de margem, que pela dedup ainda tomava a vaga do par real; vale nos dois caminhos, auto e `InpSymbols` manual, e no símbolo do gráfico), `ComputeBudget` (orçamento/pips), `SE_ExportATR`. Default: 28 pares, D1.
 - **`Services/AccountExport.mq5`** — serviço (sem gráfico): `ExportAccount`, `PositionsJson`, `ClosedTodayJson` → `account_state.json` a cada 1s.
