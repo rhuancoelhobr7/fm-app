@@ -1299,18 +1299,49 @@ void OnDeinit(const int reason){ EventKillTimer(); Comment(""); ObjectsDeleteAll
 //| fora da conta: o PairSlopes ja os descartaria, e incluir um zero   |
 //| derrubaria N pra todo mundo. Retorna 0 se ninguem tem historico.   |
 //+------------------------------------------------------------------+
-int SE_MaxSeries(ENUM_TIMEFRAMES rtf)
+//| limP (saida) = indice do par que ditou o teto, ou -1 se ninguem   |
+//| tem historico. E o unico jeito de responder "por que o app esta    |
+//| com 300 barras": o culpado e sempre UM par, o mais curto do        |
+//| momento — ver SE_LogN.                                             |
+int SE_MaxSeries(ENUM_TIMEFRAMES rtf, int &limP)
 {
    int warm = SunPad(rtf) + 12 + InpATRPeriod;   // exigencia fixa do PairSlopes
    int lim  = INT_MAX;
+   limP = -1;
    for(int p = 0; p < gPairsN; p++)
    {
       int bars = (int)SeriesInfoInteger(gPair[p], rtf, SERIES_BARS_COUNT);
       int depth = bars - warm - 2;               // -2 = folga (barra nova entre chamadas)
       if(depth < 2) continue;                    // par sem historico util p/ este TF
-      if(depth < lim) lim = depth;
+      if(depth < lim) { lim = depth; limP = p; }
    }
    return (lim == INT_MAX) ? 0 : lim;
+}
+
+//+------------------------------------------------------------------+
+//| SE_: avisa no log quando o comprimento da serie de um TF MUDA.    |
+//| Sem isto, "o app mostra 600 barras e daqui a pouco 300" nao tem   |
+//| como ser diagnosticado — o N sai do par mais curto do momento, e   |
+//| qual par e esse muda conforme o MT5 carrega/descarta historico.    |
+//| So imprime na mudanca (nao polui o log a cada 2s).                 |
+//+------------------------------------------------------------------+
+void SE_LogN(ENUM_TIMEFRAMES rtf, int n, int limP)
+{
+   static int lastTf[16], lastN[16], nSlot = 0;
+   int s = -1;
+   for(int i = 0; i < nSlot; i++) if(lastTf[i] == (int)rtf) { s = i; break; }
+   if(s < 0)
+   {
+      if(nSlot >= 16) return;
+      s = nSlot++; lastTf[s] = (int)rtf; lastN[s] = -1;
+   }
+   if(lastN[s] == n) return;
+   lastN[s] = n;
+   string who = "InpBars/SE_HIST";
+   if(limP >= 0 && limP < gPairsN)
+      who = gPair[limP] + " com " +
+            IntegerToString((int)SeriesInfoInteger(gPair[limP], rtf, SERIES_BARS_COUNT)) + " barras";
+   PrintFormat("CSS export %s: serie = %d barras (teto: %s)", SE_TfName(rtf), n, who);
 }
 
 int SE_ComputeSeries(ENUM_TIMEFRAMES tf, double &out[], long &tt[])
@@ -1325,8 +1356,10 @@ int SE_ComputeSeries(ENUM_TIMEFRAMES tf, double &out[], long &tt[])
    ENUM_TIMEFRAMES rtf = Rtf(tf);
    int k0 = InpExportLive ? 0 : 1;   // 0 = barra viva (live), 1 = ultima fechada
 
-   int maxN = SE_MaxSeries(rtf) - k0;             // profundidade real do TF
-   if(N > maxN) N = maxN;
+   int limP = -1;
+   int maxN = SE_MaxSeries(rtf, limP) - k0;       // profundidade real do TF
+   if(N > maxN) N = maxN; else limP = -1;         // -1 = quem limitou foi o InpBars
+   SE_LogN(rtf, N, limP);
    if(N < 2) return 0;                            // historico ainda nao baixado
 
    int good = 0;
@@ -1445,10 +1478,29 @@ void SE_ExportCSS()
 //| vem com poucas barras e o par/moeda e pulado ("2+ moedas nao       |
 //| carregam"). CopyRates aqui dispara o download em background e      |
 //| retorna na hora (nao bloqueia); rodando no timer, em poucos ciclos |
-//| tudo sincroniza. Depois de sincronizado, so faz o check barato e   |
-//| nao pede mais nada (self-limiting). Ao trocar de TF, o novo TF     |
-//| entra pela lista e re-aquece sozinho.                              |
+//| tudo sincroniza. Ao trocar de TF, o novo TF entra pela lista e     |
+//| re-aquece sozinho.                                                 |
+//|                                                                    |
+//| PARADA (o que fazia a serie oscilar): SERIES_SYNCHRONIZED diz que  |
+//| o que esta CARREGADO bate com o servidor — nao que o terminal      |
+//| tenha `want` barras. Desistir nele deixava o par parado na         |
+//| profundidade que ja tinha; como o SE_MaxSeries usa o MENOR         |
+//| historico entre os 28 pares, um unico par raso derrubava a serie   |
+//| inteira, e o numero pulava (300/600/800) conforme o MT5 carregava  |
+//| e descartava timeseries de fundo. Com InpBars=300 isso nao         |
+//| aparecia: o teto era o proprio InpBars, quase sempre abaixo da     |
+//| profundidade real. Agora a parada e por PROFUNDIDADE (chegou em    |
+//| `want`) e, pra TF que o broker nao cobre (MN/W1), por PLATO:       |
+//| sincronizado e sem crescer por SE_PRE_GIVEUP ciclos. Se o terminal |
+//| descartar o historico depois, o contador cai e o par re-aquece.    |
 //+------------------------------------------------------------------+
+#define SE_PRE_GIVEUP 10   // ciclos (~20s no timer de 2s) sem crescer = desiste
+
+int gPreTf[];     // TF que ocupava o slot na ultima passada (o slot 0 e mutavel)
+int gPreBars[];   // maior BARS_COUNT ja visto naquele (par, slot)
+int gPreStill[];  // ciclos seguidos sincronizado e SEM crescer
+int gPreDone[];   // 1 = alvo atingido ou broker sem mais fundo: para de pedir
+
 void SE_Preload()
 {
    if(gPairsN<1) return;
@@ -1461,6 +1513,15 @@ void SE_Preload()
    // sumindo do calculo — e a moeda dele aparece diluida no app.
    int want = InpBars + 1 + 12 + InpATRPeriod + (int)MathMax(InpMAPeriod,21) + 8;
 
+   int need = 9*gPairsN;
+   if(ArraySize(gPreBars) != need)
+   {
+      ArrayResize(gPreTf,   need); ArrayInitialize(gPreTf,   0);
+      ArrayResize(gPreBars, need); ArrayInitialize(gPreBars, 0);
+      ArrayResize(gPreStill,need); ArrayInitialize(gPreStill,0);
+      ArrayResize(gPreDone, need); ArrayInitialize(gPreDone, 0);
+   }
+
    for(int t=0;t<9;t++)
    {
       ENUM_TIMEFRAMES tf=tfs[t];
@@ -1468,8 +1529,25 @@ void SE_Preload()
       if(dup) continue;
       for(int p=0;p<gPairsN;p++)
       {
-         // ja sincronizado com o servidor => historico completo disponivel; pula.
-         if(SeriesInfoInteger(gPair[p],tf,SERIES_SYNCHRONIZED)) continue;
+         int ix = t*gPairsN + p;
+         // o slot 0 e o gLineTF (mutavel pelos botoes TF-/TF+): trocou => zera
+         if(gPreTf[ix] != (int)tf)
+         { gPreTf[ix]=(int)tf; gPreBars[ix]=0; gPreStill[ix]=0; gPreDone[ix]=0; }
+
+         int have = (int)SeriesInfoInteger(gPair[p],tf,SERIES_BARS_COUNT);
+         // encolheu => o terminal descartou a timeseries; re-aquece este par
+         if(have < gPreBars[ix])
+         { gPreBars[ix]=have; gPreStill[ix]=0; gPreDone[ix]=0; }
+         if(have >= want)                      // alvo coberto: nada a pedir
+         { gPreBars[ix]=have; gPreDone[ix]=1; continue; }
+         if(gPreDone[ix]) continue;            // broker nao tem mais fundo
+
+         if(have > gPreBars[ix])               // ainda esta baixando: segue
+         { gPreBars[ix]=have; gPreStill[ix]=0; }
+         else if(SeriesInfoInteger(gPair[p],tf,SERIES_SYNCHRONIZED)
+                 && ++gPreStill[ix] >= SE_PRE_GIVEUP)
+         { gPreDone[ix]=1; continue; }         // plato: e tudo que o broker tem
+
          MqlRates rr[];
          CopyRates(gPair[p],tf,0,want,rr);   // dispara o download; nao bloqueia
       }
