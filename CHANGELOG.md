@@ -5,6 +5,26 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
 
 ## [Não lançado]
 
+### Corrigido
+- **CSS: comprimento da série oscilando (800 → 600 → 300 e de volta)**. O
+  `SE_MaxSeries` corta o N pelo **menor** histórico entre os 28 pares, e o
+  `SE_Preload` desistia de um par assim que ele reportava
+  `SERIES_SYNCHRONIZED` — que só diz que o *carregado* bate com o servidor,
+  não que o terminal tenha as ~940 barras do alvo. Resultado: pares ficavam
+  parados na profundidade que já tinham, e um único par raso derrubava a
+  série inteira; o número pulava conforme o MT5 carregava e descartava
+  timeseries de fundo. Com `InpBars=300` isso não aparecia (o teto era o
+  próprio `InpBars`, quase sempre abaixo da profundidade real) — subir pra
+  800 só expôs o problema. Agora o pré-carregador para por **profundidade**
+  atingida; pra TF que o broker não cobre (MN/W1) para por **platô**
+  (sincronizado e sem crescer por ~20s); e se o terminal descartar a
+  timeseries, o par **re-aquece** sozinho. Nenhuma fórmula tocada — só
+  quando o histórico é pedido.
+- **CSS: diagnóstico do comprimento no log**. `SE_LogN` imprime
+  `CSS export H4: serie = 800 barras (teto: EURNZD com 914 barras)` **a cada
+  mudança** do N (não a cada export). Antes não havia como saber qual par
+  estava segurando a série.
+
 ### Alterado
 - **CSS: 800 barras no gráfico** (era 300 no MT5 e 500 no app). `InpBars`
   300 → 800 e `SE_HIST` 500 → 800 — os dois **andam juntos**, porque
