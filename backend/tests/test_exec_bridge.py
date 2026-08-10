@@ -51,6 +51,28 @@ def test_exposicao_ignora_nao_g8(bridge, monkeypatch):
     assert exec_bridge.open_pairs_of_ccy(pos, "USD") == 1
 
 
+def test_plan_recusa_perna_nao_g8(bridge, monkeypatch):
+    """Checagem cruzada: plano do EA com cripto dentro não vira ordem."""
+    def fake_wait(files_dir, rid, timeout=1.0):
+        return {"id": rid, "ok": True, "stage": "plan",
+                "plan": {"legs": [{"sym": "EURJPY"}, {"sym": "BTCJPY.nx"}]}}
+
+    monkeypatch.setattr(exec_bridge, "_wait_result", fake_wait)
+    r = exec_bridge.plan("main", "JPY", "sell", 2, 1, "D1")
+    assert r["ok"] is False and "fora do universo G8" in r["error"]
+    assert "BTCJPY.nx" in r["error"]
+
+
+def test_plan_aceita_cesta_g8(bridge, monkeypatch):
+    """E não estorva o caminho feliz."""
+    def fake_wait(files_dir, rid, timeout=1.0):
+        return {"id": rid, "ok": True, "stage": "plan",
+                "plan": {"legs": [{"sym": "EURJPY"}, {"sym": "GBPJPY.m"}]}}
+
+    monkeypatch.setattr(exec_bridge, "_wait_result", fake_wait)
+    assert exec_bridge.plan("main", "JPY", "sell", 2, 1, "D1")["ok"] is True
+
+
 def test_conta_desconhecida(bridge):
     r = exec_bridge.plan("nao_existe", "NZD", "sell", 2, 1, "D1")
     assert r["ok"] is False and "desconhecida" in r["error"]

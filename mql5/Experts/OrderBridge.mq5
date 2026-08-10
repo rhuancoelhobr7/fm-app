@@ -204,6 +204,27 @@ void Fail(const string id, const string stage, const string msg)
 }
 
 //+------------------------------------------------------------------+
+//| Universo negociável: par G8 x G8 E marcado como forex pelo broker.|
+//| Único ponto que responde "o app pode tocar neste símbolo?" — os   |
+//| quatro caminhos que chegam numa ordem passam por aqui. Cripto     |
+//| (BTCJPY), metal (XAUUSD), índice e ação nunca passam.             |
+//| Espelha day.CCY8/pair_currencies do backend.                      |
+//+------------------------------------------------------------------+
+bool IsFxG8(const string sym, int &bi, int &qi)
+{
+   bi = -1; qi = -1;
+   long mode = 0;
+   if(!SymbolInfoInteger(sym, SYMBOL_TRADE_CALC_MODE, mode)) return false;
+   // só forex; cripto/CFD/futuro têm calc mode próprio
+   if(mode != SYMBOL_CALC_MODE_FOREX && mode != SYMBOL_CALC_MODE_FOREX_NO_LEVERAGE)
+      return false;
+   string b = SymbolInfoString(sym, SYMBOL_CURRENCY_BASE);
+   string q = SymbolInfoString(sym, SYMBOL_CURRENCY_PROFIT);
+   for(int c = 0; c < 8; c++) { if(CUR[c] == b) bi = c; if(CUR[c] == q) qi = c; }
+   return (bi >= 0 && qi >= 0 && bi != qi);
+}
+
+//+------------------------------------------------------------------+
 //| Pares da moeda no Market Watch (G8 x G8, dedup)                  |
 //+------------------------------------------------------------------+
 int BuildPairs(const string ccy, string &syms[], int &sides[], const string dir)
@@ -215,11 +236,10 @@ int BuildPairs(const string ccy, string &syms[], int &sides[], const string dir)
    for(int s = 0; s < total; s++)
    {
       string sym = SymbolName(s, false);
+      int bi, qi;
+      if(!IsFxG8(sym, bi, qi)) continue;
       string b = SymbolInfoString(sym, SYMBOL_CURRENCY_BASE);
       string q = SymbolInfoString(sym, SYMBOL_CURRENCY_PROFIT);
-      int bi = -1, qi = -1;
-      for(int c = 0; c < 8; c++) { if(CUR[c] == b) bi = c; if(CUR[c] == q) qi = c; }
-      if(bi < 0 || qi < 0 || bi == qi) continue;
       if(b != ccy && q != ccy) continue;
       int key = (bi < qi) ? bi * 8 + qi : qi * 8 + bi;
       if(seen[key]) continue;
@@ -243,9 +263,11 @@ int OpenPairsOfCcy(const string ccy)
       ulong t = PositionGetTicket(i);
       if(t == 0) continue;
       string sym = PositionGetString(POSITION_SYMBOL);
-      string b = SymbolInfoString(sym, SYMBOL_CURRENCY_BASE);
-      string q = SymbolInfoString(sym, SYMBOL_CURRENCY_PROFIT);
-      if(b == ccy || q == ccy) n++;
+      int bi, qi;
+      // um BTCJPY/XAUUSD aberto não é par da moeda: sem isto ele sozinho
+      // podia estourar InpMaxOpenPairsPerCcy e barrar uma cesta legítima
+      if(!IsFxG8(sym, bi, qi)) continue;
+      if(CUR[bi] == ccy || CUR[qi] == ccy) n++;
    }
    return n;
 }
@@ -416,6 +438,16 @@ void DoExecute(const string id)
    { Fail(id, "execute", StringFormat("exposição: já há %d posições em pares de %s (máx %d)",
                                       openPairs, gPlanCcy, InpMaxOpenPairsPerCcy)); return; }
    if(!TerminalInfoInteger(TERMINAL_TRADE_ALLOWED)) { Fail(id, "execute", "AutoTrading desligado no terminal"); return; }
+   // trava final: revalida CADA perna imediatamente antes de mandar ordem.
+   // BuildPairs já filtrou na montagem, mas é aqui que a ordem nasce — e é
+   // tudo ou nada: plano com não-FX dentro está corrompido, não executa em
+   // parte. Nenhum símbolo fora do universo vira ordem por caminho nenhum.
+   for(int i = 0; i < gPlanN; i++)
+   {
+      int bi, qi;
+      if(!IsFxG8(gLegSym[i], bi, qi))
+      { Fail(id, "execute", "perna fora do universo FX G8: " + gLegSym[i]); return; }
+   }
 
    gTrade.SetExpertMagicNumber(InpMagic);
    gTrade.SetDeviationInPoints(InpDeviationPts);
@@ -460,9 +492,9 @@ void DoClose(const string id)
       if(t == 0) continue;
       if(PositionGetInteger(POSITION_MAGIC) != InpMagic) continue;   // só ordens do app
       string sym = PositionGetString(POSITION_SYMBOL);
-      string b = SymbolInfoString(sym, SYMBOL_CURRENCY_BASE);
-      string q = SymbolInfoString(sym, SYMBOL_CURRENCY_PROFIT);
-      if(b != ccy && q != ccy) continue;
+      int bi, qi;
+      if(!IsFxG8(sym, bi, qi)) continue;                             // e só FX G8
+      if(CUR[bi] != ccy && CUR[qi] != ccy) continue;
       if(gTrade.PositionClose(t)) closed++; else failed++;
    }
    WriteResult("{" + SE_Head() + ",\"id\":\"" + SE_JsonEsc(id) + "\",\"ok\":" + (failed == 0 ? "true" : "false") +

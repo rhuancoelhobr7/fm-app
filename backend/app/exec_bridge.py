@@ -133,6 +133,28 @@ def open_pairs_of_ccy(positions: list[dict[str, Any]], ccy: str) -> int:
     return n
 
 
+def _non_fx_legs(result: Any) -> list[str]:
+    """Pernas do plano fora do universo G8 — checagem cruzada backend × EA.
+
+    O EA já recusa não-G8 ao montar e de novo antes de cada ordem, mas as
+    duas bases são separadas (e o .ex5 em uso pode ser mais velho que este
+    código). Se um plano chegar aqui com cripto/metal dentro, ele morre no
+    backend em vez de virar ordem.
+    """
+    if not isinstance(result, dict):
+        return []
+    plan_blk = result.get("plan")
+    legs = plan_blk.get("legs") if isinstance(plan_blk, dict) else None
+    if not isinstance(legs, list):
+        return []
+    bad = []
+    for leg in legs:
+        sym = str(leg.get("sym", "")) if isinstance(leg, dict) else ""
+        if pair_currencies(sym) is None:
+            bad.append(sym or "?")
+    return bad
+
+
 # ---------------- ações ----------------
 
 def status(account_id: str | None = None) -> dict[str, Any]:
@@ -198,7 +220,12 @@ def plan(account_id: str, ccy: str, direction: str, rr: float, risk_pct: float, 
     else:
         fields["tp_pct"] = f"{tp_pct:.1f}"
     rid = _write_request(files_dir, fields)
-    return _wait_result(files_dir, rid)
+    res = _wait_result(files_dir, rid)
+    bad = _non_fx_legs(res)
+    if bad:
+        return {"ok": False, "stage": "plan",
+                "error": "plano recusado: perna fora do universo G8 — " + ", ".join(bad)}
+    return res
 
 
 def execute(account_id: str, plan_id: str, positions: list[dict[str, Any]], ccy: str) -> dict[str, Any]:

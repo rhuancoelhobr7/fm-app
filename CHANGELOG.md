@@ -5,6 +5,19 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
 
 ## [Não lançado]
 
+### Segurança
+- **Trava G8 na EXECUÇÃO** (`OrderBridge.mq5`). O filtro G8 já existia nas
+  cestas e na exposição do backend, mas o EA — que é quem manda a ordem —
+  só filtrava ao montar (`BuildPairs`), e por `CURRENCY_BASE/PROFIT`. Novo
+  `IsFxG8()` exige par G8 x G8 **e** `SYMBOL_TRADE_CALC_MODE` de forex, e
+  agora governa os quatro caminhos: `BuildPairs`, `OpenPairsOfCcy` (um
+  BTCJPY aberto consumia cota de JPY e podia barrar cesta legítima),
+  `DoClose` e — trava final — `DoExecute`, que revalida **cada perna** logo
+  antes da ordem e recusa o plano inteiro se qualquer uma falhar. Do lado
+  Python, `plan()` recusa plano cujo `legs` traga símbolo não-G8 (checagem
+  cruzada: as duas bases são separadas e o `.ex5` em uso pode ser mais
+  velho que o código). **Recompilar/re-anexar o EA.**
+
 ### Corrigido
 - **CSS: comprimento da série oscilando (800 → 600 → 300 e de volta)**. O
   `SE_MaxSeries` corta o N pelo **menor** histórico entre os 28 pares, e o
