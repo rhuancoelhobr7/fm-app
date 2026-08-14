@@ -1,0 +1,172 @@
+#!/usr/bin/env bash
+# FM App — prepara MAIS UM terminal MT5 (uma conta a mais no seletor do app).
+#
+# Este e o caminho recomendado pra multi-conta (docs/setup.md §3b): um terminal
+# por conta, cada um no seu prefixo Wine, todos exportando ao mesmo tempo — a
+# troca no app e instantanea, sem reiniciar nada.
+#
+#   deploy/mt5-add-account.sh brokerB "Broker B - 7788990"
+#
+# O que faz, sozinho:
+#   1. cria o prefixo Wine ~/.wine-<id> (isolado do seu MT5 atual)
+#   2. instala o MT5 nele (baixa o mt5setup.exe se preciso) — janela do
+#      instalador: aceite o caminho padrao C:\Program Files\MetaTrader 5
+#   3. copia os .mq5/.mqh deste repo pro MQL5/ do prefixo novo
+#   4. compila os 5 (MetaEditor, um por vez — dois juntos colidem)
+#   5. acrescenta a conta no backend/accounts.json (sem tocar nas existentes)
+#   6. deixa o terminal subindo sozinho (autostart do desktop ou systemd)
+#
+# O que continua na sua mao (e GUI, nao tem como automatizar direito):
+#   - logar na corretora, marcando "salvar senha"
+#   - anexar os 3 _EXP num grafico + iniciar o servico AccountExport
+#     (+ o EA OrderBridge, se for executar ordens nessa conta)
+#
+# Variaveis:
+#   FM_PREFIX=/caminho     prefixo Wine (default ~/.wine-<id>)
+#   FM_INSTALLER=/x.exe    instalador local (default: baixa o oficial)
+#   FM_AUTOSTART=desktop|systemd|headless|none   (default: detecta)
+#   SKIP_INSTALL=1         pula o passo 2 (o MT5 ja esta no prefixo)
+#   SKIP_COMPILE=1         pula o passo 4
+set -euo pipefail
+
+ID="${1:-}"
+[ -n "$ID" ] || { sed -n '3,12p' "$0"; exit 1; }
+case "$ID" in *[!a-zA-Z0-9_-]*) echo "id invalido: use so letras/numeros/-/_" >&2; exit 1;; esac
+LABEL="${2:-Conta $ID}"
+
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+PREFIX="${FM_PREFIX:-$HOME/.wine-$ID}"
+MT5DIR="$PREFIX/drive_c/Program Files/MetaTrader 5"
+FILES_DIR="$MT5DIR/MQL5/Files/app_state"
+INSTALLER_URL="https://download.mql5.com/cdn/web/metaquotes.software.corp/mt5/mt5setup.exe"
+
+log() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
+
+command -v wine >/dev/null 2>&1 || { echo "wine nao encontrado no PATH" >&2; exit 1; }
+if [ -z "${DISPLAY:-}" ] && [ -n "${FM_DISPLAY:-}" ]; then export DISPLAY="$FM_DISPLAY"; fi
+export WINEPREFIX="$PREFIX"
+export WINEDEBUG="${WINEDEBUG:--all}"
+
+# ---- 1. prefixo ----------------------------------------------------------
+if [ -d "$PREFIX/drive_c" ]; then
+  log "prefixo ja existe: $PREFIX"
+else
+  log "criando prefixo Wine: $PREFIX"
+  wineboot -u
+fi
+
+# ---- 2. MT5 --------------------------------------------------------------
+if [ "${SKIP_INSTALL:-0}" = "1" ]; then
+  log "SKIP_INSTALL=1 - pulando o instalador"
+elif [ -f "$MT5DIR/terminal64.exe" ]; then
+  log "MT5 ja instalado neste prefixo"
+else
+  INSTALLER="${FM_INSTALLER:-}"
+  if [ -z "$INSTALLER" ]; then
+    INSTALLER="${TMPDIR:-/tmp}/mt5setup.exe"
+    [ -f "$INSTALLER" ] || { log "baixando o instalador do MT5"; curl -fLo "$INSTALLER" "$INSTALLER_URL"; }
+  fi
+  log "instalando o MT5 (aceite o caminho padrao na janela)"
+  wine "$INSTALLER" || echo "mt5-add-account: instalador saiu com erro — confira a janela"
+  [ -f "$MT5DIR/terminal64.exe" ] || {
+    echo "mt5-add-account: terminal64.exe nao apareceu em $MT5DIR" >&2
+    echo "  (instalou em outro caminho? rode de novo com FM_PREFIX/SKIP_INSTALL)" >&2
+    exit 1; }
+fi
+
+# ---- 3. fontes MQL5 ------------------------------------------------------
+log "copiando os .mq5/.mqh do repo"
+SRCS="Include/StateExport.mqh
+Indicators/CurrencySlopeStrength_v2_35_EXP.mq5
+Indicators/IFM_EXP.mq5
+Indicators/ATR_Orcamento_EXP.mq5
+Services/AccountExport.mq5
+Experts/OrderBridge.mq5"
+echo "$SRCS" | while IFS= read -r rel; do
+  [ -n "$rel" ] || continue
+  src="$REPO/mql5/$rel"
+  [ -f "$src" ] || { echo "  faltando no repo: $rel" >&2; continue; }
+  mkdir -p "$MT5DIR/MQL5/$(dirname "$rel")"
+  cp -f "$src" "$MT5DIR/MQL5/$rel"
+  echo "  $rel"
+done
+
+# ---- 4. compilar ---------------------------------------------------------
+if [ "${SKIP_COMPILE:-0}" = "1" ]; then
+  log "SKIP_COMPILE=1 - pulando a compilacao"
+elif [ -f "$MT5DIR/MetaEditor64.exe" ]; then
+  log "compilando (um por vez — dois juntos colidem)"
+  cd "$MT5DIR"
+  echo "$SRCS" | while IFS= read -r rel; do
+    case "$rel" in *.mq5) ;; *) continue;; esac
+    win_rel="MQL5\\$(echo "$rel" | tr '/' '\\')"
+    printf '  %s ... ' "$rel"
+    if wine MetaEditor64.exe /portable "/compile:$win_rel" >/dev/null 2>&1; then
+      echo "ok"
+    else
+      echo "confira o log (.log ao lado do .mq5, em UTF-16)"
+    fi
+    sleep 2
+  done
+  cd - >/dev/null
+else
+  echo "mt5-add-account: MetaEditor64.exe nao achado — compile na mao depois"
+fi
+
+# ---- 5. accounts.json ----------------------------------------------------
+log "registrando a conta no backend/accounts.json"
+python3 "$REPO/deploy/add_account.py" "$ID" "$LABEL" "$FILES_DIR" || true
+
+# ---- 6. autostart --------------------------------------------------------
+MODE="${FM_AUTOSTART:-}"
+if [ -z "$MODE" ]; then
+  if systemctl --user is-enabled fm-xvfb.service >/dev/null 2>&1; then MODE=headless; else MODE=desktop; fi
+  echo "autostart: modo detectado = $MODE (FM_AUTOSTART muda)"
+fi
+case "$MODE" in
+  desktop)
+    mkdir -p "$HOME/.config/autostart"
+    DESK="$HOME/.config/autostart/mt5-$ID.desktop"
+    cat > "$DESK" <<EOF
+[Desktop Entry]
+Type=Application
+Name=MT5 — $LABEL (FM App)
+Comment=Sobe o terminal MT5 da conta $ID p/ exportar ao FM App
+Exec=$REPO/deploy/mt5-launch.sh $PREFIX
+Terminal=false
+X-GNOME-Autostart-enabled=true
+EOF
+    log "autostart do desktop: $DESK"
+    ;;
+  systemd|headless)
+    UNIT="mt5-terminal@.service"; [ "$MODE" = headless ] && UNIT="mt5-headless@.service"
+    mkdir -p "$HOME/.config/systemd/user"
+    sed -E "s#(%h|/home/[^/ ]+)(/Documentos)?/fm-app#$REPO#g" \
+      "$REPO/deploy/$UNIT" > "$HOME/.config/systemd/user/$UNIT"
+    systemctl --user daemon-reload
+    if [ "$PREFIX" = "$HOME/.wine-$ID" ]; then
+      systemctl --user enable --now "${UNIT%@.service}@$ID"
+      log "servico: ${UNIT%@.service}@$ID"
+    else
+      log "prefixo fora do padrao ~/.wine-$ID — habilite a mao ou use FM_PREFIX padrao"
+    fi
+    ;;
+  none) log "autostart: pulado (FM_AUTOSTART=none)" ;;
+  *) echo "FM_AUTOSTART invalido: $MODE" >&2; exit 1 ;;
+esac
+
+cat <<EOF
+
+== falta so a parte de GUI (uma vez por conta)
+
+  1. abra o terminal:  $REPO/deploy/mt5-launch.sh "$PREFIX"
+  2. logue na corretora marcando "salvar senha" (ele reconecta sozinho)
+  3. anexe num grafico os 3 indicadores _EXP e inicie o servico AccountExport
+     (Navegador -> Servicos -> AccountExport -> Iniciar); OrderBridge so se for
+     executar ordens nessa conta
+  4. reinicie o backend p/ ele reler o accounts.json:
+       systemctl --user restart fm-app
+  5. no app, a conta "$LABEL" aparece no seletor do topo
+
+  exportando pra: $FILES_DIR
+EOF

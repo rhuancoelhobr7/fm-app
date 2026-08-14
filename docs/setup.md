@@ -120,7 +120,33 @@ exportando pra sua própria pasta `MQL5\Files\app_state`. O app só troca **de q
 pasta** ler — não fala com a corretora. Uma vez que os terminais **sobem sozinhos**
 (abaixo), trocar de conta vira 100% no app; você não abre MT5 na mão.
 
-### Passo a passo (Linux/Wine)
+### Jeito rápido: um comando
+
+```bash
+deploy/mt5-add-account.sh brokerB "Broker B - 7788990"
+```
+
+Ele faz sozinho: cria o prefixo `~/.wine-brokerB`, instala o MT5 nele (baixa o
+instalador se preciso — só aceite o caminho padrão na janela), copia **e
+compila** os `.mq5` deste repo, acrescenta a conta no `backend/accounts.json`
+(sem tocar nas que já estão lá, inclusive senhas) e deixa o terminal subindo
+sozinho — autostart do desktop, ou serviço systemd se a máquina for headless.
+
+Sobra a parte que é GUI e só você pode fazer: **logar na corretora** marcando
+*salvar senha*, e **anexar** os 3 `_EXP` num gráfico + iniciar o serviço
+`AccountExport` (+ `OrderBridge`, se for executar ordens nessa conta). Depois,
+`systemctl --user restart fm-app` e a conta aparece no seletor do app.
+
+Variáveis úteis: `FM_PREFIX` (outro caminho de prefixo), `SKIP_INSTALL=1` /
+`SKIP_COMPILE=1` (MT5 já instalado / compilar depois), `FM_AUTOSTART=`
+`desktop|systemd|headless|none`.
+
+> Repare que `accounts.json` guarda senha quando você usa o §3c: o script grava
+> atômico, com backup `.bak`, permissão `600`, e **recusa** mexer numa conta que
+> já existe (só com `--force`, e ainda assim preservando os campos que ele não
+> conhece).
+
+### Passo a passo na mão (ou pra entender o que o script fez)
 
 1. **Crie um prefixo Wine só pra 2ª conta** e instale o MT5 nele (não mexe no
    `~/.wine` da 1ª):
@@ -172,11 +198,20 @@ app é instantânea e todas as contas ficam exportando ao mesmo tempo. Se RAM/CP
 não permitir (VPS apertada, muitas contas), dá pra ter **um terminal só** e
 mandar o app **religá-lo** em outra conta: um botão no card **Conta**.
 
-**O preço disso** (leia antes de escolher este caminho): o terminal é
-**fechado e reaberto**, então os indicadores reaquecem do zero (`SE_Preload`
-dos 28 pares) — são alguns minutos com o app sem dados a cada troca. Posições
+A troca tem **dois caminhos**, nesta ordem:
+
+1. **Rápido (segundos):** o backend loga no terminal que já está aberto, pelo
+   próprio diálogo de login do MT5 (automação de teclado, `xdotool`). Gráficos,
+   histórico e indicadores **não** recarregam — só a conexão troca.
+2. **Restart (minutos):** se o login pela tela não confirmar, o terminal é
+   fechado e reaberto na conta nova. Aí os indicadores reaquecem do zero
+   (`SE_Preload` dos 28 pares) e o app fica alguns minutos mostrando números
+   velhos marcados como `DESATUALIZADO`.
+
+O caminho 1 depende do idioma/versão do MT5 (ver *Ajustando o caminho rápido*
+abaixo); o 2 é a rede de segurança e sempre funciona. Nos dois, posições
 abertas continuam abertas na corretora, mas ficam sem o EA `OrderBridge`
-enquanto o MT5 estiver fora. Por isso a troca nunca é automática: é o botão,
+enquanto o MT5 não voltar. Por isso a troca nunca é automática: é o botão,
 com confirmação.
 
 > Só Linux/Wine (é como o MT5 roda aqui). Não existe API de login em MQL5 —
@@ -213,6 +248,46 @@ com confirmação.
    conectando e reaquecendo*. Quando o `AccountExport` reportar o login novo,
    o aviso some sozinho e os painéis voltam.
 
+### Ajustando o caminho rápido (`xdotool`)
+
+O roteiro de teclas default é o do **MT5 em inglês**: `Alt+F` abre o menu
+*File*, `L` escolhe *Login to Trade Account*, e o diálogo abre com o foco no
+campo Login — daí é `login`, Tab, senha, Tab, servidor, Enter. **Em português
+o atalho do menu muda** (é a letra sublinhada de *Arquivo* e do item de login),
+então quase sempre você vai precisar ajustar uma vez.
+
+Como descobrir o seu: abra o MT5, aperte `Alt` e veja as letras sublinhadas no
+menu — a de *Arquivo* é o seu `key:alt+<letra>`, e a do item de login é o
+`key:<letra>` seguinte. Depois escreva o roteiro no `.env`:
+
+```
+SWITCH_UI_SEQ=key:alt+a sleep:400 key:c sleep:900 type:{login} key:Tab pass key:Tab type:{server} sleep:300 key:Return
+```
+
+Verbos: `key:<tecla>` (sintaxe do `xdotool key`), `type:<texto>` (com
+`{login}` e `{server}`), `pass` (a senha, entregue por stdin — nunca aparece
+num `ps`) e `sleep:<ms>`. Se o seu diálogo tiver a ordem dos campos diferente,
+é só reordenar — nenhuma linha de código muda.
+
+Para testar sem adivinhar: com o MT5 aberto, rode as teclas na mão e veja onde
+para (`DISPLAY=:99` na VPS; sem `DISPLAY=` no desktop):
+
+```bash
+xdotool search --class terminal64.exe          # tem que achar a janela
+xdotool key --clearmodifiers alt+a             # abriu o menu Arquivo?
+```
+
+Enquanto o roteiro estiver errado, **nada quebra**: o app espera
+`SWITCH_UI_TIMEOUT_S` (60s), não vê o login novo e cai no restart sozinho. Se
+não quiser nem a tentativa, `SWITCH_UI=0`.
+
+> **Não mexa no teclado/mouse durante a troca** (são ~2 segundos). As teclas
+> vão pelo XTEST, que segue o foco — o app reativa a janela do MT5 antes de
+> digitar (e de novo antes da senha), mas se você trocar de janela no meio, o
+> resto do roteiro vai pra onde o foco estiver.
+>
+> Na VPS isso não é problema: o MT5 tem um display virtual só pra ele.
+
 ### Detalhes que importam
 
 - **Enquanto a conta escolhida não é a logada**, o app **não** mostra
@@ -222,6 +297,9 @@ com confirmação.
 - **A senha nunca fica no disco**: o backend escreve um `.ini` temporário
   (`<wine_prefix>/drive_c/fm_login.ini`, permissão `600`) só pro terminal ler
   no start, e o apaga assim que o login confirma (ou falha).
+- **Instale o `xdotool`** se for usar o caminho rápido (`sudo apt install
+  xdotool`). O `deploy/vps-setup.sh` já instala. Sem ele, o app não tenta o
+  atalho — vai direto no restart.
 - **Desligar o recurso**: `SWITCH_ENABLED=0` no `.env` some com o botão. Sem
   `login`/`server`/senha no `accounts.json`, ele também não aparece (é o
   comportamento de quem só usa o §3b).
