@@ -101,10 +101,12 @@ elif [ -f "$MT5DIR/MetaEditor64.exe" ]; then
     case "$rel" in *.mq5) ;; *) continue;; esac
     win_rel="MQL5\\$(echo "$rel" | tr '/' '\\')"
     printf '  %s ... ' "$rel"
-    if wine MetaEditor64.exe /portable "/compile:$win_rel" >/dev/null 2>&1; then
+    # /log grava o <arquivo>.log ao lado do .mq5 (UTF-16) — sem ele, erro de
+    # compilacao nao deixa rastro nenhum pra conferir depois
+    if wine MetaEditor64.exe /portable "/compile:$win_rel" /log >/dev/null 2>&1; then
       echo "ok"
     else
-      echo "confira o log (.log ao lado do .mq5, em UTF-16)"
+      echo "ERRO -> $MT5DIR/MQL5/${rel%.mq5}.log (UTF-16)"
     fi
     sleep 2
   done
@@ -115,7 +117,8 @@ fi
 
 # ---- 5. accounts.json ----------------------------------------------------
 log "registrando a conta no backend/accounts.json"
-python3 "$REPO/deploy/add_account.py" "$ID" "$LABEL" "$FILES_DIR" || true
+ACC_RC=0
+python3 "$REPO/deploy/add_account.py" "$ID" "$LABEL" "$FILES_DIR" || ACC_RC=$?
 
 # ---- 6. autostart --------------------------------------------------------
 MODE="${FM_AUTOSTART:-}"
@@ -154,6 +157,16 @@ EOF
   none) log "autostart: pulado (FM_AUTOSTART=none)" ;;
   *) echo "FM_AUTOSTART invalido: $MODE" >&2; exit 1 ;;
 esac
+
+if [ "$ACC_RC" != "0" ]; then
+  cat <<EOF
+
+== ATENCAO: a conta NAO entrou no accounts.json (codigo $ACC_RC)
+   nada foi sobrescrito. Veja a mensagem acima; pra atualizar uma conta que ja
+   existe (preservando senha e demais campos):
+     python3 $REPO/deploy/add_account.py "$ID" "$LABEL" "$FILES_DIR" --force
+EOF
+fi
 
 cat <<EOF
 
