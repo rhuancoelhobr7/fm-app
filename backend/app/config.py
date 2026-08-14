@@ -48,6 +48,21 @@ class Settings(BaseSettings):
     # (o terminal sobe rápido; o que demora é reconectar e reaquecer).
     switch_timeout_s: int = 240
 
+    # Caminho RÁPIDO: logar no terminal que já está rodando (o diálogo de login
+    # do MT5, via xdotool) em vez de reiniciar — sem reaquecer indicador nenhum.
+    # É automação de janela: se falhar, cai sozinho no restart. 0 desliga.
+    switch_ui: bool = True
+    # Nome da janela do terminal (busca por classe `terminal64.exe` vem antes)
+    switch_ui_window: str = "MetaTrader 5"
+    # Roteiro de teclas até o login entrar — ver docs/setup.md §3c.
+    #   key:<tecla>  tecla/atalho xdotool    type:<txt>  digita ({login}/{server})
+    #   pass         digita a senha (stdin, nunca em linha de comando)
+    #   sleep:<ms>   pausa
+    switch_ui_seq: str = ("key:alt+f sleep:400 key:l sleep:900 type:{login} key:Tab "
+                          "pass key:Tab type:{server} sleep:300 key:Return")
+    # Quanto esperar a confirmação do login pela UI antes de cair pro restart
+    switch_ui_timeout_s: int = 60
+
 
 settings = Settings()
 

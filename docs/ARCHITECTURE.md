@@ -40,6 +40,7 @@ Execução (fase 3):  app.js ─POST /api/exec/*─► exec_bridge.py ─arquivo
 | Config via `.env` | `backend/app/config.py` (classe `Settings`) |
 | Contas (multi-conta) | `config.py` (`Account`, `get_accounts`, `resolve_account`) + `backend/accounts.json`; front: `initAccounts`/`switchAccount`. Auto-start dos terminais (1 MT5/conta, prefixo Wine próprio): `deploy/mt5-launch.sh` + `mt5-autostart.desktop.example` (ou `mt5-terminal@.service`); passo-a-passo em `docs/setup.md` §3b |
 | Botão "trocar a conta no MT5" (relogin) | `mt5_switch.py` (`why_not`/`status`/`switch`, job em thread) + `FM_MT5_CONFIG` no `deploy/mt5-launch.sh`; front: `refreshSwitch`/`renderSwitch`/`doSwitch` + `.acc-switch`. Só p/ contas que dividem `wine_prefix`; `docs/setup.md` §3c |
+| Tempo de volta depois da troca | `_ui_login` (loga sem reiniciar: `SWITCH_UI_SEQ` no `.env`) → se falhar, `_kill_terminal` (fecha educado, só força se travar) + `SE_Preload` é quem custa os minutos; `InpBars` nos `_EXP` é o dial do preload |
 | Auto-deploy / serviço | `deploy/` (`update.sh`, `fm-app*.service/timer`, `update.bat`) |
 | Rodar numa VPS (headless) | `deploy/vps-setup.sh` (bootstrap) + `fm-xvfb.service`/`xvfb-launch.sh` (display virtual) + `mt5-headless@.service` + `fm-x11vnc.service`; passo-a-passo em `docs/vps.md` |
 
@@ -64,9 +65,14 @@ Execução (fase 3):  app.js ─POST /api/exec/*─► exec_bridge.py ─arquivo
   Campos do `plan`: `ccy/dir/rr/risk_pct/tf` + `sl` (`0` = sem stop loss) e
   `tp_mode` (`atr` = saldo do orçamento × `tp_pct`% | `manual` + `tp_pips` = alvo fixo).
 - **`mt5_switch.py`** — relogin do terminal (o botão do app): `why_not` (gates),
-  `logged_state` (quem está logado, do `account_state.json`), `status`, `switch`
-  (thread: `wineserver -k` → `.ini` 0600 → `mt5-launch.sh` com `/config:` →
-  espera o login novo). `account_guard()` esconde os números da conta vizinha
+  `logged_state` (quem está logado, do `account_state.json`), `status`, `switch`.
+  O job (thread) tenta 1º o **caminho rápido** — `_ui_login`: acha a janela do
+  prefixo (`_find_window` confere o `WINEPREFIX` do PID: com vários MT5 num
+  display só, a janela errada receberia a senha), roda o roteiro de teclas do
+  `SWITCH_UI_SEQ` (`_ui_steps`; senha por stdin) e confirma pelo
+  `account_state.json` — e só cai pro **restart** (`_kill_terminal` educado →
+  `.ini` 0600 → `mt5-launch.sh /config:` → espera o login) se aquilo não
+  confirmar. `job["path"]` diz qual caminho resolveu. `account_guard()` esconde os números da conta vizinha
   quando duas contas dividem terminal — `main.py` (`_account_of`), `day.py`
   (`read_day`) e `exec_bridge._dir_for` (bloqueia ordem na conta deslogada) usam.
 - **`config.py`** — `Settings` (`.env`): tokens, `MT5_FILES_DIR`, `mock`, `stale_*`,

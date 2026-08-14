@@ -119,6 +119,116 @@ def test_ini_tem_credenciais_e_permissao_restrita(tmp_path):
     assert (path.stat().st_mode & 0o777) == 0o600
 
 
+def test_fecha_com_educacao_antes_de_forcar(tmp_path, monkeypatch):
+    """Ordem importa: taskkill (flush dos caches) e só depois wineserver -k."""
+    chamadas = []
+
+    def fake_run(args, **kw):
+        chamadas.append(list(args))
+        if args[:2] == ["wineserver", "-w"] and len(chamadas) == 2:
+            raise __import__("subprocess").TimeoutExpired(args, kw.get("timeout", 0))
+        return None
+
+    monkeypatch.setattr(mt5_switch.subprocess, "run", fake_run)
+    mt5_switch._kill_terminal(_acc(tmp_path))
+    assert chamadas[0][:3] == ["wine", "taskkill", "/IM"]
+    assert ["wineserver", "-k"] in chamadas
+    # se o fechamento educado já resolve, nem chega no -k
+    chamadas.clear()
+    monkeypatch.setattr(mt5_switch.subprocess, "run", lambda args, **kw: chamadas.append(list(args)))
+    mt5_switch._kill_terminal(_acc(tmp_path))
+    assert chamadas == [["wine", "taskkill", "/IM", "terminal64.exe"], ["wineserver", "-w"]]
+
+
+# ---- caminho rápido: logar sem reiniciar (xdotool) ----
+
+class _Xdo:
+    """xdotool de mentira: guarda as chamadas e finge uma janela do prefixo."""
+
+    def __init__(self, pid="4242", found=("77",)):
+        self.calls, self.stdin, self.pid, self.found = [], [], pid, found
+
+    def __call__(self, args, **kw):
+        self.calls.append(list(args))
+        if kw.get("input") is not None:
+            self.stdin.append(kw["input"])
+        out = ""
+        if args[1] == "search":
+            out = "\n".join(self.found)
+        elif args[1] == "getwindowpid":
+            out = self.pid
+        return type("R", (), {"stdout": out, "returncode": 0})()
+
+
+def _ui_setup(monkeypatch, tmp_path, xdo, prefix_of_pid=None):
+    monkeypatch.setattr(settings, "mock", False)
+    monkeypatch.setattr(mt5_switch.shutil, "which", lambda _n: "/usr/bin/xdotool")
+    monkeypatch.setenv("DISPLAY", ":99")
+    monkeypatch.setattr(mt5_switch.subprocess, "run", xdo)
+    monkeypatch.setattr(mt5_switch, "_prefix_of_pid",
+                        prefix_of_pid or (lambda _pid: str(tmp_path)))
+
+
+def test_ui_digita_o_roteiro_e_nunca_poe_a_senha_em_argv(tmp_path, monkeypatch):
+    xdo = _Xdo()
+    _ui_setup(monkeypatch, tmp_path, xdo)
+    monkeypatch.setattr(mt5_switch, "_await_login", lambda _acc, timeout=None: True)
+    assert mt5_switch._ui_login(_acc(tmp_path)) is True
+    plano = [c[1] for c in xdo.calls]
+    assert "windowactivate" in plano and plano[-1] == "key"      # termina no Return
+    assert xdo.stdin == ["s3nha"]                                # senha só por stdin
+    for c in xdo.calls:                                          # e em lugar nenhum de argv
+        assert "s3nha" not in " ".join(c)
+    digitados = [c[-1] for c in xdo.calls if c[1] == "type" and "--file" not in c]
+    assert "111" in digitados and "Broker-Srv" in digitados
+
+
+def test_ui_nao_digita_na_janela_de_outro_terminal(tmp_path, monkeypatch):
+    """Vários MT5 no mesmo display: a janela errada receberia a senha."""
+    xdo = _Xdo()
+    _ui_setup(monkeypatch, tmp_path, xdo, prefix_of_pid=lambda _pid: "/outro/prefixo")
+    assert mt5_switch._ui_login(_acc(tmp_path)) is False
+    assert xdo.stdin == [] and not any(c[1] in ("type", "key") for c in xdo.calls)
+
+
+def test_ui_pulada_sem_xdotool_ou_display(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "mock", False)
+    monkeypatch.setattr(mt5_switch.shutil, "which", lambda _n: None)
+    assert mt5_switch._ui_login(_acc(tmp_path)) is False
+    monkeypatch.setattr(mt5_switch.shutil, "which", lambda _n: "/usr/bin/xdotool")
+    monkeypatch.delenv("DISPLAY", raising=False)
+    monkeypatch.delenv("FM_DISPLAY", raising=False)
+    assert mt5_switch._ui_login(_acc(tmp_path)) is False
+    monkeypatch.setattr(settings, "switch_ui", False)
+    monkeypatch.setenv("DISPLAY", ":99")
+    assert mt5_switch._ui_login(_acc(tmp_path)) is False
+
+
+def test_ui_que_falha_cai_no_restart(tmp_path, monkeypatch):
+    passos = []
+    monkeypatch.setattr(settings, "mock", False)
+    monkeypatch.setattr(mt5_switch, "_ui_login", lambda _acc: passos.append("ui") or False)
+    monkeypatch.setattr(mt5_switch, "_kill_terminal", lambda _acc: passos.append("kill"))
+    monkeypatch.setattr(mt5_switch, "_write_login_ini", lambda _acc: tmp_path / "ini")
+    monkeypatch.setattr(mt5_switch, "_launch", lambda _acc: passos.append("launch"))
+    monkeypatch.setattr(mt5_switch, "_await_login", lambda _acc, timeout=None: True)
+    mt5_switch._jobs[str(tmp_path)] = {"state": "logando", "started_at": time.time(), "error": None}
+    mt5_switch._run(_acc(tmp_path))
+    assert passos == ["ui", "kill", "launch"]
+    assert mt5_switch._jobs[str(tmp_path)]["state"] == "ok"
+    assert mt5_switch._jobs[str(tmp_path)]["path"] == "restart"
+
+
+def test_ui_que_funciona_nao_reinicia_nada(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "mock", False)
+    monkeypatch.setattr(mt5_switch, "_ui_login", lambda _acc: True)
+    monkeypatch.setattr(mt5_switch, "_kill_terminal", lambda _acc: pytest.fail("reiniciou à toa"))
+    mt5_switch._jobs[str(tmp_path)] = {"state": "logando", "started_at": time.time(), "error": None}
+    mt5_switch._run(_acc(tmp_path))
+    job = mt5_switch._jobs[str(tmp_path)]
+    assert job["state"] == "ok" and job["path"] == "ui"
+
+
 def test_senha_vem_da_variavel_de_ambiente(tmp_path, monkeypatch):
     monkeypatch.setenv("FM_PW_A", "do-ambiente")
     assert _acc(tmp_path, password_env="FM_PW_A", password="ignorada").secret() == "do-ambiente"
