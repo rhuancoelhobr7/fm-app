@@ -120,7 +120,33 @@ exportando pra sua própria pasta `MQL5\Files\app_state`. O app só troca **de q
 pasta** ler — não fala com a corretora. Uma vez que os terminais **sobem sozinhos**
 (abaixo), trocar de conta vira 100% no app; você não abre MT5 na mão.
 
-### Passo a passo (Linux/Wine)
+### Jeito rápido: um comando
+
+```bash
+deploy/mt5-add-account.sh brokerB "Broker B - 7788990"
+```
+
+Ele faz sozinho: cria o prefixo `~/.wine-brokerB`, instala o MT5 nele (baixa o
+instalador se preciso — só aceite o caminho padrão na janela), copia **e
+compila** os `.mq5` deste repo, acrescenta a conta no `backend/accounts.json`
+(sem tocar nas que já estão lá, inclusive senhas) e deixa o terminal subindo
+sozinho — autostart do desktop, ou serviço systemd se a máquina for headless.
+
+Sobra a parte que é GUI e só você pode fazer: **logar na corretora** marcando
+*salvar senha*, e **anexar** os 3 `_EXP` num gráfico + iniciar o serviço
+`AccountExport` (+ `OrderBridge`, se for executar ordens nessa conta). Depois,
+`systemctl --user restart fm-app` e a conta aparece no seletor do app.
+
+Variáveis úteis: `FM_PREFIX` (outro caminho de prefixo), `SKIP_INSTALL=1` /
+`SKIP_COMPILE=1` (MT5 já instalado / compilar depois), `FM_AUTOSTART=`
+`desktop|systemd|headless|none`.
+
+> Repare que `accounts.json` guarda senha quando você usa o §3c: o script grava
+> atômico, com backup `.bak`, permissão `600`, e **recusa** mexer numa conta que
+> já existe (só com `--force`, e ainda assim preservando os campos que ele não
+> conhece).
+
+### Passo a passo na mão (ou pra entender o que o script fez)
 
 1. **Crie um prefixo Wine só pra 2ª conta** e instale o MT5 nele (não mexe no
    `~/.wine` da 1ª):

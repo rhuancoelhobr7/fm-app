@@ -6,6 +6,24 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
 ## [Não lançado]
 
 ### Adicionado
+- **`deploy/mt5-add-account.sh`**: monta um terminal MT5 a mais num comando —
+  prefixo Wine próprio, instalação do MT5, cópia **e compilação** dos `.mq5`
+  do repo, registro no `accounts.json` e autostart (desktop ou systemd,
+  detectando headless). Sobra só o que é GUI: logar na corretora e anexar os
+  `_EXP`/`AccountExport`. É o caminho recomendado de multi-conta (§3b): N
+  terminais em paralelo, troca instantânea no app, sem reaquecer nada.
+- **`deploy/add_account.py`**: escreve o `accounts.json` com cuidado — ele
+  guarda senhas. Atômico, backup `.bak`, permissão `600`, e recusa mexer em id
+  existente sem `--force` (mesmo com `--force`, preserva os campos que não são
+  dele).
+
+### Corrigido
+- **A suíte de testes falhava na máquina de produção**: com um
+  `backend/accounts.json` real no disco, 13 casos quebravam (assumiam a conta
+  única `main` de `MT5_FILES_DIR`). Uma fixture autouse no `conftest.py` isola
+  o arquivo — os testes não leem mais a configuração da máquina.
+
+### Adicionado
 - **Troca de conta sem reiniciar o MT5** (`_ui_login` no `mt5_switch.py`). O
   botão agora tenta primeiro logar no terminal **que já está aberto**, pelo
   diálogo de login do próprio MT5 (`xdotool`): gráficos, histórico e

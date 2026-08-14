@@ -41,6 +41,7 @@ Execução (fase 3):  app.js ─POST /api/exec/*─► exec_bridge.py ─arquivo
 | Contas (multi-conta) | `config.py` (`Account`, `get_accounts`, `resolve_account`) + `backend/accounts.json`; front: `initAccounts`/`switchAccount`. Auto-start dos terminais (1 MT5/conta, prefixo Wine próprio): `deploy/mt5-launch.sh` + `mt5-autostart.desktop.example` (ou `mt5-terminal@.service`); passo-a-passo em `docs/setup.md` §3b |
 | Botão "trocar a conta no MT5" (relogin) | `mt5_switch.py` (`why_not`/`status`/`switch`, job em thread) + `FM_MT5_CONFIG` no `deploy/mt5-launch.sh`; front: `refreshSwitch`/`renderSwitch`/`doSwitch` + `.acc-switch`. Só p/ contas que dividem `wine_prefix`; `docs/setup.md` §3c |
 | Tempo de volta depois da troca | `_ui_login` (loga sem reiniciar: `SWITCH_UI_SEQ` no `.env`) → se falhar, `_kill_terminal` (fecha educado, só força se travar) + `SE_Preload` é quem custa os minutos; `InpBars` nos `_EXP` é o dial do preload |
+| Somar mais um terminal/conta | `deploy/mt5-add-account.sh <id> "<rótulo>"` (prefixo + MT5 + copia/compila os .mq5 + autostart) → `deploy/add_account.py` grava o `accounts.json` (atômico, backup, 600, não sobrescreve sem `--force`) |
 | Auto-deploy / serviço | `deploy/` (`update.sh`, `fm-app*.service/timer`, `update.bat`) |
 | Rodar numa VPS (headless) | `deploy/vps-setup.sh` (bootstrap) + `fm-xvfb.service`/`xvfb-launch.sh` (display virtual) + `mt5-headless@.service` + `fm-x11vnc.service`; passo-a-passo em `docs/vps.md` |
 
