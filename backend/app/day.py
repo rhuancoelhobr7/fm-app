@@ -209,7 +209,15 @@ def _closed_today(account: dict[str, Any], account_id: str = "main") -> list[dic
 
 
 def read_day(account: dict[str, Any], account_id: str = "main") -> dict[str, Any]:
-    """Monta o bloco `day` a partir da conta já lida (evita 2ª ida ao MT5)."""
+    """Monta o bloco `day` a partir da conta já lida (evita 2ª ida ao MT5).
+
+    `other_login` = o terminal está logado em OUTRA conta (mt5_switch.account_guard):
+    nada do dia é desta conta, então o bloco vai vazio em vez de mostrar o
+    fechado/cesta da vizinha.
+    """
+    if account.get("other_login"):
+        return {"date": _today(), "closed": [], "closed_total": 0.0,
+                "baskets_open": [], "baskets_closed": [], "equity_curve": []}
     closed = _closed_today(account, account_id)
     positions = account.get("positions") or []
     st = _eq_load_once(account_id)

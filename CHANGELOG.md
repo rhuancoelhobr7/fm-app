@@ -5,6 +5,24 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
 
 ## [Não lançado]
 
+### Adicionado
+- **Botão "Entrar nesta conta no MT5"** (`backend/app/mt5_switch.py` +
+  card Conta). Contas que dividem o mesmo terminal (mesmo `wine_prefix` no
+  `accounts.json`) não podem estar as duas logadas — não existe API de login
+  em MQL5 —, então o botão faz o caminho real: `wineserver -k`, escreve um
+  `.ini` de startup (permissão 600, apagado depois) e sobe o terminal pelo
+  `mt5-launch.sh` com `/config:`, acompanhando até o `AccountExport` reportar
+  o login novo. O app mostra o passo (fechando → abrindo → reaquecendo) e
+  avisa do custo: os indicadores reaquecem do zero. Senhas via `password_env`
+  no `.env`. `SWITCH_ENABLED=0` desliga. Ver `docs/setup.md` §3c.
+  Continua valendo o §3b (um terminal por conta, troca instantânea) — este
+  caminho é pra quando RAM/CPU não deixam rodar N terminais.
+- **Guarda de conta vizinha**: com terminal compartilhado, o
+  `account_state.json` é de quem está logado. A conta que não está no ar não
+  mostra mais equity/posições/fechados da outra (`account_guard`), e o
+  `exec_bridge` **recusa** montar/executar/fechar cesta nela — sem isso a
+  ordem sairia na conta errada.
+
 ### Segurança
 - **Trava G8 na EXECUÇÃO** (`OrderBridge.mq5`). O filtro G8 já existia nas
   cestas e na exposição do backend, mas o EA — que é quem manda a ordem —

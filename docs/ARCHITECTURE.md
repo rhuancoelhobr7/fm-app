@@ -39,6 +39,7 @@ Execução (fase 3):  app.js ─POST /api/exec/*─► exec_bridge.py ─arquivo
 | Frequência/flicker de re-render no app | `scheduleRender()` (throttle) e a montagem de `sig` em `render()` |
 | Config via `.env` | `backend/app/config.py` (classe `Settings`) |
 | Contas (multi-conta) | `config.py` (`Account`, `get_accounts`, `resolve_account`) + `backend/accounts.json`; front: `initAccounts`/`switchAccount`. Auto-start dos terminais (1 MT5/conta, prefixo Wine próprio): `deploy/mt5-launch.sh` + `mt5-autostart.desktop.example` (ou `mt5-terminal@.service`); passo-a-passo em `docs/setup.md` §3b |
+| Botão "trocar a conta no MT5" (relogin) | `mt5_switch.py` (`why_not`/`status`/`switch`, job em thread) + `FM_MT5_CONFIG` no `deploy/mt5-launch.sh`; front: `refreshSwitch`/`renderSwitch`/`doSwitch` + `.acc-switch`. Só p/ contas que dividem `wine_prefix`; `docs/setup.md` §3c |
 | Auto-deploy / serviço | `deploy/` (`update.sh`, `fm-app*.service/timer`, `update.bat`) |
 | Rodar numa VPS (headless) | `deploy/vps-setup.sh` (bootstrap) + `fm-xvfb.service`/`xvfb-launch.sh` (display virtual) + `mt5-headless@.service` + `fm-x11vnc.service`; passo-a-passo em `docs/vps.md` |
 
@@ -62,9 +63,18 @@ Execução (fase 3):  app.js ─POST /api/exec/*─► exec_bridge.py ─arquivo
   `plan/execute/close_basket` (escrevem `order_request.txt`, leem `order_result.json`), gates.
   Campos do `plan`: `ccy/dir/rr/risk_pct/tf` + `sl` (`0` = sem stop loss) e
   `tp_mode` (`atr` = saldo do orçamento × `tp_pct`% | `manual` + `tp_pips` = alvo fixo).
-- **`config.py`** — `Settings` (`.env`): tokens, `MT5_FILES_DIR`, `mock`, `stale_*`, `exec_*`.
+- **`mt5_switch.py`** — relogin do terminal (o botão do app): `why_not` (gates),
+  `logged_state` (quem está logado, do `account_state.json`), `status`, `switch`
+  (thread: `wineserver -k` → `.ini` 0600 → `mt5-launch.sh` com `/config:` →
+  espera o login novo). `account_guard()` esconde os números da conta vizinha
+  quando duas contas dividem terminal — `main.py` (`_account_of`), `day.py`
+  (`read_day`) e `exec_bridge._dir_for` (bloqueia ordem na conta deslogada) usam.
+- **`config.py`** — `Settings` (`.env`): tokens, `MT5_FILES_DIR`, `mock`, `stale_*`,
+  `exec_*`, `switch_*`; `env_value()` lê chaves cruas do `.env` (senhas das contas).
   Multi-conta: `get_accounts()` (de `accounts.json`, ou 1 conta `main` de `MT5_FILES_DIR`),
   `resolve_account(id)`. Rotas/WS aceitam `?account=id`; ordens vão pra pasta da conta.
+  Campos de relogin no `Account`: `wine_prefix`, `terminal_exe`, `login`, `server`,
+  `password_env`/`password` (`secret()`).
 
 ## Frontend (`frontend/app.js`, vanilla, sem build)
 
@@ -73,6 +83,9 @@ Ordem no arquivo: gate/token → WebSocket (`connect`) → helpers de tempo (fus
 
 - **Tempo/fuso**: `dSrv` (MT5→Cuiabá), `dReal` (epoch→Cuiabá), `dOp` (dia operacional/broker), `hmSrv/hmReal`.
 - **Painéis**: `renderAccount`, `renderDay` (+`eqSvg`), `renderCSS` (+`cssChart`), `renderIFM` (+`renderMetrics`), `renderATR`.
+- **Troca de conta no MT5**: `refreshSwitch`/`renderSwitch`/`doSwitch` (+`schedSwitch`:
+  poll de 2s enquanto troca, 15s parado, 30s quando ok). Vive fora do loop de
+  `render()` — é o único painel que fala por HTTP, não pelo WS.
 - **Gráfico CSS**: `cssChart` (SVG, separadores, escala, margem, linhas ±0.5 pontilhadas; `cutLeadingEmpty` corta barras vazias; `opts.hidden` filtra moedas; `opts.upto` trunca no playhead do replay + marcador), `keepScroll`, tela cheia (`openCssFs`/`renderCssFs`/`fsDims`), controles (`initCssControls`, `setCssShift`, `setCssPx`, `pickCssTf`). Na tela cheia: troca de TF (`fs-tabs`) e **isolar moedas** (`ccyLegend`/`toggleCcy`/`resetCcy`, estado em `cssFsHidden`, persistido). **Cursor/crosshair**: `attachCursor`/`toggleCursor`/`cursorFmt` (pointer→barra via `getScreenCTM`; mostra data/hora+valores; ctx em `cssCurCtx`, estado `cssCursorOn`; respeita o isolamento). **Replay (estilo MT5)**: `replayStep`/`replayLive`/`replayIdx`/`updReplay`/`scrollToMarker` (estado `cssReplayTime` = timestamp do playhead; painel/linhas congelam nele).
 - **Loop de render**: `render(payload)` só redesenha o painel cujo `sig` (conteúdo visível) mudou; `scheduleRender` limita a ~1/s.
 - **Execução**: `renderExecPickers` (+`numRow`: linhas de input numérico — alvo manual
@@ -101,7 +114,8 @@ Arquivos grandes; procure pela **função** (nomes estáveis) em vez de rolar.
 
 `test_state_reader` (JSON parcial/staleness), `test_auth` (401/WS 4401),
 `test_day` (cestas/equity), `test_account_file` (conta via arquivo),
-`test_contract` (forma dos mocks == exporters), `test_exec_bridge` (kill/gates).
+`test_contract` (forma dos mocks == exporters), `test_exec_bridge` (kill/gates),
+`test_mt5_switch` (gates do relogin, guarda de conta vizinha, job em mock).
 Rodar: `cd backend && .venv/bin/python -m pytest -q`.
 
 ## Convenções operacionais

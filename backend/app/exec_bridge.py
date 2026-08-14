@@ -27,6 +27,7 @@ from typing import Any
 
 from .config import settings, get_accounts, resolve_account
 from .day import CCY8, pair_currencies
+from .mt5_switch import logged_state
 
 _KILL_FILE = Path(__file__).resolve().parent.parent / "data" / "kill_switch.json"
 # o 1º plano após restart do terminal baixa histórico D1/W1 dos pares e
@@ -42,12 +43,22 @@ def _cmd_dir(files_dir: str) -> Path:
 
 
 def _dir_for(account_id: str | None) -> tuple[str | None, dict[str, Any] | None]:
-    """Resolve a conta -> (files_dir, erro). Ordens vão pra pasta dessa conta."""
+    """Resolve a conta -> (files_dir, erro). Ordens vão pra pasta dessa conta.
+
+    Contas que dividem terminal (relogin, ver mt5_switch) dividem TAMBÉM o
+    app_cmd/: um comando escrito enquanto o terminal está na outra conta seria
+    executado NA OUTRA CONTA. Então quem não está logado não passa daqui.
+    """
     acc = resolve_account(account_id)
     if acc is None:
         return None, {"ok": False, "stage": "conta", "error": f"conta desconhecida: {account_id}"}
     if not acc.files_dir:
         return None, {"ok": False, "stage": "conta", "error": "conta sem MT5_FILES_DIR configurado"}
+    cur = logged_state(acc)["login"]
+    if acc.login is not None and cur is not None and int(cur) != int(acc.login):
+        return None, {"ok": False, "stage": "conta",
+                      "error": f"o terminal está logado na conta {cur}, não na {acc.login} — "
+                               "troque a conta no MT5 antes de operar"}
     return acc.files_dir, None
 
 

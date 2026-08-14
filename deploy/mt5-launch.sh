@@ -6,6 +6,10 @@
 # Uso:  mt5-launch.sh <WINEPREFIX> [caminho/para/terminal64.exe]
 # Ex.:  mt5-launch.sh "$HOME/.wine-brokerB"
 #
+# FM_MT5_CONFIG (opcional): caminho WINDOWS de um .ini de startup, repassado
+# como /config: — e como ele pode conter Login/Password/Server, e o app usa
+# isso pra trocar a conta do terminal (backend/app/mt5_switch.py).
+#
 # /portable => o MT5 guarda os dados na PROPRIA pasta de instalacao
 # (Program Files\MetaTrader 5\MQL5\Files\...), isolando de qualquer outra
 # instalacao — e por isso os files_dir do accounts.json apontam pra la.
@@ -25,4 +29,7 @@ fi
 export WINEDEBUG="${WINEDEBUG:--all}"
 
 export WINEPREFIX="$PREFIX"
+if [ -n "${FM_MT5_CONFIG:-}" ]; then
+  exec wine "$EXE" /portable "/config:$FM_MT5_CONFIG"
+fi
 exec wine "$EXE" /portable
