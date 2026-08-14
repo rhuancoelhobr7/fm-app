@@ -43,8 +43,12 @@ indicadores). O backend usa a lib se ela existir; senão, lê o arquivo.
    (a) modo dry-run padrão, (b) kill switch global persistido em disco,
    (c) limite de exposição por moeda, (d) confirmação explícita no app.
    Nenhuma dessas quatro camadas é opcional.
-4. Token da API nunca vai pro git (`.env` está no `.gitignore`).
+4. Token da API nunca vai pro git (`.env` está no `.gitignore`). Vale igual pras
+   senhas de conta do relogin (`password_env` → `.env`; `accounts.json` também
+   é gitignored).
 5. Escrita nos arquivos de estado é exclusiva dos indicadores; o Python só lê.
+   (Exceções, ambas fora de `app_state/`: `app_cmd/` na fase 3 e o `.ini`
+   temporário de login em `mt5_switch.py`.)
 
 ## Rodar em desenvolvimento (qualquer SO, sem MT5)
 
@@ -75,6 +79,7 @@ backend/app/exec_bridge.py         fase 3: kill switch, gates, protocolo
 deploy/fm-app.service              systemd --user (backend sempre no ar)
 deploy/update.sh + *-update.*      auto-deploy: puxa do GitHub a cada 2 min
 deploy/vps-setup.sh + fm-xvfb.*    VPS headless: MT5 em display virtual (docs/vps.md)
+backend/app/mt5_switch.py          botão "trocar conta no MT5": relogin do terminal
 backend/app/config.py              settings (.env) + contas (accounts.json)
 backend/app/state_reader.py        lê/funde app_state/*.json (tolera parcial)
 backend/app/mt5_client.py          conta+posições (read-only nesta fase)

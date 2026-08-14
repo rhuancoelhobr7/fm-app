@@ -165,6 +165,71 @@ exportam → você só clica no seletor do app.
 > MT5 é gráfico — num PC **headless** (sem monitor) precisaria de um display
 > virtual (Xvfb). Num PC com desktop, roda minimizado, de boa.
 
+## 3c. Trocar a conta DENTRO do MT5 pelo app (opcional)
+
+O §3b acima roda **um terminal por conta** — é o jeito recomendado: a troca no
+app é instantânea e todas as contas ficam exportando ao mesmo tempo. Se RAM/CPU
+não permitir (VPS apertada, muitas contas), dá pra ter **um terminal só** e
+mandar o app **religá-lo** em outra conta: um botão no card **Conta**.
+
+**O preço disso** (leia antes de escolher este caminho): o terminal é
+**fechado e reaberto**, então os indicadores reaquecem do zero (`SE_Preload`
+dos 28 pares) — são alguns minutos com o app sem dados a cada troca. Posições
+abertas continuam abertas na corretora, mas ficam sem o EA `OrderBridge`
+enquanto o MT5 estiver fora. Por isso a troca nunca é automática: é o botão,
+com confirmação.
+
+> Só Linux/Wine (é como o MT5 roda aqui). Não existe API de login em MQL5 —
+> a única forma de trocar a conta de um terminal é reiniciá-lo com
+> `/config:` (é exatamente o que o backend faz).
+
+### Passo a passo
+
+1. **Uma entrada no `accounts.json` por conta**, todas apontando pro **mesmo**
+   `files_dir` e `wine_prefix` (é o mesmo terminal), cada uma com o seu
+   `login`/`server` — copie o formato das contas `c1`/`c2` do
+   `accounts.example.json`:
+   ```json
+   {
+     "id": "c1", "label": "Broker C - conta 1",
+     "files_dir": "/home/rhuan/.wine-brokerC/drive_c/Program Files/MetaTrader 5/MQL5/Files/app_state",
+     "wine_prefix": "/home/rhuan/.wine-brokerC",
+     "login": 1111111, "server": "BrokerC-Live", "password_env": "FM_PW_C1"
+   }
+   ```
+   O `server` é o nome exato que aparece no MT5 (Arquivo → Abrir conta).
+2. **Senhas no `backend/.env`** (que está no `.gitignore`), com o nome que você
+   pôs em `password_env`:
+   ```
+   FM_PW_C1=senha-da-conta-1
+   FM_PW_C2=senha-da-conta-2
+   ```
+   (Dá pra pôr `"password": "..."` direto no `accounts.json` — ele também é
+   gitignored —, mas o `.env` é o lugar padrão dos segredos aqui.)
+3. **Reinicie o backend** (`systemctl --user restart fm-app`) e abra o app.
+   Escolha no seletor uma conta que não seja a que está logada: o card
+   **Conta** mostra *“… não está no ar”* e o botão **Entrar nesta conta no
+   MT5**. Confirme e acompanhe — *fechando o terminal → abrindo o MT5 →
+   conectando e reaquecendo*. Quando o `AccountExport` reportar o login novo,
+   o aviso some sozinho e os painéis voltam.
+
+### Detalhes que importam
+
+- **Enquanto a conta escolhida não é a logada**, o app **não** mostra
+  equity/posições/fechados: o `account_state.json` é de quem está no ar, e
+  esses números são da vizinha. Pelo mesmo motivo, montar/executar/fechar cesta
+  fica bloqueado nessa conta (a ordem cairia na conta errada).
+- **A senha nunca fica no disco**: o backend escreve um `.ini` temporário
+  (`<wine_prefix>/drive_c/fm_login.ini`, permissão `600`) só pro terminal ler
+  no start, e o apaga assim que o login confirma (ou falha).
+- **Desligar o recurso**: `SWITCH_ENABLED=0` no `.env` some com o botão. Sem
+  `login`/`server`/senha no `accounts.json`, ele também não aparece (é o
+  comportamento de quem só usa o §3b).
+- **Não confirmou o login?** O aviso vira *“o terminal subiu mas o
+  AccountExport não reportou o login …”*. Quase sempre é senha/servidor
+  errados no `accounts.json`, ou o serviço `AccountExport` não anexado naquele
+  terminal — abra o MT5 (ou o VNC, na VPS) e veja em que estado ele parou.
+
 ## 4. Acesso de qualquer lugar (Tailscale)
 
 Rede privada só sua entre o PC e o celular — nada exposto à internet pública.
