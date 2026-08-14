@@ -5,27 +5,8 @@
     "files_dir": "/home/rhuan/.wine/drive_c/Program Files/MetaTrader 5/MQL5/Files/app_state"
   },
   {
-    "id": "b",
+    "id": "brokerB",
     "label": "Broker B - 7788990",
     "files_dir": "/home/rhuan/.wine-brokerB/drive_c/Program Files/MetaTrader 5/MQL5/Files/app_state"
-  },
-
-  {
-    "id": "c1",
-    "label": "Broker C - conta 1",
-    "files_dir": "/home/rhuan/.wine-brokerC/drive_c/Program Files/MetaTrader 5/MQL5/Files/app_state",
-    "wine_prefix": "/home/rhuan/.wine-brokerC",
-    "login": 1111111,
-    "server": "BrokerC-Live",
-    "password_env": "FM_PW_C1"
-  },
-  {
-    "id": "c2",
-    "label": "Broker C - conta 2",
-    "files_dir": "/home/rhuan/.wine-brokerC/drive_c/Program Files/MetaTrader 5/MQL5/Files/app_state",
-    "wine_prefix": "/home/rhuan/.wine-brokerC",
-    "login": 2222222,
-    "server": "BrokerC-Live",
-    "password_env": "FM_PW_C2"
   }
 ]

@@ -72,9 +72,64 @@ def test_json_quebrado_nao_e_apagado(tmp_path):
 
 
 def test_saida_e_lida_de_volta_pelo_backend(arquivo):
-    """O que este script grava tem que virar Account no config.py."""
+    """O que este script grava tem que virar Account no config.py.
+
+    A entrada "main" da fixture carrega `login`/`wine_prefix`/`password`, sobra
+    do sistema de relogin que saiu: um accounts.json de verdade ainda tem esses
+    campos, e eles têm que ser IGNORADOS sem quebrar a leitura.
+    """
     from app.config import Account
     _run(arquivo, "b", "Broker B", "/b/app_state")
     accs = [Account(**a) for a in json.loads(arquivo.read_text(encoding="utf-8"))]
     assert [a.id for a in accs] == ["main", "b"]
-    assert accs[0].secret() == "s3nha" and accs[1].files_dir == "/b/app_state"
+    assert accs[0].files_dir == "/a/app_state" and accs[1].files_dir == "/b/app_state"
+    assert not hasattr(accs[0], "password")
+
+
+# ---- descoberta de terminais já instalados ----
+
+def _prefixo(home, nome, login=None, server="Broker-Srv", com_app_state=True):
+    mt5 = home / nome / "drive_c" / "Program Files" / "MetaTrader 5"
+    mt5.mkdir(parents=True)
+    if com_app_state:
+        app_state = mt5 / "MQL5" / "Files" / "app_state"
+        app_state.mkdir(parents=True)
+        if login:
+            (app_state / "account_state.json").write_text(
+                json.dumps({"account": {"login": login, "server": server}}), encoding="utf-8")
+    return mt5
+
+
+def test_discover_acha_os_terminais_e_de_quem_sao(tmp_path):
+    _prefixo(tmp_path, ".wine", login=5053103025, server="BrokerA-Live")
+    _prefixo(tmp_path, ".wine-brokerB", login=7788990, server="BrokerB-Live")
+    _prefixo(tmp_path, ".wine-novo", com_app_state=False)      # instalado, sem exportar
+    (tmp_path / ".wine-vazio").mkdir()                          # prefixo sem MT5
+    achados = add_account.discover(tmp_path)
+    assert [a["id"] for a in achados] == ["main", "brokerB", "novo"]
+    assert achados[0]["label"] == "BrokerA-Live - 5053103025"   # rótulo vem do MT5
+    assert achados[1]["files_dir"].endswith(".wine-brokerB/drive_c/Program Files/"
+                                            "MetaTrader 5/MQL5/Files/app_state")
+    assert achados[2]["label"] == "Conta novo" and achados[2]["exporta"] is False
+
+
+def test_discover_write_registra_todos_de_uma_vez(tmp_path, arquivo):
+    home = tmp_path / "home"; home.mkdir()
+    _prefixo(home, ".wine", login=5053103025, server="BrokerA-Live")
+    _prefixo(home, ".wine-brokerB", login=7788990, server="BrokerB-Live")
+    rc = add_account.main(["--discover", "--write", "--home", str(home), "--file", str(arquivo)])
+    assert rc == 0
+    accs = json.loads(arquivo.read_text(encoding="utf-8"))
+    assert [a["id"] for a in accs] == ["main", "brokerB"]
+    # "main" já existia no arquivo: não pode ter sido sobrescrita
+    assert accs[0]["label"] == "Broker A" and accs[0]["password"] == "s3nha"
+    assert accs[1]["label"] == "BrokerB-Live - 7788990"
+
+
+def test_discover_aceita_prefixo_fora_do_home(tmp_path):
+    fora = tmp_path / "disco2" / "mt5-prod"
+    fora.mkdir(parents=True)
+    _prefixo(fora.parent, "mt5-prod", login=42, server="X-Live")
+    home = tmp_path / "home"; home.mkdir()
+    achados = add_account.discover(home, [str(fora)])
+    assert [a["id"] for a in achados] == ["mt5-prod"] and achados[0]["login"] == 42

@@ -18,7 +18,7 @@ def test_lista_contas_mock(client):
     r = client.get("/api/accounts", params={"token": "tok"})
     assert r.status_code == 200
     ids = [a["id"] for a in r.json()["accounts"]]
-    assert ids == ["demo", "demo2", "demo3"]
+    assert ids == ["demo", "demo2"]
 
 
 def test_conta_default_e_selecionada(client):
