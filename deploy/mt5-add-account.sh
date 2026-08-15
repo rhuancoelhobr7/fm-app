@@ -1,25 +1,31 @@
 #!/usr/bin/env bash
-# FM App — prepara MAIS UM terminal MT5 (uma conta a mais no seletor do app).
+# FM App — prepara MAIS UM terminal MT5 (docs/setup.md §3b).
 #
-# Este e o caminho recomendado pra multi-conta (docs/setup.md §3b): um terminal
-# por conta, cada um no seu prefixo Wine, todos exportando ao mesmo tempo — a
-# troca no app e instantanea, sem reiniciar nada.
+# Cada terminal vive no seu prefixo Wine e todos rodam ao mesmo tempo. Um
+# terminal pode fazer os dois papeis, ou eles podem ficar separados:
+#
+#   --role both   (default) indicadores + conta + ordens no mesmo terminal
+#   --role data   so os indicadores (css/ifm/atr) — o broker com mais historico
+#   --role trade  so a conta e as ordens (AccountExport + OrderBridge)
 #
 #   deploy/mt5-add-account.sh brokerB "Broker B - 7788990"
+#   deploy/mt5-add-account.sh dados "Broker A (dados)"     --role data
+#   deploy/mt5-add-account.sh exec  "Broker B (execucao)"  --role trade
+#   python3 deploy/add_account.py conta1 "Minha conta" --data-dir dados --trade-dir exec
 #
 # O que faz, sozinho:
 #   1. cria o prefixo Wine ~/.wine-<id> (isolado do seu MT5 atual)
 #   2. instala o MT5 nele (baixa o mt5setup.exe se preciso) — janela do
 #      instalador: aceite o caminho padrao C:\Program Files\MetaTrader 5
-#   3. copia os .mq5/.mqh deste repo pro MQL5/ do prefixo novo
-#   4. compila os 5 (MetaEditor, um por vez — dois juntos colidem)
-#   5. acrescenta a conta no backend/accounts.json (sem tocar nas existentes)
+#   3. copia do repo so os .mq5/.mqh que o PAPEL precisa
+#   4. compila (MetaEditor, um por vez — dois juntos colidem)
+#   5. com --role both, acrescenta a conta no backend/accounts.json; com data/
+#      trade so imprime o comando de ligar os dois (a conta e o par deles)
 #   6. deixa o terminal subindo sozinho (autostart do desktop ou systemd)
 #
 # O que continua na sua mao (e GUI, nao tem como automatizar direito):
 #   - logar na corretora, marcando "salvar senha"
-#   - anexar os 3 _EXP num grafico + iniciar o servico AccountExport
-#     (+ o EA OrderBridge, se for executar ordens nessa conta)
+#   - anexar o que o papel pede (o script imprime no fim)
 #
 # Variaveis:
 #   FM_PREFIX=/caminho     prefixo Wine (default ~/.wine-<id>)
@@ -29,8 +35,20 @@
 #   SKIP_COMPILE=1         pula o passo 4
 set -euo pipefail
 
+ROLE=both
+ARGS=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --role) ROLE="${2:-}"; shift 2;;
+    --role=*) ROLE="${1#*=}"; shift;;
+    *) ARGS+=("$1"); shift;;
+  esac
+done
+case "$ROLE" in both|data|trade) ;; *) echo "--role deve ser both, data ou trade" >&2; exit 1;; esac
+set -- "${ARGS[@]:-}"
+
 ID="${1:-}"
-[ -n "$ID" ] || { sed -n '3,12p' "$0"; exit 1; }
+[ -n "$ID" ] || { sed -n '3,16p' "$0"; exit 1; }
 case "$ID" in *[!a-zA-Z0-9_-]*) echo "id invalido: use so letras/numeros/-/_" >&2; exit 1;; esac
 LABEL="${2:-Conta $ID}"
 
@@ -75,13 +93,23 @@ else
 fi
 
 # ---- 3. fontes MQL5 ------------------------------------------------------
-log "copiando os .mq5/.mqh do repo"
-SRCS="Include/StateExport.mqh
-Indicators/CurrencySlopeStrength_v2_35_EXP.mq5
+log "copiando os .mq5/.mqh do repo (papel: $ROLE)"
+# cada papel leva so o que usa: terminal de dados nao precisa do EA nem do
+# servico de conta, e o de execucao nao precisa dos indicadores
+INDICADORES="Indicators/CurrencySlopeStrength_v2_35_EXP.mq5
 Indicators/IFM_EXP.mq5
-Indicators/ATR_Orcamento_EXP.mq5
-Services/AccountExport.mq5
+Indicators/ATR_Orcamento_EXP.mq5"
+EXECUCAO="Services/AccountExport.mq5
 Experts/OrderBridge.mq5"
+case "$ROLE" in
+  data)  SRCS="Include/StateExport.mqh
+$INDICADORES";;
+  trade) SRCS="Include/StateExport.mqh
+$EXECUCAO";;
+  *)     SRCS="Include/StateExport.mqh
+$INDICADORES
+$EXECUCAO";;
+esac
 echo "$SRCS" | while IFS= read -r rel; do
   [ -n "$rel" ] || continue
   src="$REPO/mql5/$rel"
@@ -116,9 +144,15 @@ else
 fi
 
 # ---- 5. accounts.json ----------------------------------------------------
-log "registrando a conta no backend/accounts.json"
+# So o terminal "both" e uma conta do app sozinho. Os papeis data/trade sao
+# METADE de uma conta: quem registra e o add_account.py ligando os dois.
 ACC_RC=0
-python3 "$REPO/deploy/add_account.py" "$ID" "$LABEL" "$FILES_DIR" || ACC_RC=$?
+if [ "$ROLE" = both ]; then
+  log "registrando a conta no backend/accounts.json"
+  python3 "$REPO/deploy/add_account.py" "$ID" "$LABEL" "$FILES_DIR" || ACC_RC=$?
+else
+  log "papel '$ROLE': nada gravado no accounts.json ainda (falta o par)"
+fi
 
 # ---- 6. autostart --------------------------------------------------------
 MODE="${FM_AUTOSTART:-}"
@@ -163,23 +197,43 @@ if [ "$ACC_RC" != "0" ]; then
 
 == ATENCAO: a conta NAO entrou no accounts.json (codigo $ACC_RC)
    nada foi sobrescrito. Veja a mensagem acima; pra atualizar uma conta que ja
-   existe (preservando senha e demais campos):
+   existe (preservando os demais campos):
      python3 $REPO/deploy/add_account.py "$ID" "$LABEL" "$FILES_DIR" --force
 EOF
 fi
 
+case "$ROLE" in
+  data)  ANEXAR="anexe num grafico os 3 indicadores _EXP (este terminal so exporta dados;
+     nao precisa de AccountExport nem OrderBridge)";;
+  trade) ANEXAR="inicie o servico AccountExport (Navegador -> Servicos -> AccountExport ->
+     Iniciar) e arraste o EA OrderBridge pra um grafico, com Algo Trading LIGADO
+     (este terminal nao roda indicador nenhum)";;
+  *)     ANEXAR="anexe num grafico os 3 indicadores _EXP e inicie o servico AccountExport
+     (Navegador -> Servicos -> AccountExport -> Iniciar); OrderBridge so se for
+     executar ordens nessa conta";;
+esac
+
 cat <<EOF
 
-== falta so a parte de GUI (uma vez por conta)
+== falta so a parte de GUI (uma vez por terminal)
 
   1. abra o terminal:  $REPO/deploy/mt5-launch.sh "$PREFIX"
   2. logue na corretora marcando "salvar senha" (ele reconecta sozinho)
-  3. anexe num grafico os 3 indicadores _EXP e inicie o servico AccountExport
-     (Navegador -> Servicos -> AccountExport -> Iniciar); OrderBridge so se for
-     executar ordens nessa conta
+  3. $ANEXAR
   4. reinicie o backend p/ ele reler o accounts.json:
        systemctl --user restart fm-app
-  5. no app, a conta "$LABEL" aparece no seletor do topo
 
   exportando pra: $FILES_DIR
 EOF
+
+if [ "$ROLE" != both ]; then
+  cat <<EOF
+  ATENCAO: papel '$ROLE' e METADE de uma conta. Depois de preparar os DOIS
+  terminais, ligue-os numa conta so (os ids sao os que voce usou aqui):
+
+    python3 $REPO/deploy/add_account.py conta1 "Minha conta" \\
+        --data-dir <id-do-terminal-de-dados> --trade-dir <id-do-terminal-de-execucao>
+EOF
+else
+  echo "  no app, a conta \"$LABEL\" aparece no seletor do topo"
+fi

@@ -8,5 +8,11 @@
     "id": "brokerB",
     "label": "Broker B - 7788990",
     "files_dir": "/home/rhuan/.wine-brokerB/drive_c/Program Files/MetaTrader 5/MQL5/Files/app_state"
+  },
+  {
+    "id": "conta1",
+    "label": "Conta real (dados do Broker A)",
+    "data_dir": "/home/rhuan/.wine-dados/drive_c/Program Files/MetaTrader 5/MQL5/Files/app_state",
+    "trade_dir": "/home/rhuan/.wine-exec/drive_c/Program Files/MetaTrader 5/MQL5/Files/app_state"
   }
 ]

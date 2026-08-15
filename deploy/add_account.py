@@ -6,8 +6,15 @@ existe só muda com --force, e mesmo assim preservando os campos que este script
 não conhece. A escrita é atômica (tmp + replace), com backup .bak e modo 600.
 
 Uso:  add_account.py <id> <label> <files_dir> [--force] [--file CAMINHO]
+      add_account.py <id> <label> --data-dir A --trade-dir B   (papéis separados)
       add_account.py --discover [--write] [--force] [prefixo...]
 Saída: 0 gravou | 1 erro | 2 id já existe (sem --force)
+
+Uma conta do app pode ler os indicadores de UM terminal e mandar as ordens
+pra OUTRO (`--data-dir`/`--trade-dir`): dados do broker com mais histórico,
+ordens na corretora onde o dinheiro está. Os dois aceitam o caminho da pasta
+`app_state`, o caminho do prefixo Wine, ou o id de um terminal que o
+`--discover` achou.
 
 `--discover` varre os prefixos Wine da máquina (`~/.wine*`, mais os que você
 passar) atrás de terminais MT5 já instalados e mostra o que achou — inclusive
@@ -41,18 +48,27 @@ def load(path: Path) -> list[dict]:
     return data
 
 
-def merge(accounts: list[dict], acc_id: str, label: str, files_dir: str,
+def merge(accounts: list[dict], acc_id: str, label: str, dirs: dict[str, str],
           force: bool = False) -> tuple[list[dict], str]:
-    """Devolve (lista nova, o que foi feito). Não muda a lista recebida."""
+    """Devolve (lista nova, o que foi feito). Não muda a lista recebida.
+
+    `dirs` é {"files_dir": X} (um terminal só) ou {"data_dir": A, "trade_dir": B}
+    (papéis separados). Trocar de forma limpa a outra: um `files_dir` esquecido
+    ao lado de `data_dir`/`trade_dir` viraria fallback silencioso.
+    """
     out = [dict(a) for a in accounts]
+    campos = {"label": label, **dirs}
     for i, a in enumerate(out):
         if a.get("id") == acc_id:
             if not force:
                 raise KeyError(acc_id)
             # só os campos desta chamada; o resto da entrada fica como está
-            out[i] = {**a, "label": label, "files_dir": files_dir}
+            novo = {**a, **campos}
+            for morto in (("files_dir",) if "data_dir" in dirs else ("data_dir", "trade_dir")):
+                novo.pop(morto, None)
+            out[i] = novo
             return out, "atualizada"
-    out.append({"id": acc_id, "label": label, "files_dir": files_dir})
+    out.append({"id": acc_id, **campos})
     return out, "acrescentada"
 
 
@@ -117,6 +133,19 @@ def discover(home: Path | None = None, extras: list[str] | None = None) -> list[
     return out
 
 
+def resolve_dir(valor: str, home: Path | None = None) -> str | None:
+    """Caminho do app_state a partir de: pasta, prefixo Wine, ou id do --discover."""
+    p = Path(valor).expanduser()
+    if (p / MT5_REL).is_dir():          # passaram o prefixo Wine
+        return str(p / APP_STATE_REL)
+    if p.is_dir():                      # passaram a pasta app_state direto
+        return str(p)
+    for f in discover(home):            # passaram o id de um terminal descoberto
+        if f["id"] == valor:
+            return f["files_dir"]
+    return None
+
+
 def _print_found(found: list[dict]) -> None:
     if not found:
         print("nenhum terminal MT5 achado em ~/.wine* — passe o caminho do prefixo como argumento")
@@ -143,6 +172,8 @@ def main(argv: list[str] | None = None) -> int:
                    help="procura terminais MT5 nos prefixos Wine da máquina")
     p.add_argument("--write", action="store_true",
                    help="com --discover: registra o que achou no accounts.json")
+    p.add_argument("--data-dir", help="terminal dos INDICADORES (caminho, prefixo Wine ou id do --discover)")
+    p.add_argument("--trade-dir", help="terminal da CONTA e das ORDENS (idem)")
     p.add_argument("--home", type=Path, default=None, help=argparse.SUPPRESS)
     args = p.parse_args(argv)
 
@@ -162,7 +193,8 @@ def main(argv: list[str] | None = None) -> int:
         print()
         for f in found:
             try:
-                accounts, acao = merge(accounts, f["id"], f["label"], f["files_dir"], args.force)
+                accounts, acao = merge(accounts, f["id"], f["label"],
+                                      {"files_dir": f["files_dir"]}, args.force)
                 print(f"  {f['id']}: {acao}")
             except KeyError:
                 print(f"  {f['id']}: já existe — mantida como está (--force sobrescreve)")
@@ -170,8 +202,28 @@ def main(argv: list[str] | None = None) -> int:
         print(f"\naccounts.json: {len(accounts)} conta(s) em {args.file}")
         return 0
 
-    if not (args.id and args.label and args.files_dir):
-        p.error("informe id, label e files_dir (ou use --discover)")
+    if not (args.id and args.label):
+        p.error("informe id e label (ou use --discover)")
+    if bool(args.data_dir) != bool(args.trade_dir):
+        p.error("--data-dir e --trade-dir andam JUNTOS: sem os dois, a conta fica "
+                "sem um dos papéis (indicadores ou ordens)")
+    if args.data_dir:
+        dirs = {}
+        for chave, valor in (("data_dir", args.data_dir), ("trade_dir", args.trade_dir)):
+            achado = resolve_dir(valor, args.home)
+            if achado is None:
+                print(f"add_account: não achei o terminal '{valor}' — passe o caminho da pasta "
+                      "app_state, o prefixo Wine, ou um id do --discover", file=sys.stderr)
+                return 1
+            dirs[chave] = achado
+        if dirs["data_dir"] == dirs["trade_dir"]:
+            print("add_account: data e trade apontam pro MESMO terminal — use o formato "
+                  "de terminal único (id label files_dir)", file=sys.stderr)
+            return 1
+    elif args.files_dir:
+        dirs = {"files_dir": args.files_dir}
+    else:
+        p.error("informe files_dir, ou --data-dir + --trade-dir")
 
     try:
         accounts = load(args.file)
@@ -179,14 +231,16 @@ def main(argv: list[str] | None = None) -> int:
         print(f"add_account: {args.file} ilegível ({e}) — arrume à mão antes", file=sys.stderr)
         return 1
     try:
-        novo, acao = merge(accounts, args.id, args.label, args.files_dir, args.force)
+        novo, acao = merge(accounts, args.id, args.label, dirs, args.force)
     except KeyError:
         print(f"add_account: a conta '{args.id}' já existe em {args.file}\n"
-              "             use --force pra atualizar (senha e demais campos são preservados)",
+              "             use --force pra atualizar (os demais campos são preservados)",
               file=sys.stderr)
         return 2
     save(args.file, novo)
-    print(f"add_account: conta '{args.id}' {acao} ({len(novo)} no total)")
+    onde = ("dados + execução em terminais separados" if "data_dir" in dirs
+            else "um terminal pros dois papéis")
+    print(f"add_account: conta '{args.id}' {acao} — {onde} ({len(novo)} no total)")
     return 0
 
 

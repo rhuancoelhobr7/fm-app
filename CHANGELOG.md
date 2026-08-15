@@ -6,6 +6,23 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
 ## [Não lançado]
 
 ### Adicionado
+- **Dados num terminal, ordens em outro** (`data_dir`/`trade_dir` no
+  `accounts.json`). Uma conta do app deixa de ser "um terminal" e passa a ser
+  **dois papéis**: `Account.data` (de onde vêm css/ifm/atr) e `Account.trade`
+  (de onde vêm conta/posições/dia e pra onde vão as ordens e o kill switch).
+  Serve pra ler os indicadores no broker com histórico bom e operar na
+  corretora onde o dinheiro está. `files_dir` sozinho continua valendo: um
+  terminal fazendo os dois papéis.
+  **Porém:** o alvo do modo *Orçamento* é calculado pelo EA **no terminal de
+  execução**, então ele pode não bater com o painel ATR (que é do terminal de
+  dados) quando os dois brokers têm históricos bem diferentes. Alvo *Manual*
+  não depende do orçamento.
+- **`mt5-add-account.sh --role data|trade|both`**: cada papel recebe só os
+  `.mq5` que usa (dados = os 3 `_EXP`; execução = `AccountExport` +
+  `OrderBridge`) e as instruções de GUI mudam junto. Um terminal `data`/`trade`
+  é metade de uma conta, então ele não entra sozinho no `accounts.json`: quem
+  cria a conta é `add_account.py <id> <label> --data-dir A --trade-dir B` (os
+  dois aceitam id do `--discover`, prefixo Wine ou a pasta `app_state`).
 - **`deploy/mt5-add-account.sh`**: monta um terminal MT5 a mais num comando —
   prefixo Wine próprio, instalação do MT5, cópia **e compilação** dos `.mq5`
   do repo, registro no `accounts.json` e autostart (desktop ou systemd,

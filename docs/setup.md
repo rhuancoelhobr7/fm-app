@@ -110,15 +110,44 @@ Teste no PC: `http://localhost:8420` → cole o token → painéis ao vivo.
 
 ---
 
-## 3b. Várias contas (opcional)
+## 3b. Vários terminais (opcional)
 
 **Por que é assim:** um terminal MT5 fica logado em **uma** conta só, e o app só
-espelha o que os terminais **exportam pra arquivos**. Então, pra ver/alternar N
-contas, roda **N terminais** — um por conta, cada um num **prefixo Wine próprio**
-(instalação portátil isolada), com os `_EXP` + `AccountExport` (+ `OrderBridge`),
-exportando pra sua própria pasta `MQL5\Files\app_state`. O app só troca **de qual
-pasta** ler — não fala com a corretora. Uma vez que os terminais **sobem sozinhos**
-(abaixo), trocar de conta vira 100% no app; você não abre MT5 na mão.
+espelha o que os terminais **exportam pra arquivos**. Então tudo aqui é a mesma
+ideia: **N terminais**, cada um num **prefixo Wine próprio** (instalação portátil
+isolada), exportando pra sua própria pasta `MQL5\Files\app_state`. O app só
+escolhe **de qual pasta** ler — nunca fala com a corretora. Com os terminais
+**subindo sozinhos** (autostart, mais abaixo), você não abre MT5 na mão.
+
+Isso serve pra duas coisas diferentes:
+
+**1. Várias contas no seletor** — um terminal por conta, com os `_EXP` +
+`AccountExport` (+ `OrderBridge`) em cada um. Trocar de conta no app é
+instantâneo.
+
+**2. Uma conta com os papéis separados** — os **dados** vindo de um terminal e
+as **ordens** indo pra outro:
+
+```
+terminal A (broker com histórico bom)     terminal B (onde está o dinheiro)
+  3 indicadores _EXP                        AccountExport + OrderBridge
+  → css/ifm/atr do app                      → conta, posições, dia, ordens
+                     \                     /
+                      conta "conta1" no app
+```
+
+É o caso de quando a corretora onde você opera tem histórico curto (ou símbolos
+ruins) pros indicadores: no `accounts.json` a conta ganha `data_dir` (terminal
+A) e `trade_dir` (terminal B) no lugar do `files_dir` único. Como montar está em
+*Papéis separados*, logo abaixo.
+
+> **Um porém que vale saber antes:** o alvo do modo *Orçamento* é calculado
+> **pelo EA, no terminal de execução** (o `OrderBridge` replica o cálculo do
+> ATR com os dados que **ele** tem). O painel ATR do app mostra os números do
+> terminal de **dados**. Se os dois brokers tiverem históricos bem diferentes,
+> os dois números não vão bater — o painel é referência, quem dimensiona a
+> ordem é o EA. Pra alvo previsível nesse cenário, use o modo **Manual** (pips
+> fixos), que não depende do orçamento.
 
 ### Já tem os terminais instalados? Só aponte o app pra eles
 
@@ -138,6 +167,35 @@ Terminal que aparece sem conta é sinal de que falta anexar os `_EXP`/o serviço
 `AccountExport` nele — o texto do próprio comando diz qual dos dois casos é.
 Contas que já estão no `accounts.json` não são tocadas (só com `--force`).
 Depois: `systemctl --user restart fm-app`.
+
+### Papéis separados: dados num terminal, ordens no outro
+
+Três comandos, do zero:
+
+```bash
+deploy/mt5-add-account.sh dados "Broker A (dados)"     --role data
+deploy/mt5-add-account.sh exec  "Broker B (execução)"  --role trade
+python3 deploy/add_account.py conta1 "Conta real" --data-dir dados --trade-dir exec
+```
+
+O `--role` muda **o que é copiado e o que você anexa** em cada terminal:
+
+| papel | recebe | você anexa |
+|---|---|---|
+| `data` | os 3 indicadores `_EXP` | os 3 `_EXP` num gráfico |
+| `trade` | `AccountExport` + `OrderBridge` | o serviço `AccountExport` e o EA (Algo Trading ligado) |
+| `both` (default) | tudo | tudo |
+
+Um terminal `data` ou `trade` sozinho é **metade** de uma conta — por isso eles
+não entram no `accounts.json` na hora; quem cria a conta é o terceiro comando,
+ligando os dois. O `--data-dir`/`--trade-dir` aceitam o **id** do terminal (o
+que você usou no `--role`), o caminho do prefixo Wine, ou a pasta `app_state`
+direto. Os dois andam juntos: passar só um é erro, senão a conta ficaria sem
+um dos papéis.
+
+No app não muda nada visualmente — o card **Conta** e o **Dia** vêm do terminal
+de execução, os painéis CSS/IFM/ATR vêm do de dados. Se um dos dois cair, só a
+parte dele fica `DESATUALIZADO`.
 
 ### Jeito rápido pra um terminal NOVO: um comando
 

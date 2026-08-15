@@ -42,13 +42,18 @@ def _cmd_dir(files_dir: str) -> Path:
 
 
 def _dir_for(account_id: str | None) -> tuple[str | None, dict[str, Any] | None]:
-    """Resolve a conta -> (files_dir, erro). Ordens vão pra pasta dessa conta."""
+    """Resolve a conta -> (pasta de EXECUÇÃO, erro).
+
+    É o `trade_dir`: a conta pode ler indicadores de outro terminal, mas ordem
+    só vai pra onde o dinheiro está (ver config.Account).
+    """
     acc = resolve_account(account_id)
     if acc is None:
         return None, {"ok": False, "stage": "conta", "error": f"conta desconhecida: {account_id}"}
-    if not acc.files_dir:
-        return None, {"ok": False, "stage": "conta", "error": "conta sem MT5_FILES_DIR configurado"}
-    return acc.files_dir, None
+    if not acc.trade:
+        return None, {"ok": False, "stage": "conta",
+                      "error": "conta sem terminal de execução (trade_dir/files_dir)"}
+    return acc.trade, None
 
 
 # ---------------- kill switch (GLOBAL: para TODAS as contas) ----------------
@@ -67,12 +72,13 @@ def kill_set(engaged: bool) -> None:
 
 
 def _mirror_kill(engaged: bool) -> None:
-    # espelha o kill em CADA conta (cada OrderBridge tem seu app_cmd/kill.txt)
+    # espelha o kill em CADA conta (cada OrderBridge tem seu app_cmd/kill.txt);
+    # o EA vive no terminal de execução, então o espelho vai no trade_dir
     for acc in get_accounts():
-        if not acc.files_dir:
+        if not acc.trade:
             continue
         try:
-            flag = _cmd_dir(acc.files_dir) / "kill.txt"
+            flag = _cmd_dir(acc.trade) / "kill.txt"
             if engaged:
                 flag.parent.mkdir(parents=True, exist_ok=True)
                 flag.write_text("KILL")

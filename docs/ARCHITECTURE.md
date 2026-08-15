@@ -38,8 +38,8 @@ Execução (fase 3):  app.js ─POST /api/exec/*─► exec_bridge.py ─arquivo
 | Staleness (idade "DESATUALIZADO") | `config.py` (`stale_*`) + `state_reader.py` |
 | Frequência/flicker de re-render no app | `scheduleRender()` (throttle) e a montagem de `sig` em `render()` |
 | Config via `.env` | `backend/app/config.py` (classe `Settings`) |
-| Contas (multi-conta) | `config.py` (`Account`, `get_accounts`, `resolve_account`) + `backend/accounts.json`; front: `initAccounts`/`switchAccount`. Auto-start dos terminais (1 MT5/conta, prefixo Wine próprio): `deploy/mt5-launch.sh` + `mt5-autostart.desktop.example` (ou `mt5-terminal@.service`); passo-a-passo em `docs/setup.md` §3b |
-| Somar mais um terminal/conta | terminal NOVO: `deploy/mt5-add-account.sh <id> "<rótulo>"` (prefixo + MT5 + copia/compila os .mq5 + autostart). Terminal que JÁ existe: `deploy/add_account.py --discover [--write]` (acha os prefixos Wine e lê de quem cada um exporta). Os dois gravam pelo `add_account.py`: atômico, backup, não sobrescreve sem `--force` |
+| Contas (multi-conta) | `config.py` (`Account`, `get_accounts`, `resolve_account`) + `backend/accounts.json`; front: `initAccounts`/`switchAccount`. Papéis separados (dados num terminal, ordens noutro): `Account.data`/`.trade`/`.split` — `read_state` usa `data`, `read_account`/`read_day`/`exec_bridge` usam `trade`. Auto-start dos terminais (1 MT5/conta, prefixo Wine próprio): `deploy/mt5-launch.sh` + `mt5-autostart.desktop.example` (ou `mt5-terminal@.service`); passo-a-passo em `docs/setup.md` §3b |
+| Somar mais um terminal/conta | terminal NOVO: `deploy/mt5-add-account.sh <id> "<rótulo>" [--role data\|trade\|both]` (prefixo + MT5 + copia/compila só o que o papel usa + autostart); ligar dois papéis numa conta: `add_account.py <id> <label> --data-dir A --trade-dir B`. Terminal que JÁ existe: `deploy/add_account.py --discover [--write]` (acha os prefixos Wine e lê de quem cada um exporta). Os dois gravam pelo `add_account.py`: atômico, backup, não sobrescreve sem `--force` |
 | Auto-deploy / serviço | `deploy/` (`update.sh`, `fm-app*.service/timer`, `update.bat`) |
 | Rodar numa VPS (headless) | `deploy/vps-setup.sh` (bootstrap) + `fm-xvfb.service`/`xvfb-launch.sh` (display virtual) + `mt5-headless@.service` + `fm-x11vnc.service`; passo-a-passo em `docs/vps.md` |
 
@@ -65,7 +65,10 @@ Execução (fase 3):  app.js ─POST /api/exec/*─► exec_bridge.py ─arquivo
   `tp_mode` (`atr` = saldo do orçamento × `tp_pct`% | `manual` + `tp_pips` = alvo fixo).
 - **`config.py`** — `Settings` (`.env`): tokens, `MT5_FILES_DIR`, `mock`, `stale_*`, `exec_*`.
   Multi-conta: `get_accounts()` (de `accounts.json`, ou 1 conta `main` de `MT5_FILES_DIR`),
-  `resolve_account(id)`. Rotas/WS aceitam `?account=id`; ordens vão pra pasta da conta.
+  `resolve_account(id)`. Rotas/WS aceitam `?account=id`.
+  **Dois papéis por conta**: `Account.data` (indicadores) e `.trade` (conta +
+  `app_cmd/`) — vêm de `data_dir`/`trade_dir`, ou os dois do `files_dir` quando
+  um terminal só faz tudo. `.split` diz se estão separados.
 
 ## Frontend (`frontend/app.js`, vanilla, sem build)
 

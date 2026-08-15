@@ -34,7 +34,7 @@ async def _equity_sampler() -> None:
     while True:
         for acc in get_accounts():
             try:
-                a = await asyncio.to_thread(read_account, acc.files_dir, acc.id)
+                a = await asyncio.to_thread(read_account, acc.trade, acc.id)
                 equity_sample((a.get("account") or {}).get("equity"), acc.id)
             except Exception:
                 pass
@@ -71,21 +71,23 @@ def _acc_from(request: Request):
 @app.get("/api/accounts")
 async def api_accounts(request: Request):
     _check_token(_token_from(request))
-    return {"accounts": [{"id": a.id, "label": a.label} for a in get_accounts()]}
+    # `split` = dados de um terminal, conta/ordens de outro (§3b do setup)
+    return {"accounts": [{"id": a.id, "label": a.label, "split": a.split}
+                         for a in get_accounts()]}
 
 
 @app.get("/api/state")
 async def api_state(request: Request):
     _check_token(_token_from(request))
     acc = _acc_from(request)
-    return read_state(acc.files_dir if acc else None)
+    return read_state(acc.data if acc else None)
 
 
 @app.get("/api/account")
 async def api_account(request: Request):
     _check_token(_token_from(request))
     acc = _acc_from(request)
-    out = read_account(acc.files_dir if acc else None, acc.id if acc else None)
+    out = read_account(acc.trade if acc else None, acc.id if acc else None)
     if acc:
         out["account_id"], out["label"] = acc.id, acc.label
     return out
@@ -95,7 +97,7 @@ async def api_account(request: Request):
 async def api_day(request: Request):
     _check_token(_token_from(request))
     acc = _acc_from(request)
-    account = read_account(acc.files_dir if acc else None, acc.id if acc else None)
+    account = read_account(acc.trade if acc else None, acc.id if acc else None)
     return read_day(account, acc.id if acc else "main")
 
 
@@ -132,7 +134,7 @@ async def api_exec_execute(request: Request):
     _check_token(_token_from(request))
     b = await request.json()
     acc = resolve_account(b.get("account"))
-    account = read_account(acc.files_dir if acc else None, acc.id if acc else None)
+    account = read_account(acc.trade if acc else None, acc.id if acc else None)
     return await asyncio.to_thread(
         exec_bridge.execute, b.get("account", ""), b.get("plan_id", ""),
         account.get("positions") or [], b.get("ccy", ""))
@@ -178,16 +180,18 @@ async def ws_endpoint(ws: WebSocket):
         return
     await ws.accept()
     acc = resolve_account(ws.query_params.get("account"))
-    files_dir = acc.files_dir if acc else None
+    # os dois papéis podem estar em terminais diferentes (ver config.Account)
+    data_dir = acc.data if acc else None
+    trade_dir = acc.trade if acc else None
     acc_id = acc.id if acc else "main"
     last_sig = None
     last_push = 0.0
     try:
         while True:
-            account = read_account(files_dir, acc_id)
+            account = read_account(trade_dir, acc_id)
             if acc:
                 account["account_id"], account["label"] = acc.id, acc.label
-            state = read_state(files_dir)
+            state = read_state(data_dir)
             sig = _payload_sig(state, account)
             now = asyncio.get_event_loop().time()
             if sig != last_sig or (now - last_push) >= _WS_HEARTBEAT_S:

@@ -73,10 +73,11 @@ mql5/Services/AccountExport.mq5     serviço: conta+posições+fechados do dia
 mql5/Experts/OrderBridge.mq5        EA fase 3: executa comandos de app_cmd/
 backend/app/exec_bridge.py         fase 3: kill switch, gates, protocolo
 deploy/fm-app.service              systemd --user (backend sempre no ar)
-deploy/mt5-add-account.sh          monta mais um terminal MT5 (multi-conta §3b)
+deploy/mt5-add-account.sh          monta mais um terminal MT5 (--role data|trade|both)
+deploy/add_account.py              grava o accounts.json (--discover, --data-dir/--trade-dir)
 deploy/update.sh + *-update.*      auto-deploy: puxa do GitHub a cada 2 min
 deploy/vps-setup.sh + fm-xvfb.*    VPS headless: MT5 em display virtual (docs/vps.md)
-backend/app/config.py              settings (.env) + contas (accounts.json)
+backend/app/config.py              settings (.env) + contas (accounts.json; data_dir/trade_dir)
 backend/app/state_reader.py        lê/funde app_state/*.json (tolera parcial)
 backend/app/mt5_client.py          conta+posições (read-only nesta fase)
 backend/app/day.py                 fase 2: fechados do dia, cestas, equity intraday

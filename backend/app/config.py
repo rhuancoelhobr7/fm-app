@@ -45,13 +45,36 @@ settings = Settings()
 
 
 # ---- multi-conta ----
-# Cada conta = um terminal MT5 (broker próprio) exportando pra sua pasta.
-# Configurar em backend/accounts.json (ver accounts.example.json). Se o arquivo
-# não existir, cai numa conta única a partir de MT5_FILES_DIR (retrocompatível).
+# Uma conta do app = os terminais MT5 de onde ela lê. Configurar em
+# backend/accounts.json (ver accounts.example.json). Sem o arquivo, cai numa
+# conta única a partir de MT5_FILES_DIR (retrocompatível).
+#
+# Os dois papéis podem morar em terminais DIFERENTES (§3b do setup):
+#   data_dir  = quem exporta css/ifm/atr — vale usar o broker com mais histórico
+#   trade_dir = quem exporta a conta (account_state.json) e recebe as ordens
+#               (app_cmd/) — é a corretora onde o dinheiro está de fato
+# `files_dir` sozinho = um terminal só fazendo os dois papéis (o caso simples).
 class Account(BaseModel):
     id: str
     label: str
     files_dir: str = ""
+    data_dir: str = ""
+    trade_dir: str = ""
+
+    @property
+    def data(self) -> str:
+        """Pasta app_state dos INDICADORES (css/ifm/atr)."""
+        return self.data_dir or self.files_dir
+
+    @property
+    def trade(self) -> str:
+        """Pasta app_state da CONTA e das ORDENS (account_state.json, app_cmd/)."""
+        return self.trade_dir or self.files_dir
+
+    @property
+    def split(self) -> bool:
+        """True quando os dados vêm de um terminal e as ordens vão pra outro."""
+        return bool(self.data and self.trade and self.data != self.trade)
 
 
 _ACCOUNTS_FILE = Path(__file__).resolve().parent.parent / "accounts.json"
