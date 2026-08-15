@@ -20,6 +20,11 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
   request).
 
 ### Adicionado
+- **Cada coluna rola sozinha no desktop**: a roda do mouse sobre os
+  indicadores move só os indicadores; sobre conta/dia/execução, só aquela
+  coluna. A página em si deixa de rolar (o cabeçalho fica sempre visível) e
+  `overscroll-behavior: contain` impede que chegar no fim de uma coluna
+  arraste a outra. No celular continua tudo numa rolagem só.
 - **Layout de duas colunas no desktop** (a partir de 1040px): o app era uma
   coluna de 720px no meio de qualquer tela, com margem sobrando dos dois lados.
   Agora conta/dia/execução ficam à esquerda e CSS/IFM/ATR à direita — duas
