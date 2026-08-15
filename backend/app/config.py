@@ -1,5 +1,6 @@
 """Configuração do backend — lida do .env na pasta backend/."""
 import json
+import sys
 from pathlib import Path
 
 from pydantic import BaseModel
@@ -80,17 +81,55 @@ class Account(BaseModel):
 _ACCOUNTS_FILE = Path(__file__).resolve().parent.parent / "accounts.json"
 
 
+def normalize_accounts(data: object) -> list[dict]:
+    """Formas aceitas do accounts.json -> lista de contas.
+
+    Espelha `normalize()` do `deploy/add_account.py` (os dois têm que aceitar
+    o mesmo conjunto — `test_accounts_format` compara). Escrever o arquivo à
+    mão convida às variações; nenhuma delas é ambígua.
+    """
+    if isinstance(data, list):
+        if all(isinstance(a, dict) for a in data):
+            return data
+        raise ValueError("a lista tem item que não é objeto {…}")
+    if isinstance(data, dict):
+        if isinstance(data.get("accounts"), list):
+            return normalize_accounts(data["accounts"])
+        if "id" in data:
+            return [data]
+        if data and all(isinstance(v, dict) for v in data.values()):
+            return [{"id": k, **v} for k, v in data.items()]
+    tipo = {list: "lista", dict: "objeto"}.get(type(data), type(data).__name__)
+    raise ValueError(f"esperava uma lista de contas, veio {tipo}")
+
+
+_avisado: set[str] = set()
+
+
+def _avisa(msg: str) -> None:
+    """Reclama UMA vez por mensagem (get_accounts roda a cada request)."""
+    if msg not in _avisado:
+        _avisado.add(msg)
+        print(f"fm-app: {msg}", file=sys.stderr, flush=True)
+
+
 def get_accounts() -> list[Account]:
     if settings.mock:
         return [Account(id="demo", label="Demo A", files_dir=""),
                 Account(id="demo2", label="Demo B", files_dir="")]
     try:
-        raw = json.loads(_ACCOUNTS_FILE.read_text(encoding="utf-8"))
-        accs = [Account(**a) for a in raw]
-        if accs:
-            return accs
-    except (OSError, json.JSONDecodeError, TypeError, ValueError, KeyError):
-        pass
+        raw = _ACCOUNTS_FILE.read_text(encoding="utf-8")
+    except OSError:
+        return [Account(id="main", label="Principal", files_dir=settings.mt5_files_dir)]
+    try:
+        accs = [Account(**a) for a in normalize_accounts(json.loads(raw))]
+    except (json.JSONDecodeError, TypeError, ValueError, KeyError) as e:
+        # antes isso caía calado na conta única do MT5_FILES_DIR: o app abria
+        # "funcionando" com a conta errada e nada dizia por quê
+        _avisa(f"{_ACCOUNTS_FILE} ilegível ({e}) — usando a conta única de MT5_FILES_DIR")
+        accs = []
+    if accs:
+        return accs
     return [Account(id="main", label="Principal", files_dir=settings.mt5_files_dir)]
 
 

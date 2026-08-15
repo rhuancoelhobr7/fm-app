@@ -34,6 +34,34 @@ from pathlib import Path
 DEFAULT_FILE = Path(__file__).resolve().parent.parent / "backend" / "accounts.json"
 
 
+def normalize(data: object) -> list[dict]:
+    """Formas aceitas do accounts.json -> lista de contas.
+
+    O formato canônico é uma LISTA de objetos, mas escrever à mão convida às
+    variações abaixo — todas sem ambiguidade, então valem:
+      [ {...}, {...} ]                    canônico
+      { "accounts": [ ... ] }             embrulhado (igual à resposta da API)
+      { "id": "main", ... }               uma conta só, sem a lista
+      { "main": {...}, "b": {...} }       mapa id -> conta
+    O mesmo conjunto vale no backend (`config.normalize_accounts`) — os dois
+    têm que aceitar exatamente as mesmas formas, senão o script grava um
+    arquivo que o app não lê (test_accounts_format cobre isso).
+    """
+    if isinstance(data, list):
+        if all(isinstance(a, dict) for a in data):
+            return data
+        raise ValueError("a lista tem item que não é objeto {…}")
+    if isinstance(data, dict):
+        if isinstance(data.get("accounts"), list):
+            return normalize(data["accounts"])
+        if "id" in data:
+            return [data]
+        if data and all(isinstance(v, dict) for v in data.values()):
+            return [{"id": k, **v} for k, v in data.items()]
+    tipo = {list: "lista", dict: "objeto"}.get(type(data), type(data).__name__)
+    raise ValueError(f"esperava uma lista de contas, veio {tipo}")
+
+
 def load(path: Path) -> list[dict]:
     """Lê o accounts.json. Arquivo ausente/vazio = lista vazia; lixo = erro."""
     try:
@@ -42,10 +70,7 @@ def load(path: Path) -> list[dict]:
         return []
     if not raw:
         return []
-    data = json.loads(raw)
-    if not isinstance(data, list) or any(not isinstance(a, dict) for a in data):
-        raise ValueError("accounts.json não é uma lista de objetos")
-    return data
+    return normalize(json.loads(raw))
 
 
 def merge(accounts: list[dict], acc_id: str, label: str, dirs: dict[str, str],
@@ -161,6 +186,23 @@ def _print_found(found: list[dict]) -> None:
         print(f"  id={f['id']:<12} {quem}\n      {f['files_dir']}")
 
 
+def _explica_arquivo_ruim(path: Path, erro: Exception) -> None:
+    """Erro de formato só ajuda se disser o que ELE achou no arquivo."""
+    print(f"add_account: não consegui ler {path}\n"
+          f"             {erro}", file=sys.stderr)
+    try:
+        bruto = path.read_text(encoding="utf-8").strip()
+        topo = json.loads(bruto)
+        if isinstance(topo, dict):
+            print(f"             topo do arquivo: objeto com as chaves "
+                  f"{', '.join(list(topo)[:6]) or '(nenhuma)'}", file=sys.stderr)
+        print(f"             começa com: {bruto[:120]}", file=sys.stderr)
+    except (OSError, json.JSONDecodeError):
+        pass                              # JSON quebrado: o erro acima já diz
+    print('             esperado: [ {"id": ..., "label": ..., "files_dir": ...}, ... ]\n'
+          "             (nada foi gravado — o arquivo está intacto)", file=sys.stderr)
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="acrescenta uma conta no accounts.json")
     p.add_argument("id", nargs="?")
@@ -188,7 +230,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             accounts = load(args.file)
         except (json.JSONDecodeError, ValueError) as e:
-            print(f"add_account: {args.file} ilegível ({e}) — arrume à mão antes", file=sys.stderr)
+            _explica_arquivo_ruim(args.file, e)
             return 1
         print()
         for f in found:
@@ -228,7 +270,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         accounts = load(args.file)
     except (json.JSONDecodeError, ValueError) as e:
-        print(f"add_account: {args.file} ilegível ({e}) — arrume à mão antes", file=sys.stderr)
+        _explica_arquivo_ruim(args.file, e)
         return 1
     try:
         novo, acao = merge(accounts, args.id, args.label, dirs, args.force)
