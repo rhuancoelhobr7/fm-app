@@ -41,6 +41,9 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --role) ROLE="${2:-}"; shift 2;;
     --role=*) ROLE="${1#*=}"; shift;;
+    # opcao desconhecida morre aqui: engolida em silencio, ela viraria
+    # <id>/<label> e o script faria a coisa errada sem avisar
+    -*) echo "opcao desconhecida: $1 (esta versao conhece --role)" >&2; exit 1;;
     *) ARGS+=("$1"); shift;;
   esac
 done
@@ -66,11 +69,38 @@ export WINEPREFIX="$PREFIX"
 export WINEDEBUG="${WINEDEBUG:--all}"
 
 # ---- 1. prefixo ----------------------------------------------------------
-if [ -d "$PREFIX/drive_c" ]; then
+# "existe" nao basta: o wineboot cria o drive_c logo no comeco, entao um
+# prefixo interrompido no meio parece pronto e o resto do script quebra
+# adiante, longe da causa. O system.reg so aparece no fim.
+prefixo_pronto() { [ -f "$PREFIX/system.reg" ] && [ -d "$PREFIX/drive_c/windows/system32" ]; }
+
+if prefixo_pronto; then
   log "prefixo ja existe: $PREFIX"
 else
-  log "criando prefixo Wine: $PREFIX"
-  wineboot -u
+  if [ -d "$PREFIX/drive_c" ]; then
+    log "prefixo pela METADE em $PREFIX — refazendo"
+  else
+    log "criando prefixo Wine: $PREFIX"
+  fi
+  # mscoree/mshtml vazios = pula os dialogos de Mono/Gecko; o MT5 nao usa
+  # nenhum dos dois, e e ali que a criacao costuma travar ou baixar a toa
+  WB_RC=0
+  WINEDLLOVERRIDES="${WINEDLLOVERRIDES:-mscoree,mshtml=}" wineboot -u || WB_RC=$?
+  wineserver -w 2>/dev/null || true      # espera o prefixo assentar
+  if [ "$WB_RC" -ne 0 ] || ! prefixo_pronto; then
+    echo >&2
+    echo "mt5-add-account: a criacao do prefixo FALHOU (wineboot saiu com $WB_RC)." >&2
+    if [ "$WB_RC" -ge 128 ]; then
+      echo "  Codigo >=128 = o processo foi MORTO por sinal $((WB_RC - 128))." >&2
+      echo "  Sinal 9 quase sempre e falta de memoria. Confira:" >&2
+      echo "    journalctl -k -n 50 | grep -i -E 'out of memory|killed process'" >&2
+      echo "  Feche o que estiver pesado (navegador, outro MT5) e rode de novo." >&2
+    fi
+    echo "  Pra ver o erro cru do Wine:" >&2
+    echo "    WINEPREFIX=$PREFIX WINEDEBUG=+err wineboot -u" >&2
+    echo "  O prefixo pela metade nao atrapalha: rodar este script de novo refaz." >&2
+    exit 1
+  fi
 fi
 
 # ---- 2. MT5 --------------------------------------------------------------
