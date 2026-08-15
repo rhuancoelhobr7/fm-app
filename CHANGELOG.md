@@ -5,6 +5,20 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
 
 ## [Não lançado]
 
+### Corrigido
+- **`accounts.json` fora do formato canônico**: além da lista de objetos, agora
+  valem `{"accounts": [...]}`, uma conta solta `{"id": ...}` e o mapa
+  `{"id": {...}}` — escrever à mão convida a essas variações e nenhuma é
+  ambígua. O backend e o `deploy/add_account.py` aceitam exatamente o mesmo
+  conjunto (`test_accounts_format` compara os dois: se um aceitasse a mais, o
+  script gravaria arquivo que o app não lê). Quando é lixo mesmo, o erro passa
+  a dizer **o que ele achou** (tipo do topo, chaves, começo do arquivo) em vez
+  de só "ilegível".
+- **Backend caía calado pra conta única** quando o `accounts.json` não lia: o
+  app abria "funcionando", com a conta errada, sem nada explicando. Agora
+  avisa no log do serviço (uma vez por erro, que `get_accounts()` roda a cada
+  request).
+
 ### Adicionado
 - **Dados num terminal, ordens em outro** (`data_dir`/`trade_dir` no
   `accounts.json`). Uma conta do app deixa de ser "um terminal" e passa a ser
