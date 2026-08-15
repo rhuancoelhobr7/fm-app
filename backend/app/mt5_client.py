@@ -40,16 +40,7 @@ def _ensure_init() -> bool:
 
 
 def _mock_account(account_id: str | None = None) -> dict[str, Any]:
-    # contas fake distintas p/ testar o seletor sem terminais reais; a demo3
-    # divide o "terminal" com a demo (exercita o relogin — ver mt5_switch)
-    if account_id == "demo3":
-        return {
-            "connected": True, "mock": True,
-            "account": {"login": 33333333, "server": "BrokerA-Demo", "currency": "USD",
-                        "balance": 5000.0, "equity": 5031.0, "margin": 96.0,
-                        "margin_free": 4935.0, "profit": 31.0, "leverage": 500},
-            "positions": [],
-        }
+    # duas contas fake distintas p/ testar o seletor sem 2 terminais reais
     b = account_id == "demo2"
     return {
         "connected": True,

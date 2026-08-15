@@ -161,25 +161,6 @@ main { padding: 14px 12px; display: grid; gap: 14px; max-width: 720px; margin: 0
 .loss { color: var(--dim); }   /* P&L negativo em tom NEUTRO (cinza), não vermelho */
 .empty { color: var(--mut); font-size: 12px; padding: 8px 2px; }
 
-/* aviso + botão de trocar a conta DENTRO do MT5 (relogin do terminal) */
-.acc-switch {
-  display: flex; flex-direction: column; gap: 6px;
-  font-size: 12px; line-height: 1.35; color: var(--dim);
-  background: var(--tint-warn); border: 1px solid var(--warn); border-radius: 9px;
-  padding: 10px; margin-bottom: 10px;
-}
-.acc-switch[hidden] { display: none; }   /* [hidden] sozinho perde pro display:flex */
-.acc-switch.busy { background: var(--ctrl); border-color: var(--line-2); }
-.acc-switch b { color: var(--text); font-size: 12.5px; }
-.acc-switch .sub { color: var(--mut); font-size: 11px; }
-.acc-switch .warn { color: var(--warn); }
-.acc-switch .err { color: var(--dn); font-family: var(--mono); font-size: 11px; }
-.acc-switch button {
-  margin-top: 2px; padding: 9px; border: 0; border-radius: 8px; cursor: pointer;
-  background: var(--warn); color: var(--on-accent); font-weight: 700; font-size: 12.5px;
-}
-.acc-switch button:disabled { opacity: .45; cursor: default; }
-
 /* ---- Dia (fase 2) ---- */
 .eq-chart svg { width: 100%; height: 96px; display: block; }
 .eq-legend { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 10.5px; color: var(--mut); margin: 4px 0 8px; font-variant-numeric: tabular-nums; }

@@ -160,15 +160,9 @@ function tfTabs(el, tfs, current, onPick) {
 /* ---------- render: conta ---------- */
 function renderAccount(acc) {
   if (!acc || !acc.connected || !acc.account) {
-    /* other_login = o terminal está logado em OUTRA conta (as duas dividem o
-       mesmo MT5): não é queda de conexão, é troca pendente — e os números que
-       o arquivo tem são da vizinha, então não dá pra mostrar aqui. */
-    const other = acc && acc.other_login;
-    $("acc-server").textContent = other ? `terminal na conta ${other}` : "offline";
+    $("acc-server").textContent = "offline";
     ["acc-equity", "acc-balance", "acc-profit", "acc-free"].forEach((id) => ($(id).textContent = "—"));
-    $("positions").innerHTML = other
-      ? `<div class="empty">O MT5 está logado na conta ${other} — use o botão acima para trocar.</div>`
-      : `<div class="empty">MT5 desconectado.</div>`;
+    $("positions").innerHTML = `<div class="empty">MT5 desconectado.</div>`;
     return;
   }
   const a = acc.account;
@@ -918,7 +912,6 @@ async function initAccounts() {
   if (accounts.length <= 1) {
     sel.hidden = true;
     accId = accounts[0] ? accounts[0].id : "";
-    refreshSwitch();                   // conta única também pode estar deslogada
     return;
   }
   if (!accounts.some((a) => a.id === accId)) accId = accounts[0].id;
@@ -931,7 +924,6 @@ async function initAccounts() {
   }
   sel.hidden = false;
   sel.onchange = () => switchAccount(sel.value);
-  refreshSwitch();
 }
 
 function switchAccount(id) {
@@ -945,98 +937,8 @@ function switchAccount(id) {
   if (ws) { ws.onclose = null; try { ws.close(); } catch (e) {} }
   connect();
   initExec();                          // status de execução da conta nova
-  refreshSwitch();                     // esta conta está logada no terminal?
 }
 
-/* ---------- trocar a conta DENTRO do MT5 (relogin) ---------- */
-/* Contas que dividem o mesmo terminal não podem estar as duas logadas: trocar
-   entre elas derruba e sobe o MT5 com o outro login (backend: mt5_switch.py).
-   É caro (indicadores reaquecem do zero), então nunca é automático — este
-   bloco só mostra o botão quando a conta escolhida NÃO é a que está no ar. */
-const SW_STEP = {
-  logando: "logando no terminal que já está aberto…",
-  parando: "sem sorte pela tela: fechando o terminal…",
-  subindo: "abrindo o MT5…",
-  reaquecendo: "conectando e reaquecendo os indicadores…",
-};
-let swTimer = null;
-
-function schedSwitch(ms) {
-  clearTimeout(swTimer);
-  swTimer = setTimeout(refreshSwitch, ms);
-}
-
-async function refreshSwitch() {
-  const box = $("acc-switch");
-  if (!box) return;
-  clearTimeout(swTimer);               // sem timer velho competindo com este
-  const acc = accounts.find((a) => a.id === accId);
-  if (!token || !acc || !acc.can_switch) { box.hidden = true; return; }
-  try {
-    renderSwitch(await api("/api/mt5/switch/status"));
-  } catch (e) {
-    schedSwitch(15000);                // offline: tenta de novo mais tarde
-  }
-}
-
-function renderSwitch(st) {
-  const box = $("acc-switch");
-  const job = st.job;
-  const running = job && !["ok", "erro", "timeout"].includes(job.state);
-  if (st.ready && !running) {          // o terminal já está nesta conta
-    box.hidden = true;
-    schedSwitch(30000);
-    return;
-  }
-  box.hidden = false;
-  if (running) {
-    /* no caminho rápido o limite é outro (e menor): é só o tempo de tentar
-       pela tela antes de desistir e reiniciar o terminal */
-    const rapido = job.state === "logando";
-    const lim = rapido ? st.ui_timeout_s : st.timeout_s;
-    box.className = "acc-switch busy";
-    box.innerHTML = `<b>Trocando a conta do MT5…</b>
-      <span>${SW_STEP[job.state] || job.state} · ${Math.round(job.elapsed_s)}s (limite ${lim}s)</span>
-      <span class="sub">${rapido
-        ? "se der certo, os indicadores nem piscam — nada é recarregado"
-        : "os indicadores recomeçam do zero — o painel volta sozinho quando o MT5 reconectar"}</span>`;
-    schedSwitch(2000);
-    return;
-  }
-  const l = st.logged || {};
-  const alvo = `${st.label}${st.target_login ? ` (${st.target_login})` : ""}`;
-  const onde = l.login ? `O MT5 está logado na conta <b>${l.login}</b>` : "O terminal está fechado";
-  box.className = "acc-switch";
-  box.innerHTML = `<b>${alvo} não está no ar</b>
-    <span>${onde}. A troca tenta logar no terminal aberto (segundos); se a tela do MT5 não colaborar, ele reinicia e os indicadores reaquecem do zero.</span>
-    ${l.positions ? `<span class="warn">⚠ ${l.positions} posição(ões) aberta(s) no terminal: seguem abertas na corretora, mas ficam sem o EA até ele voltar.</span>` : ""}
-    ${job && job.state !== "ok" ? `<span class="err">última tentativa: ${job.error || job.state}</span>` : ""}
-    <button id="acc-switch-go">Entrar nesta conta no MT5</button>`;
-  $("acc-switch-go").onclick = doSwitch;
-  schedSwitch(15000);
-}
-
-async function doSwitch() {
-  const acc = accounts.find((a) => a.id === accId);
-  if (!acc) return;
-  const st = await api("/api/mt5/switch/status");
-  const l = st.logged || {};
-  let txt = `Trocar o MT5 para ${acc.label}${acc.login ? ` (${acc.login})` : ""}?\n\n` +
-    `Primeiro tenta logar no terminal aberto${l.login ? ` (sai da conta ${l.login})` : ""} — ` +
-    "leva segundos e não mexe nos indicadores.\n" +
-    "Se não der, o terminal reinicia e aí os indicadores reaquecem do zero " +
-    "(alguns minutos sem dados).";
-  if (l.positions) {
-    txt += `\n\n*** ${l.positions} POSIÇÃO(ÕES) ABERTA(S) ***\n` +
-      "Elas continuam abertas na corretora, mas ficam sem o EA enquanto o MT5 estiver fora.";
-  }
-  if (!window.confirm(txt)) return;
-  const btn = $("acc-switch-go");
-  if (btn) { btn.disabled = true; btn.textContent = "trocando…"; }
-  const r = await api("/api/mt5/switch", { go: true });
-  if (!r.ok) window.alert(`não deu pra trocar: ${r.error || "erro desconhecido"}`);
-  refreshSwitch();
-}
 
 function pickerRow(el, label, opts, get, set, fmtOpt = (o) => o) {
   const html = `<label>${label}</label>` + opts.map((o) =>

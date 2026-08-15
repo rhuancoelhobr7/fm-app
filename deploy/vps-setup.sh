@@ -44,7 +44,7 @@ if [ "${SKIP_APT:-0}" != "1" ]; then
   sudo apt-get update -qq
   sudo apt-get install -y --no-install-recommends \
     wine wine64 wine32:i386 winbind cabextract \
-    xvfb x11vnc openbox xdg-utils xdotool \
+    xvfb x11vnc openbox xdg-utils \
     git curl ca-certificates python3 python3-venv
 else
   log "SKIP_APT=1 - pulando pacotes"

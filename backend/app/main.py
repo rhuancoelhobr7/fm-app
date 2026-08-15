@@ -24,19 +24,9 @@ from .config import settings, get_accounts, resolve_account
 from .day import equity_sample, read_day
 from .mt5_client import read_account
 from .state_reader import read_state
-from . import exec_bridge, mt5_switch
+from . import exec_bridge
 
 _EQ_SAMPLE_S = 30.0
-
-
-def _account_of(acc) -> dict:
-    """Conta lida do MT5, já com o guarda de terminal compartilhado.
-
-    Contas que dividem terminal leem o MESMO account_state.json: sem o guarda,
-    a conta deslogada mostraria o equity/posições da outra (ver mt5_switch).
-    """
-    out = read_account(acc.files_dir if acc else None, acc.id if acc else None)
-    return mt5_switch.account_guard(acc, out)
 
 
 async def _equity_sampler() -> None:
@@ -44,7 +34,7 @@ async def _equity_sampler() -> None:
     while True:
         for acc in get_accounts():
             try:
-                a = await asyncio.to_thread(_account_of, acc)
+                a = await asyncio.to_thread(read_account, acc.trade, acc.id)
                 equity_sample((a.get("account") or {}).get("equity"), acc.id)
             except Exception:
                 pass
@@ -81,11 +71,8 @@ def _acc_from(request: Request):
 @app.get("/api/accounts")
 async def api_accounts(request: Request):
     _check_token(_token_from(request))
-    # `terminal` agrupa contas que dividem o MESMO terminal MT5 (id opaco, não
-    # expõe o caminho do prefixo): mesmo terminal => trocar exige relogin.
-    return {"accounts": [{"id": a.id, "label": a.label, "login": a.login,
-                          "server": a.server, "terminal": mt5_switch.terminal_id(a),
-                          "can_switch": mt5_switch.why_not(a) is None}
+    # `split` = dados de um terminal, conta/ordens de outro (§3b do setup)
+    return {"accounts": [{"id": a.id, "label": a.label, "split": a.split}
                          for a in get_accounts()]}
 
 
@@ -93,14 +80,14 @@ async def api_accounts(request: Request):
 async def api_state(request: Request):
     _check_token(_token_from(request))
     acc = _acc_from(request)
-    return read_state(acc.files_dir if acc else None)
+    return read_state(acc.data if acc else None)
 
 
 @app.get("/api/account")
 async def api_account(request: Request):
     _check_token(_token_from(request))
     acc = _acc_from(request)
-    out = _account_of(acc)
+    out = read_account(acc.trade if acc else None, acc.id if acc else None)
     if acc:
         out["account_id"], out["label"] = acc.id, acc.label
     return out
@@ -110,23 +97,8 @@ async def api_account(request: Request):
 async def api_day(request: Request):
     _check_token(_token_from(request))
     acc = _acc_from(request)
-    return read_day(_account_of(acc), acc.id if acc else "main")
-
-
-# ---- troca de conta no terminal (relogin; ver mt5_switch.py) ----
-
-@app.get("/api/mt5/switch/status")
-async def api_switch_status(request: Request):
-    _check_token(_token_from(request))
-    return mt5_switch.status(_acc_from(request))
-
-
-@app.post("/api/mt5/switch")
-async def api_switch(request: Request):
-    """Derruba e sobe o terminal desta conta com o login dela (assíncrono)."""
-    _check_token(_token_from(request))
-    body = await request.json()
-    return mt5_switch.switch(resolve_account(body.get("account") or None))
+    account = read_account(acc.trade if acc else None, acc.id if acc else None)
+    return read_day(account, acc.id if acc else "main")
 
 
 # ---- fase 3: execução (dry-run, kill switch, exposição, confirmação) ----
@@ -162,7 +134,7 @@ async def api_exec_execute(request: Request):
     _check_token(_token_from(request))
     b = await request.json()
     acc = resolve_account(b.get("account"))
-    account = _account_of(acc)
+    account = read_account(acc.trade if acc else None, acc.id if acc else None)
     return await asyncio.to_thread(
         exec_bridge.execute, b.get("account", ""), b.get("plan_id", ""),
         account.get("positions") or [], b.get("ccy", ""))
@@ -208,16 +180,18 @@ async def ws_endpoint(ws: WebSocket):
         return
     await ws.accept()
     acc = resolve_account(ws.query_params.get("account"))
-    files_dir = acc.files_dir if acc else None
+    # os dois papéis podem estar em terminais diferentes (ver config.Account)
+    data_dir = acc.data if acc else None
+    trade_dir = acc.trade if acc else None
     acc_id = acc.id if acc else "main"
     last_sig = None
     last_push = 0.0
     try:
         while True:
-            account = _account_of(acc) if acc else read_account(files_dir, acc_id)
+            account = read_account(trade_dir, acc_id)
             if acc:
                 account["account_id"], account["label"] = acc.id, acc.label
-            state = read_state(files_dir)
+            state = read_state(data_dir)
             sig = _payload_sig(state, account)
             now = asyncio.get_event_loop().time()
             if sig != last_sig or (now - last_push) >= _WS_HEARTBEAT_S:

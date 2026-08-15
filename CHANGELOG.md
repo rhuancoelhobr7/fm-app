@@ -6,60 +6,53 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
 ## [Não lançado]
 
 ### Adicionado
+- **Dados num terminal, ordens em outro** (`data_dir`/`trade_dir` no
+  `accounts.json`). Uma conta do app deixa de ser "um terminal" e passa a ser
+  **dois papéis**: `Account.data` (de onde vêm css/ifm/atr) e `Account.trade`
+  (de onde vêm conta/posições/dia e pra onde vão as ordens e o kill switch).
+  Serve pra ler os indicadores no broker com histórico bom e operar na
+  corretora onde o dinheiro está. `files_dir` sozinho continua valendo: um
+  terminal fazendo os dois papéis.
+  **Porém:** o alvo do modo *Orçamento* é calculado pelo EA **no terminal de
+  execução**, então ele pode não bater com o painel ATR (que é do terminal de
+  dados) quando os dois brokers têm históricos bem diferentes. Alvo *Manual*
+  não depende do orçamento.
+- **`mt5-add-account.sh --role data|trade|both`**: cada papel recebe só os
+  `.mq5` que usa (dados = os 3 `_EXP`; execução = `AccountExport` +
+  `OrderBridge`) e as instruções de GUI mudam junto. Um terminal `data`/`trade`
+  é metade de uma conta, então ele não entra sozinho no `accounts.json`: quem
+  cria a conta é `add_account.py <id> <label> --data-dir A --trade-dir B` (os
+  dois aceitam id do `--discover`, prefixo Wine ou a pasta `app_state`).
 - **`deploy/mt5-add-account.sh`**: monta um terminal MT5 a mais num comando —
   prefixo Wine próprio, instalação do MT5, cópia **e compilação** dos `.mq5`
   do repo, registro no `accounts.json` e autostart (desktop ou systemd,
   detectando headless). Sobra só o que é GUI: logar na corretora e anexar os
-  `_EXP`/`AccountExport`. É o caminho recomendado de multi-conta (§3b): N
-  terminais em paralelo, troca instantânea no app, sem reaquecer nada.
-- **`deploy/add_account.py`**: escreve o `accounts.json` com cuidado — ele
-  guarda senhas. Atômico, backup `.bak`, permissão `600`, e recusa mexer em id
-  existente sem `--force` (mesmo com `--force`, preserva os campos que não são
-  dele).
+  `_EXP`/`AccountExport`. É assim que se faz multi-conta (§3b): N terminais em
+  paralelo, troca instantânea no app, sem reaquecer nada.
+- **`deploy/add_account.py --discover`**: varre os prefixos Wine da máquina
+  atrás de terminais MT5 **já instalados**, diz de qual conta cada um está
+  exportando (lendo o `account_state.json`) e, com `--write`, registra todos no
+  `accounts.json`. É o caminho pra apontar o app pra terminais que já existem
+  sem caçar caminho na mão. A escrita é atômica, com backup `.bak`, e recusa
+  mexer em id existente sem `--force`.
+
+### Removido
+- **Todo o sistema de trocar a conta DENTRO do terminal** (relogin): o módulo
+  `mt5_switch.py`, as rotas `/api/mt5/switch*`, o botão no card Conta, os
+  campos `wine_prefix`/`login`/`server`/`password`/`password_env` do
+  `accounts.json`, as settings `SWITCH_*`, o `/config:` no `mt5-launch.sh`, o
+  `xdotool` no `vps-setup.sh` e a §3c do setup. Multi-conta agora é só o §3b —
+  um terminal por conta, rodando em paralelo. Com isso somem também a guarda
+  de conta vizinha e a trava de execução que existiam só porque duas contas
+  podiam dividir um `app_cmd/`: cada conta tem o seu de novo.
+  **No seu `accounts.json`, as senhas e os campos de login viraram letra
+  morta** — o backend os ignora (podem ser apagados do arquivo).
 
 ### Corrigido
 - **A suíte de testes falhava na máquina de produção**: com um
   `backend/accounts.json` real no disco, 13 casos quebravam (assumiam a conta
   única `main` de `MT5_FILES_DIR`). Uma fixture autouse no `conftest.py` isola
   o arquivo — os testes não leem mais a configuração da máquina.
-
-### Adicionado
-- **Troca de conta sem reiniciar o MT5** (`_ui_login` no `mt5_switch.py`). O
-  botão agora tenta primeiro logar no terminal **que já está aberto**, pelo
-  diálogo de login do próprio MT5 (`xdotool`): gráficos, histórico e
-  indicadores não recarregam, então a troca leva segundos em vez dos minutos
-  de reaquecimento. É automação de tela, e depende do idioma/versão do
-  terminal — o roteiro de teclas é configurável (`SWITCH_UI_SEQ`, verbos
-  `key:`/`type:`/`pass`/`sleep:`) e, se o login novo não confirmar em
-  `SWITCH_UI_TIMEOUT_S`, cai sozinho no restart de antes. `SWITCH_UI=0`
-  desliga. A senha vai por stdin (nunca em `argv`, nunca num `ps`), e a janela
-  é casada pelo `WINEPREFIX` do processo dono — com vários terminais num
-  display só, a janela errada receberia a senha. `xdotool` entrou no
-  `vps-setup.sh`; como achar o atalho do seu MT5 está em `docs/setup.md` §3c.
-
-### Mudado
-- **O terminal agora é fechado com educação** (`taskkill`, e só `wineserver -k`
-  se ele não sair em 25s). Morto no SIGKILL, o MT5 revalida — às vezes rebaixa
-  — o histórico dos 28 pares no start seguinte, que é justamente a parte cara
-  do reaquecimento.
-
-### Adicionado
-- **Botão "Entrar nesta conta no MT5"** (`backend/app/mt5_switch.py` +
-  card Conta). Contas que dividem o mesmo terminal (mesmo `wine_prefix` no
-  `accounts.json`) não podem estar as duas logadas — não existe API de login
-  em MQL5 —, então o botão faz o caminho real: `wineserver -k`, escreve um
-  `.ini` de startup (permissão 600, apagado depois) e sobe o terminal pelo
-  `mt5-launch.sh` com `/config:`, acompanhando até o `AccountExport` reportar
-  o login novo. O app mostra o passo (fechando → abrindo → reaquecendo) e
-  avisa do custo: os indicadores reaquecem do zero. Senhas via `password_env`
-  no `.env`. `SWITCH_ENABLED=0` desliga. Ver `docs/setup.md` §3c.
-  Continua valendo o §3b (um terminal por conta, troca instantânea) — este
-  caminho é pra quando RAM/CPU não deixam rodar N terminais.
-- **Guarda de conta vizinha**: com terminal compartilhado, o
-  `account_state.json` é de quem está logado. A conta que não está no ar não
-  mostra mais equity/posições/fechados da outra (`account_guard`), e o
-  `exec_bridge` **recusa** montar/executar/fechar cesta nela — sem isso a
-  ordem sairia na conta errada.
 
 ### Segurança
 - **Trava G8 na EXECUÇÃO** (`OrderBridge.mq5`). O filtro G8 já existia nas
