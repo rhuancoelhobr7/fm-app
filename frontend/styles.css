@@ -453,14 +453,32 @@ tr.met-al-late td { background: var(--met-al-late); }
    encolhem a cada render) abririam buracos. `align-items: flex-start` impede
    as colunas de esticarem uma pela outra. */
 @media (min-width: 1040px) {
+  /* a PÁGINA não rola: quem rola é cada coluna, sozinha. Assim a roda do mouse
+     sobre os indicadores move só os indicadores (a coluna da conta/execução
+     fica onde está, e vice-versa) e o cabeçalho nunca sai da tela. Pra isso o
+     body vira uma coluna flex de altura fixa (100dvh acompanha a barra do
+     navegador no celular/tablet) e o <main> recebe a sobra. */
+  html, body { height: 100%; overflow: hidden; }
+  body { display: flex; flex-direction: column; height: 100dvh; padding-bottom: 0; }
   main {
-    display: flex; align-items: flex-start; gap: 16px;
-    max-width: 1500px; padding: 16px;
+    display: flex; gap: 16px;
+    max-width: 1500px; width: 100%; padding: 16px;
+    flex: 1 1 auto; min-height: 0;   /* min-height:0 = o flex pode encolher e a coluna rola */
   }
   main > .col {
     display: flex; flex-direction: column; gap: 16px;
     flex: 1 1 0; min-width: 0;   /* min-width:0 = tabela larga rola DENTRO do card */
+    overflow-y: auto;
+    overscroll-behavior: contain;  /* chegou no fim da coluna, para: não arrasta a outra */
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin; scrollbar-color: var(--line-2) transparent;
+    padding-right: 6px;            /* respiro pra barra de rolagem não colar no card */
   }
+  main > .col > .card { flex: 0 0 auto; }   /* card tem a altura do conteúdo, não estica */
+  /* barra fina e discreta (WebKit; o Firefox usa o scrollbar-width acima) */
+  main > .col::-webkit-scrollbar { width: 8px; }
+  main > .col::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 4px; }
+  main > .col::-webkit-scrollbar-track { background: transparent; }
 }
 /* telas bem largas: a coluna dos gráficos leva a sobra (o CSS ganha barras,
    as MÉTRICAS-Z ganham colunas; conta/execução não melhoram esticando) */
