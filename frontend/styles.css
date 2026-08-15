@@ -128,6 +128,8 @@ body {
 .conn.err .dot { background: var(--dn); }
 
 main { padding: 14px 12px; display: grid; gap: 14px; max-width: 720px; margin: 0 auto; }
+/* celular: as colunas não existem — os cards são filhos diretos do grid */
+main > .col { display: contents; }
 
 .card {
   background: var(--card);
@@ -439,4 +441,30 @@ tr.met-al-late td { background: var(--met-al-late); }
 
 @media (max-width: 420px) {
   .acc-grid { grid-template-columns: repeat(2, 1fr); }
+}
+
+/* ---- desktop: duas colunas lado a lado ----
+   No telefone o app é uma coluna só (e continua sendo). Numa tela larga isso
+   virava uma tira estreita no meio com margem dos dois lados, então a partir
+   de ~1040px as duas .col do index.html deixam de ser `display: contents` e
+   viram colunas de verdade: conta/dia/execução à esquerda, CSS/IFM/ATR à
+   direita. São flex independentes de propósito — num grid de 2 colunas a
+   altura de uma linha é a do card mais alto, e os painéis (que crescem e
+   encolhem a cada render) abririam buracos. `align-items: flex-start` impede
+   as colunas de esticarem uma pela outra. */
+@media (min-width: 1040px) {
+  main {
+    display: flex; align-items: flex-start; gap: 16px;
+    max-width: 1500px; padding: 16px;
+  }
+  main > .col {
+    display: flex; flex-direction: column; gap: 16px;
+    flex: 1 1 0; min-width: 0;   /* min-width:0 = tabela larga rola DENTRO do card */
+  }
+}
+/* telas bem largas: a coluna dos gráficos leva a sobra (o CSS ganha barras,
+   as MÉTRICAS-Z ganham colunas; conta/execução não melhoram esticando) */
+@media (min-width: 1600px) {
+  main { max-width: 1800px; }
+  main > .col:first-child { flex: 0 0 620px; }
 }

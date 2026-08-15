@@ -20,6 +20,15 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
   request).
 
 ### Adicionado
+- **Layout de duas colunas no desktop** (a partir de 1040px): o app era uma
+  coluna de 720px no meio de qualquer tela, com margem sobrando dos dois lados.
+  Agora conta/dia/execução ficam à esquerda e CSS/IFM/ATR à direita — duas
+  colunas independentes (flex, não grid: linha de grid casa a altura dos dois
+  cards e os painéis, que mudam de tamanho a cada render, abririam buracos).
+  No celular nada muda: as `.col` do `index.html` viram `display: contents` e a
+  ordem dos cards é a de sempre. O gráfico do CSS passou a usar a largura do
+  card (antes parava nos 540px de piso e sobrava card vazio), e se redesenha
+  quando a janela muda de tamanho.
 - **Alvo em dinheiro no lugar do risco%** (`Lote: por ganho $`): em vez de
   "arrisque 1% da conta", dá pra dizer "quero buscar 300" — o lote de cada
   perna vira o que rende `300 ÷ pares` se o TP bater, e o risco passa a ser

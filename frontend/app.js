@@ -376,6 +376,11 @@ function cssChart(hist, box, smax, tfName, opts = {}) {
     </div>`;
 }
 
+/* largura útil do gráfico inline = a do card, menos a margem à direita.
+   Vira o `minW` (piso da área de dados), então o SVG acompanha a coluna em vez
+   de ficar preso nos 540px e sobrar card vazio na direita no desktop. */
+const cssInlineW = () => Math.max(540, ($("css-chart").clientWidth || 0) - cssShiftPx);
+
 /* sem série no TF (broker sem histórico ou download ainda rodando) */
 const chartOrEmpty = (html, tf) => html ||
   `<div class="empty">Sem histórico suficiente no ${tf} — o MT5 ainda pode estar
@@ -667,8 +672,11 @@ function renderCSS(src) {
   // replay: hist trimmado + índice do playhead (pj); congela linhas/painel nele
   const dHist = cutLeadingEmpty(block.hist);
   const pj = cssReplayTime ? replayIdx(dHist.t) : null;
+  // o gráfico ocupa a largura do card (no desktop de 2 colunas ele é bem mais
+  // largo que os 540px de piso); passar do que cabe continua rolando na horizontal
   $("css-chart").innerHTML = chartOrEmpty(
-    cssChart(dHist, box, smax, cssTf, { shiftPx: cssShiftPx, upto: pj }), cssTf);
+    cssChart(dHist, box, smax, cssTf,
+      { shiftPx: cssShiftPx, upto: pj, minW: cssInlineW() }), cssTf);
   attachCursor("css-scroll");
   updCursorBtns();
   if (pj != null) scrollToMarker("css-scroll", pj); else keepScroll("css-scroll", "inline", cssTf);
@@ -866,7 +874,9 @@ function render(payload) {
       (acc.positions || []).map((p) => [p.ticket, p.price_current, p.profit, p.sl, p.tp])]),
     day: JSON.stringify([day.date, day.closed_total, day.baskets_open, day.baskets_closed,
       (day.equity_curve || []).length, last1(day.equity_curve)]),
-    css: JSON.stringify([cssTf, cssShiftPx, cssPxPerBar, s.css && s.css.stale,
+    // cssInlineW: largura do card entra no sig pra o gráfico ser redesenhado
+    // quando a janela do desktop muda de tamanho (troca de 1 pra 2 colunas)
+    css: JSON.stringify([cssTf, cssShiftPx, cssPxPerBar, s.css && s.css.stale, cssInlineW(),
       rvals(cb && cb.vals), cb && cb.hist && last1(cb.hist.t), cd && cd.box, cd && cd.scale_max,
       cssFs, cssFsRotate, cssFs ? window.innerWidth + "x" + window.innerHeight : 0,
       cssFs ? [...cssFsHidden].join(",") : "", cssCursorOn, cssReplayTime,
@@ -1164,6 +1174,9 @@ async function initExec() {
 
 /* ---------- boot ---------- */
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+// redimensionar a janela muda a largura da coluna: o `sig` do CSS já carrega
+// essa largura, então basta pedir um render (throttled) pra o gráfico refazer
+window.addEventListener("resize", scheduleRender);
 
 (async () => {
   initTheme();   // antes do gate: vale também na tela do token

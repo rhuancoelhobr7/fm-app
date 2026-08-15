@@ -32,7 +32,11 @@
   </div>
 </header>
 
+<!-- As duas .col existem só pra dar colunas independentes no desktop (telas
+     largas): no celular elas viram `display: contents` e a ordem dos cards é
+     exatamente a de sempre. Card novo? Ponha dentro de uma das duas. -->
 <main>
+ <div class="col">
   <section class="card" id="card-account">
     <div class="card-head">
       <h2>Conta</h2>
@@ -81,7 +85,9 @@
     <div id="exec-plan"></div>
     <div class="meta" id="exec-msg"></div>
   </section>
+ </div>
 
+ <div class="col">
   <section class="card" id="card-css">
     <div class="card-head">
       <h2>Força das moedas <em>CSS</em></h2>
@@ -147,6 +153,7 @@
       <tbody id="atr-body"></tbody>
     </table>
   </section>
+ </div>
 </main>
 
 <div class="gate" id="gate">
