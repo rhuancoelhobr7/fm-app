@@ -126,7 +126,7 @@ async def api_exec_plan(request: Request):
         exec_bridge.plan, b.get("account", ""), b.get("ccy", ""), b.get("dir", ""),
         float(b.get("rr", 2)), float(b.get("risk_pct", 1)), b.get("tf", "D1"),
         bool(b.get("sl", True)), b.get("tp_mode", "atr"), b.get("tp_pips", 0),
-        b.get("tp_pct", 100))
+        b.get("tp_pct", 100), b.get("size_mode", "risk"), b.get("target_money", 0))
 
 
 @app.post("/api/exec/execute")

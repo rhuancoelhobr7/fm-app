@@ -20,6 +20,15 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
   request).
 
 ### Adicionado
+- **Alvo em dinheiro no lugar do risco%** (`Lote: por ganho $`): em vez de
+  "arrisque 1% da conta", dá pra dizer "quero buscar 300" — o lote de cada
+  perna vira o que rende `300 ÷ pares` se o TP bater, e o risco passa a ser
+  consequência (`alvo/RR`). O teto `max_risk_pct` continua mandando: se o
+  ganho pedido implicar risco acima dele, **o alvo** é reduzido até caber
+  (o plano avisa, `target_capped`). O plano agora mostra também o ganho —
+  total e por perna (`target_total`/`tp_money`) — nos dois modos.
+  Pede **OrderBridge v1.12+** (recompilar e re-anexar); com EA velho o app
+  bloqueia a execução em vez de mandar uma cesta de outro tamanho.
 - **Dados num terminal, ordens em outro** (`data_dir`/`trade_dir` no
   `accounts.json`). Uma conta do app deixa de ser "um terminal" e passa a ser
   **dois papéis**: `Account.data` (de onde vêm css/ifm/atr) e `Account.trade`

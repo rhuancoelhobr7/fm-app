@@ -164,6 +164,24 @@ def test_plan_valida_pct(bridge):
         assert r["ok"] is False and "1..100" in r["error"]
 
 
+def test_plan_lote_por_ganho(captura_req):
+    # padrão: risco% (o EA nem recebe target_money)
+    exec_bridge.plan("main", "NZD", "sell", 2, 1, "D1")
+    assert "size_mode=risk" in captura_req["req"] and "target_money=" not in captura_req["req"]
+    exec_bridge.plan("main", "NZD", "sell", 2, 1, "D1", size_mode="money", target_money=300)
+    req = captura_req["req"]
+    assert "size_mode=money" in req and "target_money=300.00" in req
+    assert "risk_pct=1.00" in req          # segue indo (o EA ignora no modo money)
+
+
+def test_plan_valida_ganho(bridge):
+    for v in (0, 0.5, 1_000_001, "abc"):
+        r = exec_bridge.plan("main", "NZD", "sell", 2, 1, "D1", size_mode="money", target_money=v)
+        assert r["ok"] is False and "1..1000000" in r["error"]
+    r = exec_bridge.plan("main", "NZD", "sell", 2, 1, "D1", size_mode="xpto")
+    assert r["ok"] is False and "risk ou money" in r["error"]
+
+
 def test_plan_valida_alvo_manual(bridge):
     for pips in (0, 0.5, 20001, "abc"):
         r = exec_bridge.plan("main", "NZD", "sell", 2, 1, "D1", tp_mode="manual", tp_pips=pips)

@@ -890,6 +890,8 @@ const ex = {
   tpMode: "atr",        // atr = saldo do orçamento | manual = pips fixos
   tpPips: 30,           // alvo manual (pips), usado só com tpMode="manual"
   tpPct: 100,           // % do orçamento a buscar (só com tpMode="atr"); não mexe no risco
+  sizeMode: "risk",     // risk = lote pelo risco% | money = lote pelo ganho alvo em $
+  money: 300,           // ganho alvo da cesta (só com sizeMode="money"); risco = alvo/RR
   useSl: true,          // false = ordens SEM stop loss (perda ilimitada)
   plan: null, kill: false, enabled: false,
 };
@@ -955,22 +957,29 @@ function markPresets(row, get) {
     b.classList.toggle("on", parseFloat(b.dataset.v) === get()));
 }
 
-function numRow(id, label, presets, get, set, min, max, unit = "") {
+function numRow(id, label, presets, get, set, min, max, unit = "", hint = null) {
   const row = $(id);
+  // `hint()` é reavaliado a cada tecla (ex.: "risco ≈ 150" ao lado do ganho alvo)
+  const paint = () => {
+    markPresets(row, get);
+    const h = row.querySelector(".hint");
+    if (h) h.textContent = hint ? hint() : "";
+  };
   if (!row.dataset.built) {
     row.innerHTML = `<label>${label}</label>` +
       `<input class="num" type="number" inputmode="numeric" min="${min}" max="${max}" step="1">` +
-      presets.map((v) => `<button class="pick" data-v="${v}">${v}${unit}</button>`).join("");
+      presets.map((v) => `<button class="pick" data-v="${v}">${v}${unit}</button>`).join("") +
+      (hint ? '<span class="unit hint"></span>' : "");
     row.dataset.built = "1";
     const inp = row.querySelector("input");
-    inp.oninput = () => { set(parseFloat(inp.value)); markPresets(row, get); };
+    inp.oninput = () => { set(parseFloat(inp.value)); paint(); };
     row.querySelectorAll("button").forEach((b) => b.onclick = () => {
-      set(parseFloat(b.dataset.v)); inp.value = get(); markPresets(row, get);
+      set(parseFloat(b.dataset.v)); inp.value = get(); paint();
     });
   }
   const inp = row.querySelector("input");
   if (document.activeElement !== inp) inp.value = get();
-  markPresets(row, get);
+  paint();
 }
 
 function renderExecPickers() {
@@ -991,7 +1000,15 @@ function renderExecPickers() {
   // sem SL o RR/risco só dimensionam o lote (distância de referência)
   if (!ex.useSl) $("exec-sl").insertAdjacentHTML("beforeend", '<span class="unit">RR/risco só dão o lote</span>');
   pickerRow($("exec-rr"), "RR", [1, 1.5, 2, 3], () => ex.rr, (v) => ex.rr = parseFloat(v), (o) => `${o}:1`);
+  // lote pelo risco% da conta OU pelo ganho que se quer buscar (risco = alvo/RR)
+  pickerRow($("exec-size"), "Lote", ["risk", "money"], () => ex.sizeMode, (v) => ex.sizeMode = v,
+    (o) => o === "risk" ? "por risco %" : "por ganho $");
+  $("exec-risk").hidden = ex.sizeMode !== "risk";
   pickerRow($("exec-risk"), "Risco", [0.25, 0.5, 1, 2], () => ex.risk, (v) => ex.risk = parseFloat(v), (o) => `${o}%`);
+  $("exec-money").hidden = ex.sizeMode !== "money";
+  numRow("exec-money", "Ganho $", [100, 300, 500, 1000], () => ex.money,
+    (v) => ex.money = v, 1, 1000000, "",
+    () => (ex.money > 0 ? `risco ≈ ${fmt(ex.money / ex.rr, 0)}` : ""));
   $("exec-tf").hidden = ex.tpMode !== "atr";        // sem orçamento, o TF não é usado
   pickerRow($("exec-tf"), "TF orç.", ["D1", "W1"], () => ex.tf, (v) => ex.tf = v);
 }
@@ -1025,17 +1042,23 @@ function renderPlan(res, blocked = "") {
     <div class="pos">
       <span><span class="sym">${l.sym}</span> <span class="side-${l.side}">${l.side === "buy" ? "▲ BUY" : "▼ SELL"}</span> ${fmt(l.lot, 2)}</span>
       <span class="sub2">TP ${fmt(l.tp_pips, 0)}p${l.budget_pips > l.tp_pips ? ` de ${fmt(l.budget_pips, 0)}p` : ""} · ${noSl ? "SEM SL" : `SL ${fmt(l.sl_pips, 0)}p`}</span>
-      <span class="dn">-${fmt(l.risk_money, 2)}</span>
+      <span class="pnl2">${l.tp_money != null ? `<span class="up">+${fmt(l.tp_money, 2)}</span>` : ""}<span class="dn">-${fmt(l.risk_money, 2)}</span></span>
       <span class="sub">@ ${l.price} · ${noSl ? "sem SL" : `SL ${l.sl}`} · TP ${l.tp}</span>
     </div>`).join("");
   const skipped = (p.skipped || []).map((s) => `<span class="stale">${s.sym}: ${s.reason}</span>`).join(" · ");
   const alvo = alvoTxt(p);
+  // ganho da cesta se o alvo bater (EA antigo não manda target_total)
+  const ganho = p.target_total == null ? ""
+    : `ganho <b class="up">+${fmt(p.target_total, 2)}</b> · `;
   el.innerHTML = `
     <div class="plan-head">
       <span><b>${p.ccy}</b> <span class="side-${p.dir}">${p.dir === "sell" ? "▼ VENDER" : "▲ COMPRAR"}</span>
         · RR ${fmt(p.rr, 1)}:1 · ${alvo}${noSl ? ' <span class="badge-nosl">SEM SL</span>' : ""}</span>
-      <span>risco${noSl ? " ref." : ""} <b class="dn">${fmt(p.risk_total, 2)}</b> (${fmt(p.risk_pct, 2)}%)</span>
+      <span>${ganho}risco${noSl ? " ref." : ""} <b class="dn">${fmt(p.risk_total, 2)}</b> (${fmt(p.risk_pct, 2)}%)</span>
     </div>
+    ${p.target_capped ? `<div class="meta stale">ganho alvo reduzido para
+      ${fmt(p.target_money, 2)}: o pedido implicava risco (alvo/RR) acima do teto
+      da conta.</div>` : ""}
     ${legs}
     ${noSl ? `<div class="meta stale">SEM STOP LOSS: o lote foi dimensionado por uma
       distância de referência (alvo/RR), mas a perda NÃO tem trava — só fecha na mão
@@ -1055,21 +1078,28 @@ async function doPlan() {
     execMsg("% do orçamento: informe de 1 a 100.", true);
     return;
   }
+  if (ex.sizeMode === "money" && !(ex.money >= 1 && ex.money <= 1000000)) {
+    execMsg("ganho alvo: informe de 1 a 1000000.", true);
+    return;
+  }
   execMsg("montando cesta (dry-run)…");
   $("exec-plan").innerHTML = "";
   const res = await api("/api/exec/plan", {
     ccy: ex.ccy, dir: ex.dir, rr: ex.rr, risk_pct: ex.risk, tf: ex.tf,
     sl: ex.useSl, tp_mode: ex.tpMode, tp_pips: ex.tpPips, tp_pct: ex.tpPct,
+    size_mode: ex.sizeMode, target_money: ex.money,
   });
   if (!res.ok) { execMsg(`plano falhou: ${res.error || res.stage}`, true); return; }
-  // EA antigo ignora sl/tp_mode/tp_pct e devolve SL + orçamento inteiro sem avisar
+  // EA antigo ignora sl/tp_mode/tp_pct/size_mode e devolve SL + orçamento inteiro
+  // dimensionado pelo risco%, sem avisar — daria uma cesta com outro tamanho
   const p = res.plan || {};
   const ignorou = (!ex.useSl && p.use_sl !== false) ||
                   (ex.tpMode === "manual" && p.tp_mode !== "manual") ||
-                  (ex.tpMode === "atr" && ex.tpPct !== 100 && Number(p.tp_pct) !== ex.tpPct);
+                  (ex.tpMode === "atr" && ex.tpPct !== 100 && Number(p.tp_pct) !== ex.tpPct) ||
+                  (ex.sizeMode === "money" && p.size_mode !== "money");
   if (ignorou) {
-    execMsg("o EA ignorou o alvo manual / a % do orçamento / o modo sem SL — recompile e "
-      + "re-anexe o OrderBridge (v1.11+). O plano abaixo é o antigo e NÃO pode ser executado.", true);
+    execMsg("o EA ignorou o alvo manual / a % do orçamento / o ganho em $ / o modo sem SL — "
+      + "recompile e re-anexe o OrderBridge (v1.12+). O plano abaixo é o antigo e NÃO pode ser executado.", true);
     renderPlan(res, "plano fora do que foi pedido — execução bloqueada até atualizar o EA.");
     return;
   }
@@ -1084,6 +1114,7 @@ async function confirmExecute() {
   const alvo = alvoTxt(p, false);
   const txt = `EXECUTAR DE VERDADE?\n\n${p.dir === "sell" ? "VENDER" : "COMPRAR"} cesta ${p.ccy}` +
     `\n${p.legs.length} ordens a mercado` +
+    (p.target_total == null ? "" : `\nganho no alvo ${fmt(p.target_total, 2)}`) +
     `\nrisco${noSl ? " de referência" : " total"} ${fmt(p.risk_total, 2)} (${fmt(p.risk_pct, 2)}% da conta)` +
     `\nRR ${fmt(p.rr, 1)}:1 · ${alvo}` +
     (noSl ? "\n\n*** SEM STOP LOSS ***" : "\nstop loss em alvo/RR");

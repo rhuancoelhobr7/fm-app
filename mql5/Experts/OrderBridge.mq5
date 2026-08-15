@@ -21,8 +21,15 @@
 //|  TP = pips restantes do orçamento ATR (réplica EXATA do          |
 //|  ComputeBudget do ATR_Orcamento, TF selecionável), ou só uma     |
 //|  fatia deles (tp_pct%, 100 = orçamento inteiro), OU um alvo      |
-//|  manual em pips (tp_mode=manual), SL = TP/RR,                    |
-//|  risco% da conta dividido igualmente entre os pares válidos.     |
+//|  manual em pips (tp_mode=manual), SL = TP/RR.                    |
+//|                                                                  |
+//|  Tamanho do lote (size_mode), dividido igualmente entre os pares: |
+//|   - "risk"  (padrão): risco% da conta — o clássico.              |
+//|   - "money": ALVO EM DINHEIRO (target_money). O lote é o que faz  |
+//|     a cesta ganhar esse valor SE o TP for atingido; o risco vira  |
+//|     consequência (alvo/RR) e continua clampado por InpMaxRiskPct  |
+//|     — se o alvo pedido implicar risco maior que o teto, ele é     |
+//|     reduzido até caber (o plano devolve target_capped=true).      |
 //|                                                                  |
 //|  Encurtar o alvo (tp_pct<100) NÃO reduz o risco: o SL segue em   |
 //|  alvo/RR e o lote sobe na mesma proporção, então o risco% da      |
@@ -34,7 +41,7 @@
 //|  ILIMITADA até fechar na mão. As 4 camadas da regra 3 seguem      |
 //|  todas ativas (dry-run, kill, exposição, confirmação).           |
 //+------------------------------------------------------------------+
-#property version   "1.11"
+#property version   "1.12"
 #property description "Ponte de execucao do FM App: le app_cmd/order_request.txt, responde order_result.json"
 
 #include <Trade\Trade.mqh>
@@ -296,11 +303,17 @@ void DoPlan(const string id)
    string tpMode   = Req("tp_mode", "atr");          // atr = orçamento | manual = pips fixos
    double tpManual = StringToDouble(Req("tp_pips", "0"));
    double tpPct    = StringToDouble(Req("tp_pct", "100"));   // fatia do orçamento (100 = tudo)
+   string sizeMode = Req("size_mode", "risk");       // risk = % da conta | money = alvo em $
+   double tgtMoney = StringToDouble(Req("target_money", "0"));
+   bool   byMoney  = (sizeMode == "money");
    bool okCcy = false;
    for(int c = 0; c < 8; c++) if(CUR[c] == ccy) okCcy = true;
    if(!okCcy || (dir != "buy" && dir != "sell")) { Fail(id, "plan", "ccy/dir inválidos"); return; }
    if(rr < 0.5 || rr > 10) { Fail(id, "plan", "RR fora de 0.5..10"); return; }
-   if(riskPct <= 0) { Fail(id, "plan", "risco <= 0"); return; }
+   if(sizeMode != "risk" && sizeMode != "money") { Fail(id, "plan", "size_mode inválido"); return; }
+   if(!byMoney && riskPct <= 0) { Fail(id, "plan", "risco <= 0"); return; }
+   if(byMoney && (tgtMoney < 1 || tgtMoney > 1000000))
+   { Fail(id, "plan", "alvo em dinheiro fora de 1..1000000"); return; }
    if(riskPct > InpMaxRiskPct) riskPct = InpMaxRiskPct;   // camada (c): teto
    if(tpMode != "atr" && tpMode != "manual") { Fail(id, "plan", "tp_mode inválido"); return; }
    if(tpMode == "manual" && (tpManual < 1 || tpManual > 20000))
@@ -313,6 +326,16 @@ void DoPlan(const string id)
    if(n < 2) { Fail(id, "plan", "menos de 2 pares de " + ccy + " no Market Watch"); return; }
 
    double equity = AccountInfoDouble(ACCOUNT_EQUITY);
+   if(equity <= 0) { Fail(id, "plan", "equity indisponível"); return; }
+
+   // camada (c) no modo "alvo em $": o risco que ele implica é alvo/RR, então o
+   // alvo cai até esse risco caber em InpMaxRiskPct (nunca o contrário).
+   bool tgtCapped = false;
+   if(byMoney)
+   {
+      double maxRisk = equity * InpMaxRiskPct / 100.0;
+      if(tgtMoney / rr > maxRisk) { tgtMoney = maxRisk * rr; tgtCapped = true; }
+   }
 
    // 1a passada: alvo de cada par (fatia do orçamento ATR restante ou pips manuais)
    double tpPips[];  ArrayResize(tpPips, n);
@@ -343,11 +366,12 @@ void DoPlan(const string id)
    if(valid == 0)
    { Fail(id, "plan", tpMode == "manual" ? "nenhum par com preço" : "nenhum par com orçamento válido"); return; }
 
-   double riskLeg = equity * riskPct / 100.0 / valid;
+   double riskLeg = equity * riskPct / 100.0 / valid;   // modo "risk"
+   double tgtLeg  = tgtMoney / valid;                   // modo "money"
 
    gPlanN = 0;
    string legs = "", skipped = "";
-   double riskTotal = 0;
+   double riskTotal = 0, tgtTotal = 0;
    for(int i = 0; i < n && gPlanN < MAXLEGS; i++)
    {
       if(!okB[i])
@@ -371,11 +395,15 @@ void DoPlan(const string id)
       double pipValue = tickVal * (pip / tickSz);        // $ por pip por 1.0 lote
       // distância do stop; sem SL ela vira só a referência que dimensiona o lote
       double slPips = tpPips[i] / rr;
-      double lot = NormalizeLot(sym, riskLeg / (slPips * pipValue));
+      // "money": o lote é o que faz esta perna ganhar tgtLeg no alvo.
+      // "risk":  o lote é o que faz esta perna perder riskLeg no stop.
+      double lot = NormalizeLot(sym, byMoney ? tgtLeg  / (tpPips[i] * pipValue)
+                                             : riskLeg / (slPips   * pipValue));
       if(lot <= 0)
       {
          if(skipped != "") skipped += ",";
-         skipped += "{\"sym\":\"" + SE_JsonEsc(sym) + "\",\"reason\":\"risco menor que lote mínimo\"}";
+         skipped += "{\"sym\":\"" + SE_JsonEsc(sym) + "\",\"reason\":\"" +
+                    (byMoney ? "alvo" : "risco") + " menor que lote mínimo\"}";
          continue;
       }
       double ask = SymbolInfoDouble(sym, SYMBOL_ASK), bid = SymbolInfoDouble(sym, SYMBOL_BID);
@@ -384,8 +412,10 @@ void DoPlan(const string id)
       double tp = (sides[i] > 0) ? price + tpPips[i] * pip : price - tpPips[i] * pip;
       sl = NormalizeDouble(sl, digits); tp = NormalizeDouble(tp, digits);
       if(!useSL) sl = 0.0;                               // 0 = ordem sem stop loss
-      double riskMoney = lot * slPips * pipValue;
+      double riskMoney = lot * slPips   * pipValue;
+      double tpMoney   = lot * tpPips[i] * pipValue;    // ganho se o alvo bater
       riskTotal += riskMoney;
+      tgtTotal  += tpMoney;
 
       gLegSym[gPlanN] = sym; gLegSide[gPlanN] = sides[i];
       gLegLot[gPlanN] = lot; gLegSL[gPlanN] = sl; gLegTP[gPlanN] = tp;
@@ -402,7 +432,8 @@ void DoPlan(const string id)
               ",\"budget_pips\":" + SE_Num(budPips[i], 0) +
               ",\"sl_pips\":" + SE_Num(useSL ? slPips : 0.0, 0) +
               ",\"ref_sl_pips\":" + SE_Num(slPips, 0) +
-              ",\"risk_money\":" + SE_Num(riskMoney, 2) + "}";
+              ",\"risk_money\":" + SE_Num(riskMoney, 2) +
+              ",\"tp_money\":" + SE_Num(tpMoney, 2) + "}";
    }
    if(gPlanN == 0) { Fail(id, "plan", "nenhuma perna executável (lotes abaixo do mínimo?)"); return; }
 
@@ -412,7 +443,13 @@ void DoPlan(const string id)
                ",\"kill\":" + (KillOn() ? "true" : "false") +
                ",\"plan\":{\"plan_id\":\"" + SE_JsonEsc(id) + "\"" +
                ",\"ccy\":\"" + ccy + "\",\"dir\":\"" + dir + "\"" +
-               ",\"rr\":" + SE_Num(rr, 2) + ",\"risk_pct\":" + SE_Num(riskPct, 2) +
+               // no modo "money" o risco% não foi pedido: sai o que o alvo produziu
+               ",\"rr\":" + SE_Num(rr, 2) +
+               ",\"risk_pct\":" + SE_Num(byMoney ? riskTotal / equity * 100.0 : riskPct, 2) +
+               ",\"size_mode\":\"" + sizeMode + "\"" +
+               ",\"target_money\":" + SE_Num(byMoney ? tgtMoney : 0.0, 2) +
+               ",\"target_capped\":" + (tgtCapped ? "true" : "false") +
+               ",\"target_total\":" + SE_Num(tgtTotal, 2) +
                ",\"tf\":\"" + SE_TfName(tf) + "\"" +
                ",\"use_sl\":" + (useSL ? "true" : "false") +
                ",\"tp_mode\":\"" + tpMode + "\"" +

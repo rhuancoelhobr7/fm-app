@@ -156,6 +156,8 @@ main { padding: 14px 12px; display: grid; gap: 14px; max-width: 720px; margin: 0
 .pos .side-buy { color: var(--up); }
 .pos .side-sell { color: var(--dn); }
 .pos .sub { grid-column: 1 / -1; color: var(--mut); font-size: 10.5px; }
+/* ganho no alvo em cima do risco: empilhado pra não roubar largura do símbolo */
+.pos .pnl2 { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.25; }
 .up { color: var(--up); }
 .dn { color: var(--dn); }
 .loss { color: var(--dim); }   /* P&L negativo em tom NEUTRO (cinza), não vermelho */
