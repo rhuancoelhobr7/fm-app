@@ -129,7 +129,10 @@ Mudou um exporter? Atualizar TAMBÉM o mock correspondente e este contrato.
   order_result.json). Montador no EA: moeda+direção → pares do Market
   Watch; TP = pips do orçamento ATR (réplica do ComputeBudget, TF D1/W1) —
   inteiro ou só `tp_pct`% dele, p/ alvo mais curto — **ou** alvo manual em pips
-  (`tp_mode=manual`), SL = TP/RR, risco% ÷ pares válidos. Encurtar o alvo não
+  (`tp_mode=manual`), SL = TP/RR. Lote: `size_mode=risk` → risco% ÷ pares
+  válidos; `size_mode=money` → ganho alvo em dinheiro (`target_money`) ÷ pares,
+  e o risco cai onde cair (alvo/RR, clampado pelo teto: quem encolhe é o alvo,
+  `target_capped`). Encurtar o alvo não
   mexe no risco: o SL encolhe junto (alvo/RR) e o lote sobe na mesma proporção.
   O SL é **opcional** (`sl=0`): a ordem vai sem stop e o lote segue
   dimensionado pela distância de referência TP/RR — o risco mostrado vira só

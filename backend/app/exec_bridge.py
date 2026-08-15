@@ -10,6 +10,11 @@ dele via tp_pct) ou ser um número fixo de pips (tp_mode=manual + tp_pips),
 e o stop é opcional (sl=0 → ordens sem SL, perda ilimitada até fechar na
 mão; o lote segue dimensionado por TP/RR).
 
+O TAMANHO do lote vem de um dos dois (size_mode): risco% da conta
+(size_mode=risk + risk_pct, o clássico) ou um alvo em dinheiro
+(size_mode=money + target_money: "quero buscar 300"), aí o risco é
+consequência (alvo/RR) — e o EA ainda o clampa em max_risk_pct.
+
 Camadas de segurança (regra 3 do CLAUDE.md):
  (a) dry-run: plan() nunca executa; execute() é chamada separada.
  (b) kill switch persistido em backend/data/kill_switch.json e espelhado
@@ -179,7 +184,8 @@ def status(account_id: str | None = None) -> dict[str, Any]:
 
 def plan(account_id: str, ccy: str, direction: str, rr: float, risk_pct: float, tf: str,
          use_sl: bool = True, tp_mode: str = "atr", tp_pips: float = 0.0,
-         tp_pct: float = 100.0) -> dict[str, Any]:
+         tp_pct: float = 100.0, size_mode: str = "risk",
+         target_money: float = 0.0) -> dict[str, Any]:
     """Monta a cesta (dry-run).
 
     `tp_mode="atr"` = alvo é o saldo do orçamento ATR no `tf`, ou só `tp_pct`%
@@ -189,6 +195,12 @@ def plan(account_id: str, ccy: str, direction: str, rr: float, risk_pct: float, 
     da cesta é o mesmo — só a distância até o alvo diminui.
     `use_sl=False` manda as ordens SEM stop: o lote continua dimensionado por
     TP/RR, mas essa perda vira só referência.
+
+    `size_mode="risk"` dimensiona o lote pelo `risk_pct` da conta; `"money"`
+    dimensiona por `target_money` (ganho da cesta SE o alvo bater) e deixa o
+    risco cair onde cair — alvo/RR. O teto `max_risk_pct` continua valendo
+    nos dois: no modo money quem encolhe é o alvo (o EA devolve
+    `target_capped`), porque o risco é que não pode passar.
     """
     if kill_get():
         return {"ok": False, "stage": "plan", "error": "kill switch ativo"}
@@ -217,10 +229,25 @@ def plan(account_id: str, ccy: str, direction: str, rr: float, risk_pct: float, 
             tp_pct = 0.0
         if not 1.0 <= tp_pct <= 100.0:
             return {"ok": False, "stage": "plan", "error": "% do orçamento deve ser 1..100"}
+    size_mode = (size_mode or "risk").lower()
+    if size_mode not in ("risk", "money"):
+        return {"ok": False, "stage": "plan", "error": "tamanho deve ser risk ou money"}
+    if size_mode == "money":
+        try:
+            target_money = float(target_money)
+        except (TypeError, ValueError):
+            target_money = 0.0
+        if not 1.0 <= target_money <= 1_000_000.0:
+            return {"ok": False, "stage": "plan", "error": "alvo em dinheiro deve ser 1..1000000"}
     risk_pct = min(float(risk_pct), settings.max_risk_pct)
     fields = {"action": "plan", "ccy": ccy, "dir": direction,
               "rr": f"{float(rr):.2f}", "risk_pct": f"{risk_pct:.2f}", "tf": tf,
-              "sl": "1" if use_sl else "0", "tp_mode": tp_mode}
+              "sl": "1" if use_sl else "0", "tp_mode": tp_mode,
+              "size_mode": size_mode}
+    if size_mode == "money":
+        # o teto de risco vira teto do alvo (alvo/RR <= max_risk_pct) — quem tem
+        # a equity é o EA, então o clamp mora lá; aqui só vai o número pedido
+        fields["target_money"] = f"{target_money:.2f}"
     if tp_mode == "manual":
         fields["tp_pips"] = f"{tp_pips:.1f}"
     else:

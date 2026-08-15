@@ -33,6 +33,7 @@ Execução (fase 3):  app.js ─POST /api/exec/*─► exec_bridge.py ─arquivo
 | Painel MÉTRICAS-Z (IFM) | export: `SE_MetricsJson()` em `IFM_EXP.mq5` (espelha `RenderMetrics`); front: `renderMetrics()` |
 | Execução de cesta / travas | `exec_bridge.py` (kill/gates/protocolo) **+** `OrderBridge.mq5` (`DoPlan`/`DoExecute`/`DoClose`) **+** UI em `app.js` (`doPlan`/`confirmExecute`/`doClose`) |
 | Alvo (orçamento ATR × % dele × pips manuais) / SL opcional | campos `tp_mode`/`tp_pct`/`tp_pips`/`sl` do request: `exec_bridge.plan` (valida) → `DoPlan` no `OrderBridge.mq5` (1ª passada do alvo: `tpPips = saldo × tp_pct/100`; `useSL` zera o SL) → pickers `renderExecPickers`/`numRow` e rótulo `alvoTxt` em `renderPlan`/`confirmExecute` |
+| Tamanho do lote: risco% **ou** ganho em $ | campos `size_mode`/`target_money`: `exec_bridge.plan` (valida faixa) → `DoPlan` (`byMoney`: `lot = (alvo÷pernas) / (tpPips × pipValue)`; teto de risco vira teto do alvo → `target_capped`) → linhas `exec-size`/`exec-money` em `renderExecPickers` e os totais `target_total`/`tp_money` em `renderPlan` |
 | Cores / tema claro-escuro | tokens no topo do `frontend/styles.css` (`:root` = escuro, `[data-theme="light"]` = claro); ciclo do botão em `applyTheme`/`cycleTheme`/`initTheme` no `app.js`; resolução inicial no script inline do `<head>` do `index.html`. Cor nova? **crie um token nos dois blocos**, não escreva hex na regra |
 | Nova rota HTTP/WS | `backend/app/main.py` |
 | Staleness (idade "DESATUALIZADO") | `config.py` (`stale_*`) + `state_reader.py` |
@@ -61,8 +62,10 @@ Execução (fase 3):  app.js ─POST /api/exec/*─► exec_bridge.py ─arquivo
   são a fonte única de "isto é par de cesta?" — o `exec_bridge` importa daqui.
 - **`exec_bridge.py`** — fase 3: `kill_get/set` (persist + espelho `app_cmd/kill.txt`),
   `plan/execute/close_basket` (escrevem `order_request.txt`, leem `order_result.json`), gates.
-  Campos do `plan`: `ccy/dir/rr/risk_pct/tf` + `sl` (`0` = sem stop loss) e
-  `tp_mode` (`atr` = saldo do orçamento × `tp_pct`% | `manual` + `tp_pips` = alvo fixo).
+  Campos do `plan`: `ccy/dir/rr/risk_pct/tf` + `sl` (`0` = sem stop loss),
+  `tp_mode` (`atr` = saldo do orçamento × `tp_pct`% | `manual` + `tp_pips` = alvo fixo)
+  e `size_mode` (`risk` = lote pelo `risk_pct` | `money` + `target_money` = lote
+  pelo ganho que se quer buscar; o risco vira alvo/RR).
 - **`config.py`** — `Settings` (`.env`): tokens, `MT5_FILES_DIR`, `mock`, `stale_*`, `exec_*`.
   Multi-conta: `get_accounts()` (de `accounts.json`, ou 1 conta `main` de `MT5_FILES_DIR`),
   `resolve_account(id)`. Rotas/WS aceitam `?account=id`.
