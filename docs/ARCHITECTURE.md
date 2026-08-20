@@ -34,7 +34,9 @@ Execução (fase 3): live.js ─POST /api/exec/*─► exec_bridge.py ─arquivo
 | Quantas barras o app mostra num TF | `InpBars` (teto) e `SE_MaxSeries` (piso real do broker) no `..._EXP.mq5`; `SE_HIST=800` é o teto do JSON. **Os dois andam juntos** (`N = min(InpBars, SE_HIST, profundidade)`): subir só um não muda nada. Comprimento oscilando? O `SE_MaxSeries` usa o **menor** histórico entre os 28 pares — o `SE_LogN` imprime no log qual par está limitando, e quem preenche a profundidade é o `SE_Preload` |
 | Horários / fuso (Cuiabá) | helpers `dSrv`/`dReal`/`dOp`/`hmSrv`/`hmReal` no topo do `core.js`; `srvShift` é recalculado em `syncSrvShift()` |
 | Painel de conta / posições | `renderAccount()` (front); dados de `mt5_client._read_account_file()` ← `AccountExport.mq5` |
-| Fechados do dia / cestas / equity | `backend/app/day.py` (`group_baskets`, `_closed_today`, `equity_sample`) + `renderDay()` |
+| Fechados do dia / cestas / equity | `backend/app/day.py` (`group_baskets`, `_closed_today`, `_costs_today`, `equity_sample`) + `renderDay()` |
+| Histórico / bruto vs líquido | `backend/app/history.py` — `read_history()` é a **porta única** dos trades (nada mais abre o `history_state.json`), `build()` pareia deals por `position_id`, `totals()` soma, `reconcile()` confere a soma contra o saldo. Export: `HistoryJson`/`ExportHistory` no `AccountExport.mq5` |
+| Um custo não aparece na conta | ele é deal sem símbolo e sem posição: `CostsTodayJson()` no `.mq5` (dia) e o balde `loose` do `history.py` (histórico). O filtro `kind` do `DealKind()` é quem classifica; o que ele não conhece vira `other` e **continua somando no dinheiro**, senão a conferência acusa diferença que é nossa |
 | Painel MÉTRICAS-Z (IFM) | export: `SE_MetricsJson()` em `IFM_EXP.mq5` (espelha `RenderMetrics`); front: `renderMetrics()` |
 | Execução de cesta / travas | `exec_bridge.py` (kill/gates/protocolo) **+** `OrderBridge.mq5` (`DoPlan`/`DoExecute`/`DoClose`) **+** UI em `live.js` (`doPlan`/`confirmExecute`/`doClose`) |
 | Alvo (orçamento ATR × % dele × pips manuais) / SL opcional | campos `tp_mode`/`tp_pct`/`tp_pips`/`sl` do request: `exec_bridge.plan` (valida) → `DoPlan` no `OrderBridge.mq5` (1ª passada do alvo: `tpPips = saldo × tp_pct/100`; `useSL` zera o SL) → pickers `renderExecPickers`/`numRow` e rótulo `alvoTxt` em `renderPlan`/`confirmExecute` |
@@ -65,9 +67,21 @@ Execução (fase 3): live.js ─POST /api/exec/*─► exec_bridge.py ─arquivo
 - **`mt5_client.py`** — `read_account()`: usa a lib `MetaTrader5` se existir,
   senão `_read_account_file()` (o `account_state.json` do serviço). `stale_account` derruba p/ offline.
 - **`day.py`** — fase 2: `group_baskets` (moeda+direção), `_closed_today`
-  (do arquivo ou `history_deals_get`), `equity_sample` (curva intraday, persiste em `data/`).
+  (do arquivo ou `history_deals_get`), `_costs_today` (custo avulso: entra no
+  `net_total`, fora do `closed_total` pra este continuar batendo com as linhas
+  da tela), `equity_sample` (curva intraday, persiste em `data/`).
   `CCY8` + `pair_currencies` (símbolo → par G8, `None` p/ BTCUSD/XAUUSD/índice)
-  são a fonte única de "isto é par de cesta?" — o `exec_bridge` importa daqui.
+  são a fonte única de "isto é par de cesta?" — o `exec_bridge` e o
+  `history.py` importam daqui.
+- **`history.py`** — fase B: lê `history_state.json` e devolve **trades**, não
+  deals. Três baldes e todo deal cai em um: `trades` (pareados por posição,
+  com `gross`/`cost`/`net` separados), `cash` (depósito/saque/bônus — mexem no
+  saldo sem ser resultado, nunca entram em regra) e `loose` (custo avulso).
+  `reconcile()` confronta a soma de TODO deal com o saldo real: com histórico
+  completo o depósito inicial é um deal, então a identidade é
+  `Σ deals == saldo` — não precisa de "saldo inicial". Sem staleness de
+  propósito: histórico não é dado ao vivo (quem diz que o terminal está vivo é
+  o `account_state`), e o arquivo só é reescrito quando a história muda.
 - **`exec_bridge.py`** — fase 3: `kill_get/set` (persist + espelho `app_cmd/kill.txt`),
   `plan/execute/close_basket` (escrevem `order_request.txt`, leem `order_result.json`), gates.
   Campos do `plan`: `ccy/dir/rr/risk_pct/tf` + `sl` (`0` = sem stop loss),
@@ -136,7 +150,7 @@ Arquivos grandes; procure pela **função** (nomes estáveis) em vez de rolar.
 - **`Indicators/CurrencySlopeStrength_v2_35_EXP.mq5`** (~1500 l) — CSS. Núcleo v2.35 = fórmula ORIGINAL do CSS (LWMA 21 + ATR 100 True Range estilo MT4, `slope=(tma-prev)/atr`, sem dividir pelo preço) em `PairSlopes`; `ComputeAt` (força/TF, kShift) agrega os slopes e passa por `NormVal` (escala/clamp). Export: `SE_ComputeSeries` (hist até 800 barras; chama o próprio `PairSlopes`, e `SE_MaxSeries` encolhe o N até caber na profundidade real do TF — sem isso, no MN/TF alto o aquecimento de ~112 barras derrubava todos os pares e a série saía vazia), `SE_ExportCSS` (`gExportLive` faz cada TF usar a barra atual, independe do gráfico), `SE_Preload` (pré-carrega o histórico dos 28 pares nos TFs usados; resolve o MN/TF alto não popular fora do gráfico daquele TF; para por **profundidade** atingida — `SERIES_SYNCHRONIZED` não garante `want` barras — ou por platô, e re-aquece o par se o terminal descartar a timeseries), `OnTimer` (preload + export a cada 2s). `InpIgnoreFuture=true` (LWMA anti-repaint) por padrão; `false` volta à TMA centrada.
 - **`Indicators/IFM_EXP.mq5`** (~2600 l) — IFM. `ComputeCurrencyStrength` (força), `MetRebuild` (anel de métricas, pesado), `RenderMetrics` (painel no gráfico), `SE_MetricsJson` (export MÉTRICAS-Z, espelha o render), `SE_ExportIFM` (força M5..D1 + métricas).
 - **`Indicators/ATR_Orcamento_EXP.mq5`** (~420 l) — ATR. `BuildAll28` (auto-descobre os 28 pares), `IsG8Pair` (filtro `CURRENCY_BASE/PROFIT` **+** nome do símbolo — a declaração sozinha deixa passar CFD de cripto declarado com a moeda de margem, que pela dedup ainda tomava a vaga do par real; vale nos dois caminhos, auto e `InpSymbols` manual, e no símbolo do gráfico), `ComputeBudget` (orçamento/pips), `SE_ExportATR`. Default: 28 pares, D1.
-- **`Services/AccountExport.mq5`** — serviço (sem gráfico): `ExportAccount`, `PositionsJson`, `ClosedTodayJson` → `account_state.json` a cada 1s.
+- **`Services/AccountExport.mq5`** — serviço (sem gráfico): `ExportAccount`, `PositionsJson`, `ClosedTodayJson`, `CostsTodayJson` → `account_state.json` a cada 1s; `ExportHistory`/`HistoryJson` → `history_state.json` a cada `InpHistorySec` (60s) **e só quando a história mudou** (`gHistTotal`/`gHistLast`). `InpHistoryDays=0` = tudo; `InpHistoryMaxDeals` é o teto de segurança. `DealKind`/`DealEntry`/`DealMoney` classificam e somam.
 - **`Experts/OrderBridge.mq5`** — EA fase 3: `BuildPairs` (cesta→pares), `ComputeBudget` (réplica do ATR), `DoPlan` (dry-run), `DoExecute`, `DoClose`, `OnTimer` (lê `app_cmd/`).
 
 ## Testes (`backend/tests/`)
@@ -144,7 +158,9 @@ Arquivos grandes; procure pela **função** (nomes estáveis) em vez de rolar.
 `test_state_reader` (JSON parcial/staleness), `test_auth` (401/WS 4401),
 `test_day` (cestas/equity), `test_account_file` (conta via arquivo),
 `test_contract` (forma dos mocks == exporters), `test_exec_bridge` (kill/gates),
-`test_add_account` (escrita do accounts.json pelo deploy/).
+`test_add_account` (escrita do accounts.json pelo deploy/),
+`test_history` (pareamento in/out, comissão nas duas pontas, comissão avulsa,
+depósito fora do resultado, pips, e a conferência do saldo).
 Rodar: `cd backend && .venv/bin/python -m pytest -q`.
 
 ## Convenções operacionais

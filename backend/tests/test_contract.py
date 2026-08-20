@@ -46,3 +46,35 @@ def test_ifm_metrics_completo():
     assert sum(1 for g in m["by_ccy"].values() if g["leader"]) == 1
     ranks = sorted(g["rank_h1"] for g in m["by_ccy"].values())
     assert ranks == list(range(1, 9))
+
+
+def test_history_mock_forma_do_exporter():
+    """history_state.json: a forma que o AccountExport escreve.
+
+    Todo deal leva as quatro pontas do dinheiro separadas (profit, commission,
+    swap, fee) — quem soma é o backend, porque o Reports precisa mostrar custo
+    como linha própria. E `kind` cobre todo tipo de deal, não só compra/venda:
+    era justamente o filtro de BUY/SELL que fazia a comissão avulsa sumir.
+    """
+    h = _load("history_state.json")
+    assert {"ts", "days", "from", "deals_total", "complete", "deals"} <= set(h)
+    assert h["deals_total"] == len(h["deals"])
+    campos = {"ticket", "position", "symbol", "kind", "entry", "volume",
+              "price", "profit", "commission", "swap", "fee", "time"}
+    for d in h["deals"]:
+        assert campos <= set(d), f"deal {d.get('ticket')} incompleto"
+    kinds = {d["kind"] for d in h["deals"]}
+    assert {"buy", "sell", "balance", "commission"} <= kinds, "mock sem variedade de kind"
+    # deal de trade tem posição e entry; o resto não precisa
+    for d in h["deals"]:
+        if d["kind"] in ("buy", "sell"):
+            assert d["position"] and d["entry"] in ("in", "out", "inout", "out_by")
+    assert h["deals"] == sorted(h["deals"], key=lambda d: (d["time"], d["ticket"]))
+
+
+def test_history_mock_fecha_com_o_saldo_do_mock():
+    """A conferência do §4.2 tem que fechar no mock — senão o dev vê um alarme
+    falso toda vez que abre o app em MOCK=1."""
+    h = _load("history_state.json")
+    soma = sum(d["profit"] + d["commission"] + d["swap"] + d["fee"] for d in h["deals"])
+    assert round(soma, 2) == 10000.00, "mock não bate com o balance de _mock_account"

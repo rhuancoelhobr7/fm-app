@@ -96,6 +96,16 @@ function renderDay(day) {
       <span class="sub2">${hmSrv(d.time)}</span>
       <span class="${clsPnl(d.profit)}">${signed(d.profit)}</span>
     </div>`).join("") : `<div class="empty">Nenhum fechamento hoje.</div>`;
+
+  /* Custo avulso: comissão/swap que a corretora lança como deal próprio, sem
+     símbolo. Não é trade, então não vira linha na lista acima — mas saiu do
+     saldo. Sem esta linha o total dos fechados não explicaria o líquido, e o
+     líquido é o que a mesa conta. Só aparece quando existe. */
+  const ct = day.costs_total || 0;
+  $("day-costs").innerHTML = ct
+    ? `<div class="day-head sub"><label>Custos avulsos</label><b class="${clsPnl(ct)}">${signed(ct)}</b></div>
+       <div class="day-head"><label>Líquido do dia</label><b class="${clsPnl(day.net_total)}">${signed(day.net_total)}</b></div>`
+    : "";
 }
 
 /* ---------- render: CSS (linhas + gauges) ---------- */

@@ -45,6 +45,10 @@ indicadores). O backend usa a lib se ela existir; senão, lê o arquivo.
    Nenhuma dessas quatro camadas é opcional.
 4. Token da API nunca vai pro git (`.env` está no `.gitignore`).
 5. Escrita nos arquivos de estado é exclusiva dos indicadores; o Python só lê.
+6. **O número que vale é o líquido.** O P&L bruto do MT5 não é o P&L da conta:
+   comissão, swap e taxa já saíram do saldo, e é o saldo que a mesa conta.
+   Toda régua (dia válido, consistência, drawdown, alvo) roda no `net`; o
+   `gross` pode aparecer ao lado, nunca decidir. Ver `docs/ECOSSISTEMA.md` §4.
 
 ## Rodar em desenvolvimento (qualquer SO, sem MT5)
 
@@ -81,6 +85,7 @@ backend/app/config.py              settings (.env) + contas (accounts.json; data
 backend/app/state_reader.py        lê/funde app_state/*.json (tolera parcial)
 backend/app/mt5_client.py          conta+posições (read-only nesta fase)
 backend/app/day.py                 fase 2: fechados do dia, cestas, equity intraday
+backend/app/history.py             histórico: deals -> trades (bruto/custo/líquido) + conferência
 backend/app/main.py                rotas + WS + static
 backend/mock/                      estados de exemplo p/ dev
 frontend/core.js                   shell: token, WS, tema, contas, roteador de abas
@@ -116,8 +121,25 @@ Mapa detalhado (arquivo→funções, tarefa→onde mexer): `docs/ARCHITECTURE.md
   account:{login, server, currency, balance, equity, margin, margin_free,
   profit, leverage}, positions:[{ticket, symbol, type, volume, price_open,
   price_current, sl, tp, profit, time}], closed_today:[{ticket, symbol,
-  type, volume, profit, time}]}` — `type` do fechado é a direção da posição
-  ORIGINAL (deal de saída invertido); profit do fechado inclui comissão+swap.
+  type, volume, profit, time}],
+  costs_today:[{ticket, kind, symbol, amount, time}]}`
+  — `type` do fechado é a direção da posição ORIGINAL (deal de saída
+  invertido); profit do fechado inclui comissão+swap+taxa. `costs_today` é o
+  custo de hoje que o `closed_today` NÃO conta: (a) comissão/swap que a
+  corretora lança como deal próprio, sem símbolo, e (b) `kind:"open"` = a
+  comissão de abertura de posição ainda aberta, que sai do saldo na hora de
+  abrir. Sem os dois o total do dia fica otimista.
+- `history_state.json` (serviço AccountExport, arquivo à parte porque o
+  account_state é reescrito a cada 1s): `{ts, ts_local, days, from,
+  deals_total, complete, deals:[{ticket, position, symbol, kind, entry,
+  volume, price, profit, commission, swap, fee, time}]}` — **todo** tipo de
+  deal, não só compra/venda: `kind` ∈ buy|sell|balance|credit|charge|
+  correction|bonus|commission|interest|buy_canceled|sell_canceled|other, e
+  `entry` ∈ in|out|inout|out_by (vazio fora de trade). Manda entrada **e**
+  saída: sem a entrada não há duração de trade nem a comissão de abertura.
+  As quatro pontas do dinheiro vão CRUAS e separadas — quem soma é o backend.
+  `days=0` = tudo que o terminal tem; `complete` diz se dá para conferir a
+  soma contra o saldo. Regravado só quando a história muda (dirty check).
 
 Mudou um exporter? Atualizar TAMBÉM o mock correspondente e este contrato.
 

@@ -4,6 +4,7 @@ Rotas:
   GET  /api/state    estado fundido dos 3 indicadores
   GET  /api/account  conta + posições (MT5)
   GET  /api/day      fechados de hoje, cestas por moeda, equity intraday
+  GET  /api/history  trades do histórico (bruto/custo/líquido) + conferência
   WS   /ws           push de {state, account, day} a cada 2s
   GET  /             PWA estática (frontend/)
 
@@ -14,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -22,6 +24,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import settings, get_accounts, resolve_account
 from .day import equity_sample, read_day
+from .history import read_history, reconcile, totals as history_totals
 from .mt5_client import read_account
 from .state_reader import read_state
 from . import exec_bridge
@@ -99,6 +102,41 @@ async def api_day(request: Request):
     acc = _acc_from(request)
     account = read_account(acc.trade if acc else None, acc.id if acc else None)
     return read_day(account, acc.id if acc else "main")
+
+
+# ---- fase B: histórico ----
+
+# janelas aceitas em ?range=. "all" (padrão) devolve tudo que o terminal tem.
+_RANGES = {"7d": 7, "30d": 30, "90d": 90, "180d": 180, "365d": 365}
+
+
+@app.get("/api/history")
+async def api_history(request: Request):
+    """Trades do histórico, já com bruto/custo/líquido separados.
+
+    `range` corta só a LISTA de trades; `totals` e a conferência continuam
+    valendo sobre o histórico inteiro — conferir um recorte contra o saldo
+    atual da conta acusaria uma diferença que não existe.
+    """
+    _check_token(_token_from(request))
+    acc = _acc_from(request)
+    acc_id = acc.id if acc else "main"
+    hist = read_history(acc.trade if acc else None, acc_id)
+    account = read_account(acc.trade if acc else None, acc_id)
+    balance = ((account.get("account") or {}).get("balance"))
+
+    rng = (request.query_params.get("range") or "all").lower()
+    trades, cash, loose = hist["trades"], hist["cash"], hist["loose"]
+    if rng in _RANGES:
+        floor = time.time() - _RANGES[rng] * 86400
+        trades = [t for t in trades if (t["close_time"] or t["open_time"] or 0) >= floor]
+        cash = [c for c in cash if (c["time"] or 0) >= floor]
+        loose = [x for x in loose if (x["time"] or 0) >= floor]
+
+    return {**hist, "account_id": acc_id, "range": rng,
+            "trades": trades, "cash": cash, "loose": loose,
+            "range_totals": history_totals(trades, cash, loose),
+            "reconcile": reconcile(hist, balance)}
 
 
 # ---- fase 3: execução (dry-run, kill switch, exposição, confirmação) ----
