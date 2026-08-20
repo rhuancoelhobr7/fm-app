@@ -1,0 +1,241 @@
+"""Reports: agregação do histórico.
+
+Foco dos casos: as bordas que produzem número errado com cara de certo —
+sem perdas, sem trades, trade zerado, custo que come o lucro bruto.
+"""
+import pytest
+
+from app.reports import build, by_basket, by_day, by_duration, by_hour, equity_curve, kpis
+
+DIA = 86400
+# 2026-08-17, segunda-feira, 12:00 UTC (conferido: weekday()==0).
+SEG = 1786968000
+
+
+def trade(net, *, gross=None, sym="EURUSD", side="buy", t=SEG, dur=3600, aberto=False):
+    g = net if gross is None else gross
+    return {
+        "position": int(t) % 100000, "symbol": sym, "type": side, "volume": 0.10,
+        "open_time": t, "close_time": None if aberto else t + dur,
+        "duration_s": None if aberto else dur,
+        "open_price": 1.0, "close_price": 1.01,
+        "gross": g, "commission": round(net - g, 2), "swap": 0.0, "fee": 0.0,
+        "cost": round(net - g, 2), "net": net, "pips": 10.0, "open": aberto,
+    }
+
+
+def hist(trades, loose=(), cash=(), complete=True):
+    return {"ok": True, "complete": complete, "trades": list(trades),
+            "loose": list(loose), "cash": list(cash)}
+
+
+# ---------------- KPIs ----------------
+
+
+def test_win_rate_e_no_liquido_nao_no_bruto():
+    """Um trade de +0,40 bruto com 0,60 de comissão é PERDEDOR. Contá-lo como
+    ganho inflaria o win rate justo nas operações que menos valem a pena."""
+    k = kpis([trade(-0.20, gross=0.40), trade(10.0, gross=10.6)], [], [])
+    assert k["wins"] == 1 and k["losses"] == 1
+    assert k["win_rate"] == 50.0
+    assert k["gross"] == 11.0            # no bruto, os dois pareceriam ganho
+    assert k["net"] == 9.8
+
+
+def test_profit_factor_sem_perda_nenhuma_e_indefinido():
+    """Dividir por zero não é "muito bom", é indefinido. `None` faz a tela
+    mostrar "—" em vez de um 999 inventado."""
+    k = kpis([trade(10.0), trade(5.0)], [], [])
+    assert k["profit_factor"] is None
+    assert k["win_rate"] == 100.0
+
+
+def test_periodo_vazio_nao_quebra():
+    k = kpis([], [], [])
+    assert k["trades"] == 0 and k["net"] == 0.0
+    assert k["win_rate"] is None and k["expectancy"] is None
+    assert k["best"] is None and k["recovery"] is None
+
+
+def test_trade_zerado_fica_fora_do_denominador():
+    """Zero a zero não é meia-vitória."""
+    k = kpis([trade(10.0), trade(-10.0), trade(0.0)], [], [])
+    assert k["zeros"] == 1
+    assert k["win_rate"] == 50.0          # 1 de 2 decididos, não 1 de 3
+
+
+def test_sequencias():
+    nets = [1, 2, 3, -1, -2, 5, -1, -1, -1, 4]
+    k = kpis([trade(float(n)) for n in nets], [], [])
+    assert k["streak_win"] == 3
+    assert k["streak_loss"] == 3
+
+
+def test_avulso_entra_no_total_mas_nao_no_win_rate():
+    """Custo avulso não tem "acerto" — mas saiu do saldo."""
+    k = kpis([trade(10.0)], [{"amount": -4.20, "time": SEG}], [])
+    assert k["net"] == 10.0               # métricas de trade
+    assert k["net_total"] == 5.80         # o que o período rendeu de fato
+    assert k["win_rate"] == 100.0
+
+
+def test_drawdown_pico_a_vale():
+    curva = [[1, 100.0], [2, 150.0], [3, 90.0], [4, 120.0], [5, 80.0]]
+    dd = kpis([], [], curva)["max_dd"]
+    assert dd["money"] == 70.0            # do pico 150 até 80
+    assert dd["pct"] == pytest.approx(46.67, abs=0.01)
+
+
+def test_curva_so_sobe_nao_tem_drawdown():
+    k = kpis([trade(10.0)], [], [[1, 100.0], [2, 110.0]])
+    assert k["max_dd"]["money"] == 0.0
+    assert k["recovery"] is None          # sem susto, não há razão a calcular
+
+
+# ---------------- curva de saldo ----------------
+
+
+def test_curva_termina_no_saldo_atual():
+    h = hist([trade(50.0, t=SEG), trade(-20.0, t=SEG + DIA)],
+             cash=[{"amount": 1000.0, "time": SEG - DIA}])
+    pts = equity_curve(h, balance=1030.0)
+    assert pts[-1][1] == 1030.0
+    assert [p[1] for p in pts] == [1000.0, 1050.0, 1030.0]
+
+
+def test_curva_ancora_mesmo_com_historico_cortado():
+    """Sem o começo da conta a soma não dá o saldo — deslocar é o que ancora
+    a curva na realidade em vez de fazê-la nascer do zero no meio do mês."""
+    pts = equity_curve(hist([trade(50.0)], complete=False), balance=5000.0)
+    assert pts[-1][1] == 5000.0
+
+
+def test_trade_aberto_entra_na_curva_so_com_o_custo():
+    """A comissão de abertura já saiu do saldo; o resultado, não."""
+    h = hist([trade(-0.30, gross=0.0, t=SEG, aberto=True)])
+    pts = equity_curve(h, balance=None)
+    assert len(pts) == 1 and pts[0][0] == SEG
+
+
+def test_curva_vazia_nao_quebra():
+    assert equity_curve(hist([]), balance=100.0) == []
+
+
+# ---------------- por dia ----------------
+
+
+def test_dia_soma_trades_e_avulso():
+    linhas = by_day([trade(10.0, t=SEG), trade(-4.0, t=SEG + 60)],
+                    [{"amount": -1.0, "time": SEG + 120}], 0)
+    assert len(linhas) == 1
+    d = linhas[0]
+    assert d["trades"] == 2 and d["wins"] == 1 and d["losses"] == 1
+    assert d["loose"] == -1.0
+    assert d["net"] == 5.0
+    assert d["best"] == 10.0 and d["worst"] == -4.0
+
+
+def test_dia_usa_o_fechamento_e_respeita_o_fuso():
+    """Trade que abre 23h e fecha 01h do dia seguinte conta no dia do
+    fechamento; e o fuso da mesa pode jogá-lo para outro dia ainda."""
+    t23 = SEG + 11 * 3600          # 23:00 UTC de segunda
+    tr = trade(10.0, t=t23, dur=2 * 3600)     # fecha 01:00 de terça
+    assert by_day([tr], [], 0)[0]["date"] == "2026-08-18"
+    # mesa contando em UTC-3: o fechamento volta para segunda
+    assert by_day([tr], [], -3 * 3600)[0]["date"] == "2026-08-17"
+
+
+def test_dia_acumula_na_ordem():
+    linhas = by_day([trade(10.0, t=SEG), trade(-30.0, t=SEG + DIA),
+                     trade(5.0, t=SEG + 2 * DIA)], [], 0)
+    assert [d["cum"] for d in linhas] == [10.0, -20.0, -15.0]
+
+
+def test_trade_aberto_nao_entra_em_dia_nenhum():
+    assert by_day([trade(0.0, aberto=True)], [], 0) == []
+
+
+# ---------------- por cesta ----------------
+
+
+def test_cesta_agrupa_por_dia_e_nao_pelo_periodo_inteiro():
+    """Duas cestas de USD em dias diferentes são DUAS cestas. Rodando o
+    agrupamento sobre o mês inteiro elas virariam uma só, e o "quantas
+    cestas" perderia o sentido."""
+    d1 = [trade(10.0, sym="USDCHF", side="sell", t=SEG),
+          trade(8.0, sym="USDCAD", side="sell", t=SEG + 60)]
+    d2 = [trade(-5.0, sym="USDCHF", side="sell", t=SEG + DIA),
+          trade(-3.0, sym="USDJPY", side="sell", t=SEG + DIA + 60)]
+    g = by_basket(d1 + d2, 0)
+    usd = next(x for x in g if x["ccy"] == "USD" and x["dir"] == "sell")
+    assert usd["n"] == 2                  # duas cestas, não uma
+    assert usd["net"] == 10.0
+    assert usd["wins"] == 1 and usd["win_rate"] == 50.0
+    assert usd["pairs_avg"] == 2.0
+
+
+# ---------------- horário e duração ----------------
+
+
+def test_hora_usa_a_abertura():
+    """É quando eu decidi entrar. A hora do fechamento costuma ser do alvo."""
+    h = by_hour([trade(10.0, t=SEG, dur=6 * 3600)], 0)
+    assert h["cells"][0]["dow"] == 0 and h["cells"][0]["hour"] == 12
+    assert h["hours"][0]["hour"] == 12
+
+
+def test_duracao_cai_na_faixa_certa():
+    faixas = {f["label"]: f for f in by_duration([
+        trade(1.0, dur=120), trade(1.0, dur=1200), trade(1.0, dur=3 * 3600),
+        trade(1.0, dur=5 * DIA)])}
+    assert faixas["< 5min"]["n"] == 1
+    assert faixas["5–30min"]["n"] == 1
+    assert faixas["30min–2h"]["n"] == 0
+    assert faixas["2–8h"]["n"] == 1
+    assert faixas["> 1 dia"]["n"] == 1
+
+
+# ---------------- montagem ----------------
+
+
+def test_build_recorta_o_periodo_mas_nao_a_curva():
+    """A curva de saldo é reconstruída antes do corte: um saldo só faz sentido
+    a partir do começo da conta."""
+    h = hist([trade(50.0, t=SEG), trade(20.0, t=SEG + 30 * DIA)],
+             cash=[{"amount": 1000.0, "time": SEG - DIA}])
+    r = build(h, since=SEG + 20 * DIA, balance=1070.0)
+    assert r["kpi"]["trades"] == 1        # só o trade recente
+    assert r["kpi"]["net"] == 20.0
+    assert r["equity"][-1][1] == 1070.0   # mas a curva termina no saldo real
+
+
+def test_build_soma_dos_dias_bate_com_o_kpi():
+    """Cabeçalho que não fecha com a tabela é o defeito que o painel Dia
+    tinha — aqui não pode nascer de novo."""
+    h = hist([trade(10.0, t=SEG), trade(-4.0, t=SEG + DIA)],
+             loose=[{"amount": -1.5, "time": SEG + DIA}])
+    r = build(h, balance=None)
+    assert round(sum(d["net"] for d in r["days"]), 2) == r["kpi"]["net_total"]
+
+
+def test_build_sem_historico():
+    r = build({"ok": False, "trades": [], "loose": [], "cash": []}, balance=None)
+    assert r["ok"] is False
+    assert r["days"] == [] and r["baskets"] == [] and r["equity"] == []
+    assert r["kpi"]["trades"] == 0
+
+
+def test_api_reports_mock(monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.config import settings
+    from app.main import app
+    monkeypatch.setattr(settings, "api_token", "tok-teste")
+    monkeypatch.setattr(settings, "mock", True)
+    r = TestClient(app).get("/api/reports", params={"token": "tok-teste", "range": "30d"})
+    assert r.status_code == 200
+    j = r.json()
+    assert j["ok"] and j["complete"]
+    assert j["kpi"]["trades"] == 13
+    assert j["reconcile"]["ok"] is True
+    assert round(sum(d["net"] for d in j["days"]), 2) == j["kpi"]["net_total"]
+    assert j["equity"][-1][1] == j["balance"]

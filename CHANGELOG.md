@@ -20,6 +20,23 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
   request).
 
 ### Adicionado
+- **Aba Reports** (fase C do `ECOSSISTEMA.md`): a estatística do que já foi
+  operado, com seletor de período (7d · 30d · 90d · 1a · tudo). Onze números no
+  topo (líquido, acerto, profit factor, expectativa, média de ganho e perda,
+  melhor e pior trade, maior sequência, drawdown, recovery, duração), curva de
+  saldo, resultado por dia, **por cesta**, por par e direção, mapa de
+  dia-da-semana × hora e faixas de duração.
+  - **Tudo no líquido**: um trade de +$0,40 de bruto com $0,60 de comissão é
+    perdedor, e contá-lo como ganho inflaria o acerto justamente nas operações
+    que menos valem a pena. O bruto aparece ao lado, para dar pra ver o quanto
+    o custo come.
+  - **Por cesta é o bloco que mesa nenhuma tem**: (moeda, direção) agrupada por
+    dia, que é o ciclo real da estratégia. Par isolado é só o detalhe.
+  - Se a conferência do saldo não fechar, a página **avisa em vermelho** antes
+    de qualquer número: estatística incompleta é dita, não escondida.
+  - `frontend/charts.js` novo: linha, barras com sinal, barras comparativas e
+    heatmap — SVG puro, cor só por token (repinta na troca de tema sem
+    re-render).
 - **Histórico e o líquido** (fase B do `ECOSSISTEMA.md`): o app enxergava só o
   dia corrente. Agora o `AccountExport` escreve também `history_state.json` —
   **todo** tipo de deal (não só compra/venda), com entrada **e** saída,

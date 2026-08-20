@@ -86,10 +86,15 @@ backend/app/state_reader.py        lê/funde app_state/*.json (tolera parcial)
 backend/app/mt5_client.py          conta+posições (read-only nesta fase)
 backend/app/day.py                 fase 2: fechados do dia, cestas, equity intraday
 backend/app/history.py             histórico: deals -> trades (bruto/custo/líquido) + conferência
+backend/app/reports.py             fase C: KPIs e agregações do período (dia, cesta, par, hora)
 backend/app/main.py                rotas + WS + static
 backend/mock/                      estados de exemplo p/ dev
 frontend/core.js                   shell: token, WS, tema, contas, roteador de abas
+frontend/charts.js                 primitivas de gráfico (linha, barras, heatmap)
+frontend/reports.js                aba Reports: estatística do histórico
 frontend/live.js                   páginas Trade e Análise (painéis + execução)
+frontend/charts.js                 primitivas de gráfico (linha, barras, heatmap)
+frontend/reports.js                aba Reports: estatística do histórico
 docs/                              setup, roadmap
 ```
 

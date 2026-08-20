@@ -540,5 +540,116 @@ tr.met-al-late td { background: var(--met-al-late); }
    as MÉTRICAS-Z ganham colunas; conta/execução não melhoram esticando) */
 @media (min-width: 1600px) {
   main { max-width: 1800px; }
-  .page > .col:first-child { flex: 0 0 620px; }
+  /* `.one` = página de coluna única (Reports): ela QUER a largura toda, e
+     fixar 620px aqui a deixaria como uma tira no canto esquerdo */
+  .page:not(.one) > .col:first-child { flex: 0 0 620px; }
 }
+
+/* ===== Reports (fase C) =====
+   Todas as cores por token, como o resto do arquivo. O que é semântico
+   (ganho/perda) reusa --up/--dn/--loss; nada de hex novo aqui. */
+
+.rp-ranges { margin: 0 0 12px; }
+
+/* Reports é coluna única: no desktop a .col ocuparia a largura inteira e as
+   tabelas ficariam esparramadas. 1180px é o teto de leitura confortável; o
+   `margin: 0 auto` centraliza em vez de encostar o conteúdo à esquerda. */
+@media (min-width: 1040px) {
+  .page.one > .col { max-width: 1180px; margin: 0 auto; }
+}
+
+/* Tiles: grade que se acomoda sozinha. minmax(118px) cabe 2 no iPhone SE e
+   até 6 no desktop, sem media query. */
+.rp-tiles {
+  display: grid; gap: 8px; margin-bottom: 6px;
+  grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
+}
+.rp-tile {
+  background: var(--ctrl); border: 1px solid var(--line); border-radius: 10px;
+  padding: 9px 11px; display: flex; flex-direction: column; gap: 3px; min-width: 0;
+}
+.rp-tile label {
+  font-size: 9.5px; text-transform: uppercase; letter-spacing: .07em; color: var(--mut);
+}
+.rp-tile b {
+  font-family: var(--mono); font-size: 16px; font-variant-numeric: tabular-nums;
+  letter-spacing: -.02em; overflow-wrap: anywhere;
+}
+.rp-tile span { font-size: 10.5px; color: var(--dim); line-height: 1.35; }
+
+.rp-h {
+  font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em;
+  color: var(--mut); font-weight: 600; margin: 18px 0 7px;
+}
+.rp-block { border-top: 1px solid var(--line); padding-top: 10px; }
+.rp-note { font-size: 11px; color: var(--mut); line-height: 1.5; margin: 8px 0 0; }
+.rp-note b { color: var(--dim); }
+.rp-note code {
+  font-family: var(--mono); font-size: 10.5px;
+  background: var(--ctrl); padding: 1px 4px; border-radius: 4px;
+}
+
+/* Aviso da conferência: o saldo não fecha = a estatística abaixo está
+   incompleta. Vermelho porque é para interromper a leitura. */
+.rp-warn {
+  border: 1px solid var(--dn); background: var(--tint-dn); color: var(--text);
+  border-radius: 10px; padding: 10px 12px; margin-bottom: 12px;
+  font-size: 12.5px; line-height: 1.5;
+}
+.rp-warn.dim { border-color: var(--line-2); background: var(--ctrl); color: var(--dim); }
+
+/* gráficos que passam da largura rolam sozinhos, sem levar a página junto */
+.rp-scroll { overflow-x: auto; overscroll-behavior-x: contain; }
+.ch-line { width: 100%; height: 150px; display: block; }
+.ch-bars { display: block; }
+.ch-lab { font-size: 9px; fill: var(--mut); font-family: var(--mono); }
+
+.rp-tbl { overflow-x: auto; overscroll-behavior-x: contain; margin-top: 10px; }
+.rp-tbl table { width: 100%; border-collapse: collapse; min-width: 380px; }
+.rp-tbl th {
+  font-size: 9.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--mut);
+  font-weight: 600; text-align: right; padding: 0 0 6px 10px; white-space: nowrap;
+}
+.rp-tbl td {
+  font-family: var(--mono); font-size: 12px; font-variant-numeric: tabular-nums;
+  text-align: right; padding: 5px 0 5px 10px; white-space: nowrap;
+  border-top: 1px solid var(--line);
+}
+.rp-tbl th:first-child, .rp-tbl td:first-child { text-align: left; padding-left: 0; }
+.rp-tbl td.nm { color: var(--text); }
+.rp-tbl td.dim { color: var(--dim); }
+
+/* barras horizontais comparativas */
+.hbars { display: flex; flex-direction: column; gap: 6px; }
+.hbar { display: grid; grid-template-columns: 64px 1fr auto; gap: 8px; align-items: center; }
+.hb-lab {
+  font-family: var(--mono); font-size: 11.5px; color: var(--text); white-space: nowrap;
+}
+.hb-track { background: var(--ctrl); border-radius: 3px; height: 14px; overflow: hidden; }
+.hb-track i { display: block; height: 100%; background: var(--mut); border-radius: 3px; }
+.hb-track i.up { background: var(--up); }
+.hb-track i.dn { background: var(--dn); }
+.hb-val {
+  font-family: var(--mono); font-size: 11px; font-variant-numeric: tabular-nums;
+  color: var(--dim); white-space: nowrap;
+}
+
+/* heatmap dia × hora */
+.hm-wrap { overflow-x: auto; overscroll-behavior-x: contain; }
+.hm { border-collapse: separate; border-spacing: 2px; }
+.hm th {
+  font-family: var(--mono); font-size: 9px; color: var(--mut); font-weight: 500;
+  padding: 0 3px; white-space: nowrap;
+}
+.hm td { width: 20px; height: 18px; border-radius: 3px; padding: 0; }
+.hm td.hm-off { background: var(--ctrl); opacity: .5; }
+
+.rp-sides { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+.rp-side {
+  display: inline-flex; align-items: baseline; gap: 6px;
+  background: var(--ctrl); border: 1px solid var(--line); border-radius: 8px;
+  padding: 6px 10px; font-size: 11px;
+}
+.rp-side i { font-style: normal; font-size: 10px; }
+.rp-side b { font-family: var(--mono); font-size: 12.5px; }
+.rp-side em { font-style: normal; color: var(--mut); font-size: 10.5px; }
