@@ -20,6 +20,21 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
   request).
 
 ### Adicionado
+- **Projeto do ecossistema** (`docs/ECOSSISTEMA.md`): o plano de virar o
+  one-page em app com abas — Trade, Análise, **Reports** (estatística
+  histórica) e **Metas** (desafios de mesa proprietária), mais Diário e
+  Config. Define o roteador por hash, a quebra do `app.js`, o
+  `history_state.json` novo do `AccountExport`, os módulos `history`/
+  `reports`/`goals`/`journal` do backend e a ordem de entrega em 5 fases.
+  Ainda é só projeto: nenhum código de feature entrou.
+- **Projeto: bruto × líquido** (§4 do `ECOSSISTEMA.md`): o P&L bruto do MT5 não
+  é o P&L da conta, e é o da conta que a mesa conta. O app passa a separar
+  `gross`/`cost`/`net`/`cash`, roda **toda** regra de mesa no líquido, e ganha
+  uma conferência que confronta a soma dos deals com o saldo real em vez de
+  mostrar estatística errada com confiança. Achado no caminho: o
+  `ClosedTodayJson` descarta deal sem símbolo e deal que não é BUY/SELL — se a
+  corretora lança comissão como deal separado, **o painel Dia já subestima o
+  custo hoje**. Conserto previsto na fase B.
 - **Cada coluna rola sozinha no desktop**: a roda do mouse sobre os
   indicadores move só os indicadores; sobre conta/dia/execução, só aquela
   coluna. A página em si deixa de rolar (o cabeçalho fica sempre visível) e
