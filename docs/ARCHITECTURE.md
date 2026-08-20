@@ -5,7 +5,8 @@ coisa e onde mexer para cada tipo de tarefa, sem varrer o repo. O contrato dos
 JSONs (formato exato) e as regras invioláveis estão no `CLAUDE.md`.
 
 > **Ecossistema:** o app é multi-página desde a fase A — hoje **Trade** e
-> **Análise**, **Reports** e **Metas**; Diário e Config entram na fase E.
+> **Análise**, **Reports**, **Metas**, **Diário** e **Config** (esta fora da
+> barra, na engrenagem da topbar). O ecossistema do `ECOSSISTEMA.md` está completo.
 > O projeto inteiro (contratos, motor de metas, ordem de entrega) está em
 > `docs/ECOSSISTEMA.md`.
 
@@ -35,6 +36,8 @@ Execução (fase 3): live.js ─POST /api/exec/*─► exec_bridge.py ─arquivo
 | Horários / fuso (Cuiabá) | helpers `dSrv`/`dReal`/`dOp`/`hmSrv`/`hmReal` no topo do `core.js`; `srvShift` é recalculado em `syncSrvShift()` |
 | Painel de conta / posições | `renderAccount()` (front); dados de `mt5_client._read_account_file()` ← `AccountExport.mq5` |
 | Fechados do dia / cestas / equity | `backend/app/day.py` (`group_baskets`, `_closed_today`, `_costs_today`, `equity_sample`) + `renderDay()` |
+| Diário / etiqueta de dia | `backend/app/journal.py` (`put`, `by_tag`, `merge_days`) + `frontend/diario.js`. A etiqueta é normalizada no backend (minúscula, sem espaço, acento preservado) — senão "Apressado" e "apressado " viram duas linhas na soma. `by_tag` é o que dá sentido à feature: quanto rendem os dias com cada marca |
+| "Por que está DESATUALIZADO?" | `GET /api/diag` (em `main.py`) + `frontend/config.js`. Junta idade de cada estado, papéis dos terminais (`data`/`trade`), histórico e execução por conta. Antes isso exigia entrar no servidor |
 | Página Metas / regra de mesa nova | `backend/app/goals.py` (o motor) + `goals_presets.py` (o preset) + `frontend/metas.js`. **Regra é DADO**: mesa nova é um formulário, não um patch — só mexa no código se o TIPO de regra não existir, e aí o caminho é campo em `_RULES_DEFAULT` → `_check(...)` no `evaluate` → campo em `MT_CAMPOS` no `metas.js` |
 | "Quantos dias faltam" / "teto do dia" | `days_left()` e `day_cap()` no `goals.py`. Cada regra vira um piso de `k` e vale o maior. **`min_trading_days` e `1/limite` são independentes** (dão o mesmo 5 na Oracle por coincidência; mesa com 10 dias e 25% quebraria a conta antiga). O teto é o maior CENTAVO abaixo do limite aberto — teto que reprova quando se acerta não serve de alvo |
 | Página Reports (KPIs, dia, cesta, par, hora, duração) | `backend/app/reports.py` (a conta toda) + `GET /api/reports` + `frontend/reports.js` (só desenha). Métrica nova = função nova no `reports.py` + um bloco no `rpRender()`. **Nada é calculado no front**: a mesma agregação alimenta o motor de Metas, e duas implementações divergiriam |
@@ -77,6 +80,12 @@ Execução (fase 3): live.js ─POST /api/exec/*─► exec_bridge.py ─arquivo
   `CCY8` + `pair_currencies` (símbolo → par G8, `None` p/ BTCUSD/XAUUSD/índice)
   são a fonte única de "isto é par de cesta?" — o `exec_bridge` e o
   `history.py` importam daqui.
+- **`journal.py`** — fase E: notas por dia e por trade em
+  `backend/data/journal_<conta>.json` (escrita atômica, id de conta saneado
+  para `../` não escapar da pasta). `put` apaga a entrada quando ela fica
+  vazia, em vez de deixar linha fantasma. `by_tag` cruza etiqueta com o
+  resultado do dia; `merge_days` casa as linhas do Reports com as notas e
+  **mantém o dia que só tem nota** ("não operei porque…" é informação).
 - **`goals.py`** — fase D: motor de regras. `normalize` (default + conserto),
   `load/save/upsert/delete` (`backend/data/challenges.json`, escrita atômica),
   `days_left`/`day_cap` (as duas contas), `evaluate` (checklist + metas do dia
@@ -163,6 +172,16 @@ registro das páginas (com o diffing por `sig`, um jogo por aba).
   no localStorage; "auto" apaga a chave e segue o `matchMedia`). O `<head>` já
   põe o `data-theme` antes da 1ª pintura; o `applyTheme` só repinta o ícone e a
   meta `theme-color` (lida do token `--bg`, pra não duplicar cor no JS).
+- **Diário** (`diario.js`, `live: false`): bloco "por etiqueta" (`djTagBlock`),
+  lista de dias e editor inline (`djEditor`). As escalas de 1–5 são botões, não
+  `input[type=number]`: no celular acertar um número pequeno com o teclado é
+  pior que tocar na bolinha.
+- **Config** (`config.js`, `live: false`, **`tab: false`**): fora da barra, na
+  engrenagem da topbar — cinco abas é o que cabe no polegar. O roteador conhece
+  a rota normalmente, então `#/config` e refresh funcionam. `cfConta` monta o
+  diagnóstico por conta. Contas continuam sendo editadas pela linha de comando:
+  caminho errado derruba a leitura inteira, e o formulário só faria sentido com
+  o app na mesma máquina.
 - **Metas** (`metas.js`, `live: false`): lista de desafios, faixa "hoje"
   (`mtToday`), checklist (`mtChecks`), projeção (`mtProjection`), tabela de
   dias e o formulário (`mtFormHtml`/`mtColeta`). No `mtColeta`, campo de regra
@@ -204,7 +223,10 @@ período vazio, drawdown pico-a-vale, fuso do dia, cesta por dia, e o cabeçalho
 batendo com a soma da tabela),
 `test_goals` (os casos do tracker Oracle conferidos um a um, `need_days` vs
 `1/limite`, teto alcançável, as três bases de drawdown, flutuante na folga do
-dia, e o CRUD do `challenges.json`).
+dia, e o CRUD do `challenges.json`),
+`test_journal` (normalização de etiqueta, nota vazia apagada, dia com duas
+marcas contando nas duas, id de conta que tenta escapar da pasta, e o
+diagnóstico do `/api/diag`).
 Rodar: `cd backend && .venv/bin/python -m pytest -q`.
 
 ## Convenções operacionais

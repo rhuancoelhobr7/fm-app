@@ -761,3 +761,110 @@ tr.met-al-late td { background: var(--met-al-late); }
   background: var(--accent); color: var(--on-accent); border: none; border-radius: 9px;
   padding: 9px 18px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
 }
+
+/* ===== Diário e Config (fase E) ===== */
+
+/* Engrenagem da topbar: mesma forma do botão de tema, e acende quando a
+   página de Config está ativa (é o único indicador de "você está aqui" que
+   ela tem, já que fica fora da barra de abas). */
+.cfg-btn {
+  font-size: 13px; line-height: 1; color: var(--dim);
+  background: var(--card); border: 1px solid var(--line-2); border-radius: 7px;
+  padding: 5px 8px; cursor: pointer;
+}
+.cfg-btn:active { background: var(--line-2); }
+.cfg-btn.on { color: var(--accent); border-color: var(--accent); }
+
+/* ---- Diário ---- */
+.dj-row { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.dj-row:last-child { border-bottom: none; }
+.dj-r-head { display: flex; align-items: baseline; gap: 9px; flex-wrap: wrap; }
+.dj-r-head b { font-family: var(--mono); font-size: 13px; }
+.dj-r-head > span:nth-child(2) {
+  font-family: var(--mono); font-size: 13px; font-variant-numeric: tabular-nums;
+}
+.dj-sub { font-size: 11px; color: var(--mut); }
+.dj-r-head .mini { margin-left: auto; }
+.dj-text {
+  margin: 7px 0 0; font-size: 12.5px; line-height: 1.55; color: var(--dim);
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.dj-tags { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 7px; }
+.dj-tag {
+  font-style: normal; font-size: 10px; font-family: var(--mono);
+  background: var(--ctrl); color: var(--dim); border-radius: 999px; padding: 2px 8px;
+}
+/* escala em bolinhas: as apagadas ficam esmaecidas em vez de sumir, senão não
+   dá pra ver que a escala vai até 5 */
+.dj-esc { font-size: 8px; letter-spacing: 1px; color: var(--accent); }
+.dj-esc i { font-style: normal; color: var(--line-2); }
+
+.dj-editor {
+  border: 1px solid var(--accent); border-radius: 11px; padding: 12px 13px;
+  margin-bottom: 12px; display: flex; flex-direction: column; gap: 10px;
+}
+.dj-e-head { display: flex; align-items: baseline; gap: 10px; }
+.dj-e-head b { font-family: var(--mono); font-size: 14px; }
+.dj-e-head span { font-family: var(--mono); font-size: 13px; }
+.dj-e-head .mini { margin-left: auto; }
+.dj-editor textarea {
+  width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: 9px;
+  padding: 9px 11px; color: var(--text); font: inherit; font-size: 13px;
+  line-height: 1.5; resize: vertical;
+}
+.dj-editor textarea:focus, .dj-f input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.dj-f { display: flex; flex-direction: column; gap: 5px; }
+.dj-f > span { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--mut); }
+.dj-f input {
+  background: var(--bg); border: 1px solid var(--line); border-radius: 8px;
+  padding: 7px 9px; color: var(--text); font: inherit; font-size: 13px; width: 100%;
+}
+.dj-f em { font-style: normal; font-size: 10px; color: var(--mut); }
+.dj-stars { display: flex; gap: 4px; align-items: center; }
+.dj-stars button {
+  background: var(--ctrl); border: 1px solid var(--line); border-radius: 7px;
+  color: var(--line-2); font-size: 11px; line-height: 1; padding: 6px 9px; cursor: pointer;
+}
+.dj-stars button.on { color: var(--accent); border-color: var(--accent); }
+.dj-stars .dj-clear { font-size: 10px; color: var(--mut); margin-left: 4px; padding: 6px 8px; }
+.dj-e-acts { display: flex; gap: 8px; }
+
+/* ---- Config ---- */
+.cf-card {
+  border: 1px solid var(--line); border-radius: 11px; padding: 12px 14px;
+  margin-bottom: 10px; background: var(--card);
+}
+.cf-c-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cf-c-head b { font-size: 13.5px; }
+.cf-c-sub { font-family: var(--mono); font-size: 11px; color: var(--mut); margin-bottom: 8px; }
+.cf-row {
+  display: grid; grid-template-columns: 78px 1fr auto; gap: 8px; align-items: baseline;
+  padding: 5px 0; border-top: 1px solid var(--line);
+}
+.cf-lab { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--mut); }
+.cf-val { font-family: var(--mono); font-size: 12px; color: var(--text); }
+.cf-val.up { color: var(--up); }
+.cf-val.warn { color: var(--warn); }
+.cf-val.dn { color: var(--dn); }
+.cf-sub { font-size: 10px; color: var(--mut); font-family: var(--mono); }
+.cf-dirs { margin-top: 9px; display: flex; flex-direction: column; gap: 6px; }
+.cf-dirs label {
+  display: block; font-size: 9.5px; text-transform: uppercase;
+  letter-spacing: .06em; color: var(--mut); margin-bottom: 2px;
+}
+.cf-dirs code {
+  font-family: var(--mono); font-size: 10.5px; color: var(--dim);
+  overflow-wrap: anywhere; display: block;
+}
+.cf-same { font-size: 10.5px; color: var(--mut); }
+.cf-inline { display: flex; align-items: center; gap: 10px; font-size: 12.5px; }
+.cf-inline span { color: var(--dim); }
+.cf-inline b { color: var(--text); }
+.cf-inline .mini { margin-left: auto; }
+
+/* No celular estreito, o valor e o limite disputavam a mesma linha e o
+   "31 deals" quebrava no meio. O limite desce para a linha de baixo. */
+@media (max-width: 430px) {
+  .cf-row { grid-template-columns: 78px 1fr; }
+  .cf-sub { grid-column: 2; }
+}
