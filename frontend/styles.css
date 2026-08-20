@@ -713,6 +713,8 @@ tr.met-al-late td { background: var(--met-al-late); }
 .mt-banner b { color: var(--text); }
 .mt-banner.up { background: var(--tint-up); border-color: var(--up); color: var(--up); }
 .mt-banner.up b { color: var(--up); }
+.mt-banner.warn { background: var(--tint-warn); border-color: var(--warn); }
+.mt-banner.warn b { color: var(--warn); }
 .mt-banner.dim { color: var(--mut); }
 
 /* Checklist: uma linha por regra, com quanto falta em número. */

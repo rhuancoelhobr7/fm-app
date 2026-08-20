@@ -6,6 +6,11 @@ sempre no painel da mesa antes de solicitar saque.**
 
 Preset novo = mais um dicionário aqui. Nada além disto precisa mudar: o motor
 lê `rules` como dado.
+
+Os números do preset da Upcomers vieram da documentação pública da mesa
+(agosto/2026). Regra de mesa muda sem aviso e sem changelog: se o painel
+discordar daqui, **o painel está certo** — edite o desafio, que os campos são
+todos editáveis.
 """
 from __future__ import annotations
 
@@ -13,28 +18,40 @@ from typing import Any
 
 PRESETS: list[dict[str, Any]] = [
     {
-        "preset_id": "upcomers_oracle_payout",
-        "preset_label": "Upcomers Oracle — ciclo de saque",
-        "preset_note": "5 dias válidos com ≥0,5% cada, lucro ≥1% do saldo inicial "
-                       "e melhor dia abaixo de 20% do lucro total. Dias em UTC.",
+        "preset_id": "upcomers_oracle_instant",
+        "preset_label": "Upcomers Oracle — instantâneo (50k)",
+        "preset_note": "Conta financiada desde o dia 1: NÃO tem alvo de lucro, "
+                       "só travas. Perda de 4% no dia (equity, contra o saldo "
+                       "de abertura do dia), 5% total em drawdown TRAILING "
+                       "(o piso sobe com o pico e nunca desce) e 2% por trade "
+                       "— essa é quebra dura. Para sacar: 5 dias válidos com "
+                       "≥0,5% cada e melhor dia abaixo de 20% do lucro do "
+                       "ciclo. Dia da mesa = 00:00–23:59 UTC.",
         "label": "Upcomers Oracle 50k",
         "firm": "Upcomers",
         "goal": "payout",
         "start_balance": 50000,
         "tz_offset_h": 0,
         "rules": {
+            # instantâneo não tem alvo: você já está financiado
             "profit_target_pct": None,
             "min_total_profit_pct": 1.0,
             "min_trading_days": 5,
             "min_day_profit_pct": 0.5,
             "consistency_max_day_pct": 20,
             "max_daily_loss_pct": 4,
-            "max_total_loss_pct": 8,
-            "drawdown_basis": "static",
+            "max_total_loss_pct": 5,
+            "max_trade_loss_pct": 2,
+            # "Dynamic Risk Shield": o piso nasce 5% abaixo do saldo inicial e
+            # sobe junto com o pico de equity. Um dia bom APERTA a folga do dia
+            # seguinte — o contrário do que a intuição diz.
+            "drawdown_basis": "trailing",
             "deadline_days": None,
-            "payout_cycle_days": 14,
+            "payout_cycle_days": None,
         },
-        "plan": {"daily_target": 300, "rr": 2, "max_risk_pct": 2},
+        # 0,6%/dia: 5 dias na meta dão 3% de lucro, o que deixa o teto da
+        # consistência (20%) folgado. Mirar mais alto num dia só atrasa o saque.
+        "plan": {"daily_target": 300, "rr": 2, "max_risk_pct": 1.5},
     },
     {
         "preset_id": "duas_fases_f1",
@@ -102,6 +119,7 @@ PRESETS: list[dict[str, Any]] = [
             "consistency_max_day_pct": None,
             "max_daily_loss_pct": 4.0,
             "max_total_loss_pct": 6.0,
+            "max_trade_loss_pct": None,
             "drawdown_basis": "trailing",
             "deadline_days": None,
             "payout_cycle_days": 14,

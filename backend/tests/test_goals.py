@@ -9,8 +9,13 @@ import json
 
 import pytest
 
-from app import goals
+from app import goals, goals_presets
 from app.goals import day_cap, days_left, evaluate, normalize
+
+
+def _check(st, cid):
+    """A linha do checklist com este id, ou None se a regra não foi configurada."""
+    return next((c for c in st["checks"] if c["id"] == cid), None)
 
 
 ORACLE = {
@@ -371,3 +376,168 @@ def test_api_goals_recusa_sem_id(monkeypatch, tmp_path):
     monkeypatch.setattr(goals, "_FILE", tmp_path / "challenges.json")
     r = TestClient(app).post("/api/goals", params={"token": "tok-teste"}, json={"label": "x"})
     assert r.status_code == 400
+
+
+# ---------------- perda máxima por trade ----------------
+
+
+def _com_pior(dias):
+    """Linhas de dia carregando o pior trade de cada uma."""
+    return [{"date": d, "net": n, "trades": 3, "worst": w} for d, n, w in dias]
+
+
+def test_perda_por_trade_olha_a_perna_e_nao_o_dia():
+    """Numa cesta de 7 pernas o DIA pode caber no limite com uma perna
+    sozinha estourando — e é ela que quebra a conta. A régua é por posição."""
+    ch = {"id": "x", "start_balance": 10000,
+          "rules": {"max_trade_loss_pct": 2}}          # limite: -200
+    # dia fecha em -50 (bem dentro de qualquer trava diária), mas teve um
+    # trade de -260 compensado pelos outros
+    st = goals.evaluate(ch, _com_pior([("2026-08-17", -50.0, -260.0)]))
+    c = _check(st, "max_trade_loss")
+    assert c["ok"] is False
+    assert c["current"] == -260.0 and c["need"] == -200.0
+    assert st["status"] == "violado"
+
+
+def test_perda_por_trade_dentro_do_limite_passa():
+    ch = {"id": "x", "start_balance": 10000, "rules": {"max_trade_loss_pct": 2}}
+    st = goals.evaluate(ch, _com_pior([("2026-08-17", -400.0, -180.0)]))
+    assert _check(st, "max_trade_loss")["ok"] is True
+
+
+def test_sem_trade_no_periodo_nao_reprova_por_trade():
+    """Conta nova não pode nascer violada."""
+    ch = {"id": "x", "start_balance": 10000, "rules": {"max_trade_loss_pct": 2}}
+    st = goals.evaluate(ch, [])
+    assert _check(st, "max_trade_loss")["ok"] is True
+    assert st["status"] != "violado"
+
+
+def test_pior_trade_e_o_pior_de_TODOS_os_dias():
+    ch = {"id": "x", "start_balance": 10000, "rules": {"max_trade_loss_pct": 2}}
+    st = goals.evaluate(ch, _com_pior([
+        ("2026-08-17", 100.0, -50.0),
+        ("2026-08-18", 100.0, -240.0),      # o que quebra
+        ("2026-08-19", 100.0, -30.0),
+    ]))
+    assert _check(st, "max_trade_loss")["current"] == -240.0
+    assert _check(st, "max_trade_loss")["ok"] is False
+
+
+def test_regra_por_trade_ausente_nao_vira_linha():
+    ch = {"id": "x", "start_balance": 10000, "rules": {"max_daily_loss_pct": 4}}
+    st = goals.evaluate(ch, _com_pior([("2026-08-17", -50.0, -900.0)]))
+    assert _check(st, "max_trade_loss") is None
+
+
+def test_dia_manual_sem_pior_trade_nao_atrapalha():
+    """Dia lançado à mão não tem trade — não pode zerar nem reprovar a régua."""
+    ch = {"id": "x", "start_balance": 10000, "rules": {"max_trade_loss_pct": 2}}
+    dias = _com_pior([("2026-08-18", 100.0, -50.0)])
+    dias.append({"date": "2026-08-17", "net": 125.87, "trades": 0, "manual": True})
+    st = goals.evaluate(ch, dias)
+    assert _check(st, "max_trade_loss")["current"] == -50.0
+    assert _check(st, "max_trade_loss")["ok"] is True
+
+
+# ---------------- preset Oracle instantâneo ----------------
+
+
+def test_preset_oracle_bate_com_as_regras_da_mesa():
+    """Estes números vêm da documentação pública da Upcomers. O teste existe
+    para que mudá-los seja uma decisão, não um acidente de refactor."""
+    p = next(x for x in goals_presets.PRESETS if x["preset_id"] == "upcomers_oracle_instant")
+    r = p["rules"]
+    assert p["goal"] == "payout"
+    assert r["profit_target_pct"] is None        # instantâneo: já financiado
+    assert r["min_trading_days"] == 5
+    assert r["min_day_profit_pct"] == 0.5
+    assert r["consistency_max_day_pct"] == 20
+    assert r["max_daily_loss_pct"] == 4
+    assert r["max_total_loss_pct"] == 5
+    assert r["max_trade_loss_pct"] == 2
+    assert r["drawdown_basis"] == "trailing"     # Dynamic Risk Shield
+    assert p["tz_offset_h"] == 0                 # dia da mesa em UTC
+
+
+def test_preset_oracle_trailing_aperta_depois_de_um_dia_bom():
+    """O que pega desprevenido: no trailing, lucrar SOBE o piso. Depois de um
+    dia de +1.000 a folga total não é maior — é a mesma, contra um piso mais
+    alto. Com drawdown estático ela teria crescido."""
+    p = next(x for x in goals_presets.PRESETS if x["preset_id"] == "upcomers_oracle_instant")
+    ch = {"id": "o", "start_balance": 50000,
+          "rules": {**p["rules"]}, "plan": p["plan"]}
+    conta = {"account": {"equity": 51000.0, "balance": 51000.0, "profit": 0.0}}
+    st = goals.evaluate(ch, [{"date": "2026-08-17", "net": 1000.0, "trades": 5, "worst": -100.0}],
+                        conta)
+    # piso = pico(51.000) − 5% de 50.000 = 48.500 → folga 2.500 (e não 3.500)
+    assert st["totals"]["dd_floor"] == 48500.0
+    assert st["targets"]["dd_room_total"] == 2500.0
+
+    estatico = {**ch, "rules": {**p["rules"], "drawdown_basis": "static"}}
+    st2 = goals.evaluate(estatico, [{"date": "2026-08-17", "net": 1000.0, "trades": 5}], conta)
+    assert st2["targets"]["dd_room_total"] == 3500.0
+
+
+def test_preset_oracle_avisa_que_o_piso_do_trailing_e_estimado():
+    """O app não vê o pico intradiário de dias passados, então a folga erra
+    para o lado OTIMISTA. Isso tem que aparecer na tela."""
+    p = next(x for x in goals_presets.PRESETS if x["preset_id"] == "upcomers_oracle_instant")
+    ch = {"id": "o", "start_balance": 50000, "rules": {**p["rules"]}, "plan": p["plan"]}
+    st = goals.evaluate(ch, [{"date": "2026-08-17", "net": 500.0, "trades": 3, "worst": -50.0}],
+                        {"account": {"equity": 50500.0, "balance": 50500.0, "profit": 0.0}})
+    assert "estimado" in _check(st, "max_total_loss")["note"]
+
+
+# ---------------- saldo inicial descasado ----------------
+
+
+def test_saldo_inicial_descasado_avisa_em_vez_de_acusar_quebra():
+    """O preset traz 50k preenchido. Apontado para uma conta de 10k, o
+    drawdown acusaria quebra que não existe — e mandar fechar posição por
+    causa disso seria o pior conselho possível."""
+    ch = {"id": "x", "start_balance": 50000,
+          "rules": {"max_total_loss_pct": 5, "drawdown_basis": "trailing"}}
+    conta = {"account": {"equity": 10087.5, "balance": 10000.0, "profit": 0.0}}
+    st = goals.evaluate(ch, [{"date": "2026-08-17", "net": 0.0, "trades": 1}], conta)
+    c = _check(st, "config")
+    assert c is not None and c["ok"] is False
+    assert c["current"] == 50000.0 and c["need"] == 10000.0
+    assert st["status"] == "config"          # e NÃO "violado"
+
+
+def test_saldo_batendo_nao_gera_aviso():
+    ch = {"id": "x", "start_balance": 10000, "rules": {"max_total_loss_pct": 5}}
+    conta = {"account": {"equity": 10200.0, "balance": 10200.0, "profit": 0.0}}
+    st = goals.evaluate(ch, [{"date": "2026-08-17", "net": 200.0, "trades": 1}], conta)
+    assert _check(st, "config") is None
+    assert st["status"] != "config"
+
+
+def test_lucro_acumulado_nao_conta_como_descasamento():
+    """Conta que subiu de 10k para 11k continua sendo o mesmo desafio: o que
+    se compara é o saldo MENOS o lucro do período."""
+    ch = {"id": "x", "start_balance": 10000, "rules": {"max_total_loss_pct": 5}}
+    conta = {"account": {"equity": 11000.0, "balance": 11000.0, "profit": 0.0}}
+    st = goals.evaluate(ch, [{"date": "2026-08-17", "net": 1000.0, "trades": 4}], conta)
+    assert _check(st, "config") is None
+
+
+def test_sem_conta_lida_nao_acusa_descasamento():
+    """Terminal offline não é desafio mal configurado."""
+    ch = {"id": "x", "start_balance": 50000, "rules": {"max_total_loss_pct": 5}}
+    st = goals.evaluate(ch, [{"date": "2026-08-17", "net": 10.0, "trades": 1}], None)
+    assert _check(st, "config") is None
+
+
+def test_notas_do_checklist_em_pt_br():
+    """A nota é texto pronto vindo do backend, e o f-string do Python usa o
+    formato inglês: saía "9,750.95" no meio de uma tela que escreve
+    "9.750,95" em todo o resto."""
+    ch = {"id": "x", "start_balance": 500000,
+          "rules": {"min_total_profit_pct": 1, "min_trading_days": 5,
+                    "min_day_profit_pct": 0.5}}
+    st = goals.evaluate(ch, [{"date": "2026-08-17", "net": 250.55, "trades": 1}])
+    assert _check(st, "min_total")["note"] == "faltam 4.749,45"
+    assert "2.500,00" in _check(st, "min_days")["note"]
