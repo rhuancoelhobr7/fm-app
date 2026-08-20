@@ -27,6 +27,13 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
   `history_state.json` novo do `AccountExport`, os módulos `history`/
   `reports`/`goals`/`journal` do backend e a ordem de entrega em 5 fases.
   Ainda é só projeto: nenhum código de feature entrou.
+- **Projeto: a comissão é regra da mesa** (§4.4 do `ECOSSISTEMA.md`): o valor
+  vem do regulamento do desafio (a Upcomers publica), não de estimativa em
+  cima do histórico — então `commission_per_lot` e `commission_sides` moram no
+  `rules` do desafio e já vêm no preset, e a meta bruta está certa desde o
+  primeiro trade de uma conta nova. A medição do histórico não sumiu: virou
+  **conferência** do valor declarado, e a tela avisa quando a mesa cobra
+  diferente do que publicou.
 - **Projeto: bruto × líquido** (§4 do `ECOSSISTEMA.md`): o P&L bruto do MT5 não
   é o P&L da conta, e é o da conta que a mesa conta. O app passa a separar
   `gross`/`cost`/`net`/`cash`, roda **toda** regra de mesa no líquido, e ganha
