@@ -5,7 +5,7 @@ coisa e onde mexer para cada tipo de tarefa, sem varrer o repo. O contrato dos
 JSONs (formato exato) e as regras invioláveis estão no `CLAUDE.md`.
 
 > **Ecossistema:** o app é multi-página desde a fase A — hoje **Trade** e
-> **Análise**; Reports, Metas, Diário e Config entram nas fases seguintes.
+> **Análise**, **Reports** e **Metas**; Diário e Config entram na fase E.
 > O projeto inteiro (contratos, motor de metas, ordem de entrega) está em
 > `docs/ECOSSISTEMA.md`.
 
@@ -35,6 +35,10 @@ Execução (fase 3): live.js ─POST /api/exec/*─► exec_bridge.py ─arquivo
 | Horários / fuso (Cuiabá) | helpers `dSrv`/`dReal`/`dOp`/`hmSrv`/`hmReal` no topo do `core.js`; `srvShift` é recalculado em `syncSrvShift()` |
 | Painel de conta / posições | `renderAccount()` (front); dados de `mt5_client._read_account_file()` ← `AccountExport.mq5` |
 | Fechados do dia / cestas / equity | `backend/app/day.py` (`group_baskets`, `_closed_today`, `_costs_today`, `equity_sample`) + `renderDay()` |
+| Página Metas / regra de mesa nova | `backend/app/goals.py` (o motor) + `goals_presets.py` (o preset) + `frontend/metas.js`. **Regra é DADO**: mesa nova é um formulário, não um patch — só mexa no código se o TIPO de regra não existir, e aí o caminho é campo em `_RULES_DEFAULT` → `_check(...)` no `evaluate` → campo em `MT_CAMPOS` no `metas.js` |
+| "Quantos dias faltam" / "teto do dia" | `days_left()` e `day_cap()` no `goals.py`. Cada regra vira um piso de `k` e vale o maior. **`min_trading_days` e `1/limite` são independentes** (dão o mesmo 5 na Oracle por coincidência; mesa com 10 dias e 25% quebraria a conta antiga). O teto é o maior CENTAVO abaixo do limite aberto — teto que reprova quando se acerta não serve de alvo |
+| Página Reports (KPIs, dia, cesta, par, hora, duração) | `backend/app/reports.py` (a conta toda) + `GET /api/reports` + `frontend/reports.js` (só desenha). Métrica nova = função nova no `reports.py` + um bloco no `rpRender()`. **Nada é calculado no front**: a mesma agregação alimenta o motor de Metas, e duas implementações divergiriam |
+| Gráfico novo (linha, barras, heatmap) | `frontend/charts.js` — `lineChart`, `barChart`, `hbars`, `heatmap`. SVG por viewBox (estica sozinho) e **cor só por token** (`var(--up)`), que é o que faz repintar na troca de tema sem re-render |
 | Histórico / bruto vs líquido | `backend/app/history.py` — `read_history()` é a **porta única** dos trades (nada mais abre o `history_state.json`), `build()` pareia deals por `position_id`, `totals()` soma, `reconcile()` confere a soma contra o saldo. Export: `HistoryJson`/`ExportHistory` no `AccountExport.mq5` |
 | Um custo não aparece na conta | ele é deal sem símbolo e sem posição: `CostsTodayJson()` no `.mq5` (dia) e o balde `loose` do `history.py` (histórico). O filtro `kind` do `DealKind()` é quem classifica; o que ele não conhece vira `other` e **continua somando no dinheiro**, senão a conferência acusa diferença que é nossa |
 | Painel MÉTRICAS-Z (IFM) | export: `SE_MetricsJson()` em `IFM_EXP.mq5` (espelha `RenderMetrics`); front: `renderMetrics()` |
@@ -73,6 +77,27 @@ Execução (fase 3): live.js ─POST /api/exec/*─► exec_bridge.py ─arquivo
   `CCY8` + `pair_currencies` (símbolo → par G8, `None` p/ BTCUSD/XAUUSD/índice)
   são a fonte única de "isto é par de cesta?" — o `exec_bridge` e o
   `history.py` importam daqui.
+- **`goals.py`** — fase D: motor de regras. `normalize` (default + conserto),
+  `load/save/upsert/delete` (`backend/data/challenges.json`, escrita atômica),
+  `days_left`/`day_cap` (as duas contas), `evaluate` (checklist + metas do dia
+  + drawdown) e `state` (recorta pelo `start_date` e funde `manual_days`).
+  Progresso conta **regras cumpridas**, não lucro. Drawdown tem três bases
+  (`static`, `trailing`, `eod_trailing`) e no trailing o piso sobe com o pico e
+  nunca desce — **um dia bom aperta a folga do dia seguinte**. A folga do dia
+  inclui o flutuante das posições abertas: a mesa mede equity, não espera
+  fechar.
+- **`goals_presets.py`** — pontos de partida do formulário (Oracle, dois
+  passos, conta financiada, em branco). Preset novo = mais um dicionário.
+- **`reports.py`** — fase C: `build()` monta o relatório do período.
+  `equity_curve` reconstrói o saldo dos próprios lançamentos e **ancora no
+  saldo atual** (com histórico completo o deslocamento é zero; cortado, é o que
+  impede a curva de nascer do nada). `kpis` devolve DOIS totais: `net` (só
+  trades — é sobre ele que win rate e profit factor fazem sentido) e
+  `net_total` (com o custo avulso), que é o que a tela mostra grande **porque
+  precisa bater com a soma da tabela de dias**. `by_basket` agrupa por DIA
+  antes de aplicar `group_baskets`: jogado no mês inteiro, o agrupamento
+  fundiria trinta cestas de USD numa só. `day_key`/`tz_offset` controlam onde
+  o dia corta (0 = como o MT5 mostra; Metas passa o fuso da mesa).
 - **`history.py`** — fase B: lê `history_state.json` e devolve **trades**, não
   deals. Três baldes e todo deal cai em um: `trades` (pareados por posição,
   com `gross`/`cost`/`net` separados), `cash` (depósito/saque/bônus — mexem no
@@ -138,6 +163,12 @@ registro das páginas (com o diffing por `sig`, um jogo por aba).
   no localStorage; "auto" apaga a chave e segue o `matchMedia`). O `<head>` já
   põe o `data-theme` antes da 1ª pintura; o `applyTheme` só repinta o ícone e a
   meta `theme-color` (lida do token `--bg`, pra não duplicar cor no JS).
+- **Metas** (`metas.js`, `live: false`): lista de desafios, faixa "hoje"
+  (`mtToday`), checklist (`mtChecks`), projeção (`mtProjection`), tabela de
+  dias e o formulário (`mtFormHtml`/`mtColeta`). No `mtColeta`, campo de regra
+  **vazio vira `null`, não zero**: "sem consistência" e "consistência de 0%"
+  são coisas muito diferentes. O backend manda `unit` em cada check para a tela
+  saber formatar (dia não tem centavo).
 - **Reports** (`reports.js`, `live: false`): busca `/api/reports` ao entrar na
   aba (TTL de 1 min) e desenha. `rpTiles`/`rpEquity`/`rpDays`/`rpBaskets`/
   `rpSymbols`/`rpDurations`; o aviso vermelho no topo aparece quando a
@@ -167,7 +198,13 @@ Arquivos grandes; procure pela **função** (nomes estáveis) em vez de rolar.
 `test_contract` (forma dos mocks == exporters), `test_exec_bridge` (kill/gates),
 `test_add_account` (escrita do accounts.json pelo deploy/),
 `test_history` (pareamento in/out, comissão nas duas pontas, comissão avulsa,
-depósito fora do resultado, pips, e a conferência do saldo).
+depósito fora do resultado, pips, e a conferência do saldo),
+`test_reports` (win rate no líquido e não no bruto, profit factor sem perdas,
+período vazio, drawdown pico-a-vale, fuso do dia, cesta por dia, e o cabeçalho
+batendo com a soma da tabela),
+`test_goals` (os casos do tracker Oracle conferidos um a um, `need_days` vs
+`1/limite`, teto alcançável, as três bases de drawdown, flutuante na folga do
+dia, e o CRUD do `challenges.json`).
 Rodar: `cd backend && .venv/bin/python -m pytest -q`.
 
 ## Convenções operacionais
