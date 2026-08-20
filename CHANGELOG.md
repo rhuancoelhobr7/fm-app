@@ -20,6 +20,20 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
   request).
 
 ### Adicionado
+- **App com abas** (fase A do `ECOSSISTEMA.md`): o one-page virou **Trade**
+  (conta, dia, execução) e **Análise** (CSS, IFM, ATR), com barra de abas fixa
+  embaixo no celular e uma linha sob a topbar no desktop. Rotas por hash
+  (`#/trade`, `#/analise`), que sobrevivem a refresh e funcionam offline.
+  Nenhuma funcionalidade nova: o app faz exatamente o que fazia, em duas abas.
+  - **De quebra, menos trabalho por frame**: o `render()` só chama o `update()`
+    da aba ativa, então o gráfico de 500 barras e a tabela de métricas param de
+    ser refeitos a cada tick do WS enquanto você olha o painel de conta.
+  - `app.js` (1.185 linhas) virou `core.js` (shell + roteador) e `live.js`
+    (painéis + execução). Continuam `<script>` clássicos, sem bundler — aba
+    nova se registra em `PAGES` e a barra de abas se monta sozinha.
+  - No desktop cada aba mantém as duas colunas com rolagem independente
+    (Trade: conta+dia | execução; Análise: CSS | IFM+ATR), então tela larga
+    não volta a ser uma tira estreita no meio.
 - **Projeto do ecossistema** (`docs/ECOSSISTEMA.md`): o plano de virar o
   one-page em app com abas — Trade, Análise, **Reports** (estatística
   histórica) e **Metas** (desafios de mesa proprietária), mais Diário e

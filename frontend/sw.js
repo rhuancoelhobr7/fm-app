@@ -1,6 +1,6 @@
 /* SW mínimo: cache do shell p/ abrir instantâneo; dados sempre da rede. */
-const CACHE = "fmapp-shell-v33"; /* bump a cada mudança no shell (html/css/js) */
-const SHELL = ["/", "/styles.css", "/app.js", "/manifest.webmanifest"];
+const CACHE = "fmapp-shell-v34"; /* bump a cada mudança no shell (html/css/js) */
+const SHELL = ["/", "/styles.css", "/core.js", "/live.js", "/manifest.webmanifest"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)));

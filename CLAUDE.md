@@ -83,12 +83,16 @@ backend/app/mt5_client.py          conta+posições (read-only nesta fase)
 backend/app/day.py                 fase 2: fechados do dia, cestas, equity intraday
 backend/app/main.py                rotas + WS + static
 backend/mock/                      estados de exemplo p/ dev
-frontend/                          PWA vanilla (sem build step, de propósito)
+frontend/core.js                   shell: token, WS, tema, contas, roteador de abas
+frontend/live.js                   páginas Trade e Análise (painéis + execução)
 docs/                              setup, roadmap
 ```
 
 O frontend é vanilla JS **de propósito**: zero build, o `run.bat` é o deploy
-inteiro. Não introduzir bundler/framework sem o usuário pedir.
+inteiro. Não introduzir bundler/framework sem o usuário pedir. São `<script>`
+clássicos num escopo global só (sem módulos ES): `core.js` primeiro, depois as
+páginas. Aba nova = `PAGES.<nome> = {...}` + uma `.page` no HTML + o arquivo no
+`SHELL` do `sw.js`. Projeto completo do ecossistema: `docs/ECOSSISTEMA.md`.
 
 Mapa detalhado (arquivo→funções, tarefa→onde mexer): `docs/ARCHITECTURE.md`.
 

@@ -1,163 +1,19 @@
-/* FM App — fase 1 (somente leitura)
-   Fluxo: token -> /api/ping -> WebSocket /ws -> render dos 4 paineis.
-   Reconexão com backoff; badge de conexão no topo. */
+/* FM App — páginas ao vivo: Trade e Análise.
+   Todo o desenho dos painéis (conta, dia, execução, CSS, IFM, ATR) e a
+   execução de cesta da fase 3. Carrega DEPOIS do core.js, de quem usa os
+   helpers ($, fmt, dSrv, api, render…) e onde registra as duas páginas
+   no fim do arquivo.
+
+   Por que dois PAGES e não um: no celular a página única tinha ~4.000px de
+   rolagem, e o render() refazia o gráfico de 500 barras a cada tick do WS
+   mesmo com o painel de conta na tela. */
 "use strict";
 
-const $ = (id) => document.getElementById(id);
-const CCY_ORDER = ["USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD"];
-/* Cores das moedas: os valores moram no styles.css (`--c-USD`…), um jogo por
-   tema — no claro os tons neon do escuro somem no branco. Aqui só os tokens:
-   var() vale tanto em style inline quanto em atributo de SVG inline, então a
-   troca de tema repinta as linhas do gráfico sem re-render. */
-const CCY_COLORS = Object.fromEntries(
-  ["USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD"].map((c) => [c, `var(--c-${c})`]));
-
-let token = localStorage.getItem("app_token") || "";
-let ws = null;
-let retryMs = 1000;
+/* TF ativo de cada painel (persistido) */
 let cssTf = localStorage.getItem("css_tf") || "H4";
 let ifmTf = localStorage.getItem("ifm_tf") || "H4";
 let metTf = localStorage.getItem("met_tf") || "M30";
-let last = null;
-let accId = localStorage.getItem("acc_id") || "";   // conta MT5 selecionada
-let accounts = [];
 
-/* ---------- tema ---------- */
-/* 3 estados no mesmo botão: auto (segue o sistema) → claro → escuro → auto.
-   Em "auto" a chave sai do localStorage — assim o sistema volta a mandar, em
-   vez de congelar o valor de hoje. O <head> já resolveu o tema inicial; aqui
-   só o ciclo, o ícone e a cor da barra do navegador. */
-const THEMES = ["auto", "light", "dark"];
-/* emoji (com VS16) em vez de glifo mono: ☀/☾ caem em fonte de símbolo e saem
-   minúsculos e desalinhados em parte dos aparelhos */
-const THEME_UI = {
-  auto: ["🌗", "automático (segue o sistema)"],
-  light: ["☀️", "claro"],
-  dark: ["🌙", "escuro"],
-};
-const sysLight = window.matchMedia("(prefers-color-scheme: light)");
-let theme = localStorage.getItem("fm_theme") || "auto";
-if (!THEMES.includes(theme)) theme = "auto";
-
-function applyTheme() {
-  const eff = theme === "auto" ? (sysLight.matches ? "light" : "dark") : theme;
-  document.documentElement.dataset.theme = eff;
-  /* a meta theme-color sai do próprio token: o CSS é a fonte única das cores */
-  const bg = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
-  if (bg) $("meta-theme").setAttribute("content", bg);
-  const [icon, label] = THEME_UI[theme];
-  $("theme-btn").textContent = icon;
-  $("theme-btn").title = `tema: ${label} — toque p/ trocar`;
-}
-
-function cycleTheme() {
-  theme = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length];
-  if (theme === "auto") localStorage.removeItem("fm_theme");
-  else localStorage.setItem("fm_theme", theme);
-  applyTheme();
-}
-
-function initTheme() {
-  $("theme-btn").addEventListener("click", cycleTheme);
-  sysLight.addEventListener("change", () => { if (theme === "auto") applyTheme(); });
-  applyTheme();
-}
-
-/* ---------- gate ---------- */
-async function tryToken(t) {
-  const r = await fetch(`/api/ping?token=${encodeURIComponent(t)}`);
-  return r.ok;
-}
-
-function showGate(msg = "") {
-  $("gate").classList.add("show");
-  $("gate-err").textContent = msg;
-}
-
-$("gate-go").addEventListener("click", async () => {
-  const t = $("gate-token").value.trim();
-  if (!t) return;
-  if (await tryToken(t)) {
-    token = t;
-    localStorage.setItem("app_token", t);
-    $("gate").classList.remove("show");
-    await initAccounts();
-    connect();
-    initExec();
-    initCssControls();
-  } else {
-    $("gate-err").textContent = "Token recusado.";
-  }
-});
-
-/* ---------- websocket ---------- */
-function setConn(cls, txt) {
-  const el = $("conn");
-  el.className = "conn " + cls;
-  $("conn-txt").textContent = txt;
-}
-
-function connect() {
-  const proto = location.protocol === "https:" ? "wss" : "ws";
-  const acc = accId ? `&account=${encodeURIComponent(accId)}` : "";
-  ws = new WebSocket(`${proto}://${location.host}/ws?token=${encodeURIComponent(token)}${acc}`);
-  setConn("", "conectando…");
-
-  ws.onopen = () => { retryMs = 1000; setConn("ok", "ao vivo"); };
-  ws.onmessage = (ev) => {
-    last = JSON.parse(ev.data);
-    scheduleRender();   // coalesce: no máx. 1 render/s (o WS chega ~1-3x/s)
-  };
-  ws.onclose = (ev) => {
-    if (ev.code === 4401) { showGate("Sessão expirada — cole o token de novo."); return; }
-    setConn("err", "reconectando…");
-    setTimeout(connect, retryMs);
-    retryMs = Math.min(retryMs * 1.7, 15000);
-  };
-  ws.onerror = () => ws.close();
-}
-
-/* ---------- helpers ---------- */
-const fmt = (v, d = 2) => (v == null ? "—" : Number(v).toLocaleString("pt-BR", { minimumFractionDigits: d, maximumFractionDigits: d }));
-const signed = (v, d = 2) => (v > 0 ? "+" : "") + fmt(v, d);
-const cls = (v) => (v > 0 ? "up" : v < 0 ? "dn" : "");
-/* P&L em dinheiro: ganho continua verde; LOSS vira NEUTRO (cinza), não vermelho */
-const clsPnl = (v) => (v > 0 ? "up" : v < 0 ? "loss" : "");
-/* Fuso de CUIABÁ (UTC-4, sem horário de verão). Timestamps do MT5 vêm no
-   horário do servidor/broker; srvShift = ts - ts_local (do próprio payload)
-   converte servidor→Cuiabá sem chutar e à prova do DST do broker.
-   dSrv: timestamp do MT5 → Cuiabá | dReal: epoch real (backend) → Cuiabá. */
-const CUIABA_OFF = -4 * 3600;
-let srvShift = 7 * 3600;
-const p2 = (v) => String(v).padStart(2, "0");
-const dSrv = (ts) => new Date((ts - srvShift) * 1000);
-// dia OPERACIONAL = data crua do servidor/broker (onde o candle D1 vira e o
-// mercado fecha/abre) — usado nos separadores do gráfico, como no MT5.
-const dOp = (ts) => new Date(ts * 1000);
-const dReal = (ts) => new Date((ts + CUIABA_OFF) * 1000);
-const hmSrv = (ts) => `${p2(dSrv(ts).getUTCHours())}:${p2(dSrv(ts).getUTCMinutes())}`;
-const hmReal = (ts) => `${p2(dReal(ts).getUTCHours())}:${p2(dReal(ts).getUTCMinutes())}`;
-
-function metaLine(src, label) {
-  if (!src || !src.ok) return `<span class="stale">${label}: sem dados</span>`;
-  const age = src.age_s == null ? "" : ` · ${Math.round(src.age_s)}s atrás`;
-  return src.stale
-    ? `<span class="stale">${label}: DESATUALIZADO${age}</span>`
-    : `${label} ao vivo${age}`;
-}
-
-function tfTabs(el, tfs, current, onPick) {
-  el.innerHTML = "";
-  tfs.forEach((tf) => {
-    const b = document.createElement("button");
-    b.textContent = tf;
-    if (tf === current) b.classList.add("on");
-    b.onclick = () => onPick(tf);
-    el.appendChild(b);
-  });
-}
-
-/* ---------- render: conta ---------- */
 function renderAccount(acc) {
   if (!acc || !acc.connected || !acc.account) {
     $("acc-server").textContent = "offline";
@@ -833,67 +689,6 @@ function renderATR(src) {
       </tr>`;
   }).join("");
 }
-
-/* ---------- render raiz ---------- */
-/* Cada painel só é redesenhado quando O DADO DELE muda — o WS chega ~1x/s
-   (tick do equity) mas não reconstruímos o gráfico de 500 barras nem a tabela
-   de métricas à toa. sig do CSS é por CONTEÚDO (barra fechada + controles),
-   não pelo ts do export (que muda a cada 2s sem a plotagem mudar). */
-let rendered = {};
-const last1 = (a) => (a && a.length ? a[a.length - 1] : 0);
-const rvals = (o) => (o ? Object.keys(o).map((k) => Math.round((o[k] || 0) * 100) / 100) : null);
-
-// throttle: agrupa as mensagens do WS num render por segundo (calmo, mas fresco)
-let renderTimer = null, lastRenderMs = 0;
-const RENDER_MIN_MS = 1000;
-function scheduleRender() {
-  if (renderTimer) return;
-  const wait = Math.max(0, RENDER_MIN_MS - (performance.now() - lastRenderMs));
-  renderTimer = setTimeout(() => {
-    renderTimer = null;
-    lastRenderMs = performance.now();
-    render(last);
-  }, wait);
-}
-
-function render(payload) {
-  if (!payload) return;
-  const s = payload.state && payload.state.sources ? payload.state.sources : {};
-  // deslocamento servidor→Cuiabá do próprio payload (à prova de DST do broker)
-  for (const k of ["css", "ifm", "atr"]) {
-    const d = s[k] && s[k].data;
-    if (d && d.ts && d.ts_local) { srvShift = d.ts - d.ts_local; break; }
-  }
-  const acc = payload.account || {}, day = payload.day || {};
-  const cd = s.css && s.css.data;
-  const cb = cd && cd.tfs && (cd.tfs.find((t) => t.tf === cssTf) || cd.tfs[0]);
-  const ad = s.atr && s.atr.data;
-
-  const sig = {
-    acc: JSON.stringify([acc.connected, acc.account,
-      (acc.positions || []).map((p) => [p.ticket, p.price_current, p.profit, p.sl, p.tp])]),
-    day: JSON.stringify([day.date, day.closed_total, day.baskets_open, day.baskets_closed,
-      (day.equity_curve || []).length, last1(day.equity_curve)]),
-    // cssInlineW: largura do card entra no sig pra o gráfico ser redesenhado
-    // quando a janela do desktop muda de tamanho (troca de 1 pra 2 colunas)
-    css: JSON.stringify([cssTf, cssShiftPx, cssPxPerBar, s.css && s.css.stale, cssInlineW(),
-      rvals(cb && cb.vals), cb && cb.hist && last1(cb.hist.t), cd && cd.box, cd && cd.scale_max,
-      cssFs, cssFsRotate, cssFs ? window.innerWidth + "x" + window.innerHeight : 0,
-      cssFs ? [...cssFsHidden].join(",") : "", cssCursorOn, cssReplayTime,
-      cssFs ? cssFsPanelMin : 0]),
-    ifm: JSON.stringify([s.ifm && s.ifm.data && s.ifm.data.ts, ifmTf, metTf]),
-    // conteúdo VISÍVEL do ATR (só redesenha quando muda uma célula, não a cada export)
-    atr: JSON.stringify([s.atr && s.atr.stale, ad && ad.tf, (ad && ad.rows || []).map((r) =>
-      r.ok ? `${r.sym}:${(r.orc || 0).toFixed(2)}:${(r.andou || 0).toFixed(2)}:${(r.saldo || 0).toFixed(2)}:${(r.net || 0).toFixed(2)}:${Math.round(r.pips || 0)}:${r.status}` : `${r.sym}:nd`)]),
-  };
-
-  if (sig.acc !== rendered.acc) { renderAccount(acc); rendered.acc = sig.acc; }
-  if (sig.day !== rendered.day) { renderDay(day); rendered.day = sig.day; }
-  if (sig.css !== rendered.css) { renderCSS(s.css); rendered.css = sig.css; }
-  if (sig.ifm !== rendered.ifm) { renderIFM(s.ifm); rendered.ifm = sig.ifm; }
-  if (sig.atr !== rendered.atr) { renderATR(s.atr); rendered.atr = sig.atr; }
-}
-
 /* ---------- execução (fase 3): dry-run -> confirmação -> execute ---------- */
 const ex = {
   ccy: "NZD", dir: "sell", rr: 2, risk: 1, tf: "D1",
@@ -905,52 +700,6 @@ const ex = {
   useSl: true,          // false = ordens SEM stop loss (perda ilimitada)
   plan: null, kill: false, enabled: false,
 };
-
-async function api(path, body) {
-  const acc = accId ? `&account=${encodeURIComponent(accId)}` : "";
-  const r = await fetch(`${path}?token=${encodeURIComponent(token)}${acc}`, body ? {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ account: accId, ...body }),
-  } : undefined);
-  return r.json();
-}
-
-/* ---------- seletor de conta (multi-conta) ---------- */
-async function initAccounts() {
-  try {
-    accounts = (await api("/api/accounts")).accounts || [];
-  } catch (e) { accounts = []; }
-  const sel = $("acc-select");
-  if (accounts.length <= 1) {
-    sel.hidden = true;
-    accId = accounts[0] ? accounts[0].id : "";
-    return;
-  }
-  if (!accounts.some((a) => a.id === accId)) accId = accounts[0].id;
-  localStorage.setItem("acc_id", accId);
-  sel.innerHTML = "";
-  for (const a of accounts) {
-    const o = document.createElement("option");
-    o.value = a.id; o.textContent = a.label; if (a.id === accId) o.selected = true;
-    sel.appendChild(o);
-  }
-  sel.hidden = false;
-  sel.onchange = () => switchAccount(sel.value);
-}
-
-function switchAccount(id) {
-  if (id === accId) return;
-  accId = id;
-  localStorage.setItem("acc_id", id);
-  rendered = {};                       // limpa cache: tudo redesenha na conta nova
-  last = null;
-  ex.plan = null;
-  if ($("exec-plan")) $("exec-plan").innerHTML = "";
-  if (ws) { ws.onclose = null; try { ws.close(); } catch (e) {} }
-  connect();
-  initExec();                          // status de execução da conta nova
-}
-
 
 function pickerRow(el, label, opts, get, set, fmtOpt = (o) => o) {
   const html = `<label>${label}</label>` + opts.map((o) =>
@@ -1172,14 +921,74 @@ async function initExec() {
   } catch (e) { /* backend antigo */ }
 }
 
-/* ---------- boot ---------- */
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
-// redimensionar a janela muda a largura da coluna: o `sig` do CSS já carrega
-// essa largura, então basta pedir um render (throttled) pra o gráfico refazer
-window.addEventListener("resize", scheduleRender);
+/* ---------- registro das páginas ----------
+   O diffing por painel que morava no render() raiz vem pra cá, partido em
+   dois: cada aba calcula só o sig do que ela mostra. Cada painel continua
+   sendo redesenhado apenas quando O DADO DELE muda — o WS chega ~1x/s (tick
+   do equity) mas não refazemos o gráfico de 500 barras nem a tabela de
+   métricas à toa. O sig do CSS é por CONTEÚDO (barra fechada + controles),
+   não pelo ts do export (que muda a cada 2s sem a plotagem mudar). */
+let rendered = {};
+const last1 = (a) => (a && a.length ? a[a.length - 1] : 0);
+const rvals = (o) => (o ? Object.keys(o).map((k) => Math.round((o[k] || 0) * 100) / 100) : null);
 
-(async () => {
-  initTheme();   // antes do gate: vale também na tela do token
-  if (token && (await tryToken(token).catch(() => false))) { await initAccounts(); connect(); initExec(); initCssControls(); }
-  else showGate();
-})();
+/* ícones da barra de abas: SVG inline, traço em currentColor (segue o tema) */
+const svgIcon = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+
+PAGES.trade = {
+  label: "Trade",
+  icon: svgIcon(`<path d="M3 17l5-6 4 3 5-8 4 4"/><path d="M3 21h18"/>`),
+
+  mount() { initExec(); },
+
+  reset() {
+    rendered = {};
+    ex.plan = null;
+    if ($("exec-plan")) $("exec-plan").innerHTML = "";
+    initExec();                        // status de execução da conta nova
+  },
+
+  update(payload) {
+    const acc = payload.account || {}, day = payload.day || {};
+    const sig = {
+      acc: JSON.stringify([acc.connected, acc.account,
+        (acc.positions || []).map((p) => [p.ticket, p.price_current, p.profit, p.sl, p.tp])]),
+      day: JSON.stringify([day.date, day.closed_total, day.baskets_open, day.baskets_closed,
+        (day.equity_curve || []).length, last1(day.equity_curve)]),
+    };
+    if (sig.acc !== rendered.acc) { renderAccount(acc); rendered.acc = sig.acc; }
+    if (sig.day !== rendered.day) { renderDay(day); rendered.day = sig.day; }
+  },
+};
+
+PAGES.analise = {
+  label: "Análise",
+  icon: svgIcon(`<path d="M4 20V9M9 20V4M14 20v-8M19 20v-5"/>`),
+
+  mount() { initCssControls(); },
+
+  reset() { rendered = {}; },
+
+  update(payload) {
+    const s = (payload.state && payload.state.sources) || {};
+    const cd = s.css && s.css.data;
+    const cb = cd && cd.tfs && (cd.tfs.find((t) => t.tf === cssTf) || cd.tfs[0]);
+    const ad = s.atr && s.atr.data;
+    const sig = {
+      // cssInlineW: largura do card entra no sig pra o gráfico ser redesenhado
+      // quando a janela do desktop muda de tamanho (troca de 1 pra 2 colunas)
+      css: JSON.stringify([cssTf, cssShiftPx, cssPxPerBar, s.css && s.css.stale, cssInlineW(),
+        rvals(cb && cb.vals), cb && cb.hist && last1(cb.hist.t), cd && cd.box, cd && cd.scale_max,
+        cssFs, cssFsRotate, cssFs ? window.innerWidth + "x" + window.innerHeight : 0,
+        cssFs ? [...cssFsHidden].join(",") : "", cssCursorOn, cssReplayTime,
+        cssFs ? cssFsPanelMin : 0]),
+      ifm: JSON.stringify([s.ifm && s.ifm.data && s.ifm.data.ts, ifmTf, metTf]),
+      // conteúdo VISÍVEL do ATR (só redesenha quando muda uma célula, não a cada export)
+      atr: JSON.stringify([s.atr && s.atr.stale, ad && ad.tf, (ad && ad.rows || []).map((r) =>
+        r.ok ? `${r.sym}:${(r.orc || 0).toFixed(2)}:${(r.andou || 0).toFixed(2)}:${(r.saldo || 0).toFixed(2)}:${(r.net || 0).toFixed(2)}:${Math.round(r.pips || 0)}:${r.status}` : `${r.sym}:nd`)]),
+    };
+    if (sig.css !== rendered.css) { renderCSS(s.css); rendered.css = sig.css; }
+    if (sig.ifm !== rendered.ifm) { renderIFM(s.ifm); rendered.ifm = sig.ifm; }
+    if (sig.atr !== rendered.atr) { renderATR(s.atr); rendered.atr = sig.atr; }
+  },
+};
