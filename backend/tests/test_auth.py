@@ -13,12 +13,12 @@ def client(monkeypatch):
     return TestClient(app)
 
 
-@pytest.mark.parametrize("rota", ["/api/state", "/api/account", "/api/day", "/api/ping"])
+@pytest.mark.parametrize("rota", ["/api/state", "/api/account", "/api/day", "/api/history", "/api/ping"])
 def test_sem_token_401(client, rota):
     assert client.get(rota).status_code == 401
 
 
-@pytest.mark.parametrize("rota", ["/api/state", "/api/account", "/api/day", "/api/ping"])
+@pytest.mark.parametrize("rota", ["/api/state", "/api/account", "/api/day", "/api/history", "/api/ping"])
 def test_token_errado_401(client, rota):
     assert client.get(rota, params={"token": "errado"}).status_code == 401
 

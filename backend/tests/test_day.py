@@ -106,3 +106,30 @@ def test_api_day_mock(monkeypatch):
     assert j["baskets_open"][0]["ccy"] == "EUR"
     assert j["baskets_closed"][0] == {"ccy": "USD", "dir": "sell", "pnl": 34.8, "pairs": 3}
     assert len(j["equity_curve"]) >= 2
+
+
+def test_dia_separa_custo_avulso_do_resultado(monkeypatch):
+    """O total dos fechados continua batendo com as linhas da tela; o custo
+    avulso vira linha própria, e o líquido é a soma dos dois.
+
+    Antes o custo avulso simplesmente não existia — o exporter descartava o
+    deal (sem símbolo, tipo != BUY/SELL) e o dia parecia melhor do que foi.
+    """
+    monkeypatch.setattr(settings, "api_token", "tok-teste")
+    monkeypatch.setattr(settings, "mock", True)
+    j = TestClient(app).get("/api/day", params={"token": "tok-teste"}).json()
+    assert j["closed_total"] == pytest.approx(27.2)
+    # -4,20 do deal avulso + 3 x -0,30 da abertura das posições ainda abertas
+    assert j["costs_total"] == pytest.approx(-5.1)
+    assert j["net_total"] == pytest.approx(22.1)
+    assert j["net_total"] == pytest.approx(j["closed_total"] + j["costs_total"])
+    assert {c["kind"] for c in j["costs"]} == {"commission", "open"}
+
+
+def test_conta_sem_custo_avulso_fica_com_lista_vazia(monkeypatch):
+    """Corretora que lança a comissão dentro do próprio deal do trade: não há
+    avulso, e a linha extra não deve aparecer na tela."""
+    monkeypatch.setattr(settings, "mock", False)
+    d = day.read_day({"positions": [], "closed_today": [], "costs_today": []}, "x")
+    assert d["costs"] == [] and d["costs_total"] == 0.0
+    assert d["net_total"] == d["closed_total"] == 0.0

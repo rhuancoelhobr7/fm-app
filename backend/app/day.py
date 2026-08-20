@@ -170,6 +170,42 @@ def _mock_closed(account_id: str | None = None) -> list[dict[str, Any]]:
     ]
 
 
+def _mock_costs(account_id: str | None = None) -> list[dict[str, Any]]:
+    if account_id == "demo2":
+        return []
+    base = int(datetime.now().replace(hour=6, minute=0, second=0, microsecond=0).timestamp())
+    tarde = int(datetime.now().replace(hour=17, minute=0, second=0, microsecond=0).timestamp())
+    return [
+        # comissão de abertura das 3 posições que continuam abertas
+        {"ticket": 1029, "kind": "open", "symbol": "EURUSD", "amount": -0.30, "time": base},
+        {"ticket": 1030, "kind": "open", "symbol": "EURJPY", "amount": -0.30, "time": base + 100},
+        {"ticket": 1031, "kind": "open", "symbol": "EURGBP", "amount": -0.30, "time": base + 200},
+        # comissão que a corretora lançou como deal próprio
+        {"ticket": 1028, "kind": "commission", "symbol": "", "amount": -4.20, "time": tarde},
+    ]
+
+
+def _costs_today(account: dict[str, Any], account_id: str = "main") -> list[dict[str, Any]]:
+    """Custo de hoje que o `closed_today` não conta. Dois casos:
+
+    1. comissão/swap/taxa lançada pela corretora como deal PRÓPRIO, sem
+       símbolo nem posição;
+    2. a comissão de ABERTURA de posição que ainda está aberta (`kind="open"`)
+       — ela sai do saldo na hora de abrir, e o `closed_today` só olha deal de
+       saída.
+
+    Nenhum dos dois é trade (por isso lista separada, e não linha falsa entre
+    os fechados), mas os dois saíram do saldo. Sem eles o dia parece melhor do
+    que foi — o erro que a §4 do ECOSSISTEMA.md existe para matar.
+
+    Só chega aqui via serviço AccountExport; pela lib MetaTrader5 (Windows) o
+    caminho ainda é o antigo e a lista vem vazia.
+    """
+    if settings.mock:
+        return _mock_costs(account_id)
+    return account.get("costs_today") or []
+
+
 def _closed_today(account: dict[str, Any], account_id: str = "main") -> list[dict[str, Any]]:
     if settings.mock:
         return _mock_closed(account_id)
@@ -211,12 +247,20 @@ def _closed_today(account: dict[str, Any], account_id: str = "main") -> list[dic
 def read_day(account: dict[str, Any], account_id: str = "main") -> dict[str, Any]:
     """Monta o bloco `day` a partir da conta já lida (evita 2ª ida ao MT5)."""
     closed = _closed_today(account, account_id)
+    costs = _costs_today(account, account_id)
     positions = account.get("positions") or []
     st = _eq_load_once(account_id)
+    closed_total = round(sum(d["profit"] for d in closed), 2)
+    costs_total = round(sum(c["amount"] for c in costs), 2)
     return {
         "date": _today(),
         "closed": closed,
-        "closed_total": round(sum(d["profit"] for d in closed), 2),
+        # total dos TRADES: continua batendo com as linhas que aparecem na tela
+        "closed_total": closed_total,
+        "costs": costs,
+        "costs_total": costs_total,
+        # o que a mesa conta: trades + custo avulso
+        "net_total": round(closed_total + costs_total, 2),
         "baskets_open": group_baskets(positions),
         "baskets_closed": group_baskets(closed),
         "equity_curve": _mock_curve(account_id) if settings.mock else list(st["points"]),

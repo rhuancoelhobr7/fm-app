@@ -5,6 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import pytest                                   # noqa: E402  (depois do sys.path)
+from pydantic_core import PydanticUndefined     # noqa: E402
 
 from app import config                          # noqa: E402
 
@@ -20,3 +21,17 @@ def _sem_accounts_json(tmp_path, monkeypatch):
     um específico aponta o `_ACCOUNTS_FILE` na hora.
     """
     monkeypatch.setattr(config, "_ACCOUNTS_FILE", tmp_path / "accounts-que-nao-existe.json")
+
+
+@pytest.fixture(autouse=True)
+def _sem_env(monkeypatch):
+    """A suíte também não pode depender do `backend/.env` da máquina.
+
+    O README manda criar um `.env` com `MOCK=1` para desenvolver — e aí a
+    suíte inteira rodava em modo mock sem pedir, quebrando 16 casos que
+    esperam o caminho real. Cada teste começa nos defaults do `Settings`;
+    quem precisa de mock (ou de token) liga por monkeypatch, como já faz.
+    """
+    for nome, campo in type(config.settings).model_fields.items():
+        if campo.default is not PydanticUndefined:
+            monkeypatch.setattr(config.settings, nome, campo.default, raising=False)

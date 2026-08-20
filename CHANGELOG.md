@@ -20,6 +20,33 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
   request).
 
 ### Adicionado
+- **Histórico e o líquido** (fase B do `ECOSSISTEMA.md`): o app enxergava só o
+  dia corrente. Agora o `AccountExport` escreve também `history_state.json` —
+  **todo** tipo de deal (não só compra/venda), com entrada **e** saída,
+  `position_id`, e as quatro pontas do dinheiro (profit, comissão, swap, taxa)
+  cruas e separadas. Janela **ilimitada** por padrão, e o arquivo só é
+  regravado quando a história muda (dirty check por total + último ticket),
+  então histórico parado não custa escrita nenhuma.
+- **`backend/app/history.py`**: deals viram **trades** pareados por posição,
+  com `gross`/`cost`/`net` separados, duração e pips. Três baldes e todo deal
+  cai em um: trades, `cash` (depósito/saque — mexem no saldo sem ser
+  resultado) e `loose` (custo avulso). Rota `GET /api/history` com recorte por
+  período. Tipo de deal que o app não conhece continua **somando no dinheiro**,
+  senão a conferência abaixo acusaria uma diferença que é nossa.
+- **Conferência do saldo**: a soma de todo deal tem que dar o saldo da conta
+  (com histórico completo o depósito inicial é um deal, então não precisa de
+  "saldo inicial"). Quando não fecha, tem cobrança que o app não está lendo —
+  e a tela vai dizer isso em vez de mostrar estatística errada com confiança.
+
+### Corrigido
+- **O painel Dia subestimava o custo.** O `ClosedTodayJson` descartava deal sem
+  símbolo e deal que não é BUY/SELL — que é exatamente como várias corretoras
+  lançam comissão e swap. Se a sua faz assim, o total do dia estava otimista
+  desde sempre. Agora esses lançamentos vêm em `costs_today` e o painel mostra
+  **Custos avulsos** e **Líquido do dia** abaixo dos fechados; `closed_total`
+  segue sendo só os trades, pra continuar batendo com as linhas da tela.
+
+### Adicionado
 - **App com abas** (fase A do `ECOSSISTEMA.md`): o one-page virou **Trade**
   (conta, dia, execução) e **Análise** (CSS, IFM, ATR), com barra de abas fixa
   embaixo no celular e uma linha sob a topbar no desktop. Rotas por hash
