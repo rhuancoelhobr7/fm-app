@@ -20,6 +20,13 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
   request).
 
 ### Adicionado
+- **Projeto do ecossistema** (`docs/ECOSSISTEMA.md`): o plano de virar o
+  one-page em app com abas — Trade, Análise, **Reports** (estatística
+  histórica) e **Metas** (desafios de mesa proprietária), mais Diário e
+  Config. Define o roteador por hash, a quebra do `app.js`, o
+  `history_state.json` novo do `AccountExport`, os módulos `history`/
+  `reports`/`goals`/`journal` do backend e a ordem de entrega em 5 fases.
+  Ainda é só projeto: nenhum código de feature entrou.
 - **Cada coluna rola sozinha no desktop**: a roda do mouse sobre os
   indicadores move só os indicadores; sobre conta/dia/execução, só aquela
   coluna. A página em si deixa de rolar (o cabeçalho fica sempre visível) e

@@ -4,6 +4,10 @@ Leia este arquivo **antes** de sair procurando código — ele diz onde está ca
 coisa e onde mexer para cada tipo de tarefa, sem varrer o repo. O contrato dos
 JSONs (formato exato) e as regras invioláveis estão no `CLAUDE.md`.
 
+> **A caminho:** `docs/ECOSSISTEMA.md` projeta a virada para app com abas
+> (Trade · Análise · Reports · Metas · Diário · Config). Enquanto não estiver
+> implementado, este arquivo descreve o app one-page atual.
+
 ## Fluxo de dados (uma passada)
 
 ```
