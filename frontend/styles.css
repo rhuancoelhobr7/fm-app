@@ -653,3 +653,111 @@ tr.met-al-late td { background: var(--met-al-late); }
 .rp-side i { font-style: normal; font-size: 10px; }
 .rp-side b { font-family: var(--mono); font-size: 12.5px; }
 .rp-side em { font-style: normal; color: var(--mut); font-size: 10.5px; }
+
+/* ===== Metas (fase D) ===== */
+
+/* Lista de desafios: cartões clicáveis. Cada um responde de longe "estou
+   perto?" (barra) e "estou em perigo?" (pill de status). */
+.mt-cards {
+  display: grid; gap: 8px; margin-bottom: 4px;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+}
+.mt-card {
+  display: flex; flex-direction: column; gap: 6px; text-align: left;
+  background: var(--card); border: 1px solid var(--line); border-radius: 11px;
+  padding: 11px 13px; color: var(--text); font: inherit; cursor: pointer;
+}
+.mt-card:hover { border-color: var(--line-2); }
+.mt-card.on { border-color: var(--accent); background: var(--ctrl); }
+.mt-c-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.mt-c-top b { font-size: 13.5px; font-weight: 600; }
+.mt-c-sub { font-size: 11px; color: var(--mut); font-family: var(--mono); }
+.mt-c-foot { display: flex; gap: 10px; font-size: 11px; color: var(--dim); font-family: var(--mono); }
+.mt-c-foot em { font-style: normal; }
+.mt-bar { display: block; height: 5px; border-radius: 3px; background: var(--ctrl); overflow: hidden; }
+.mt-bar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
+.mt-bar i.up { background: var(--up); }
+.mt-bar i.warn { background: var(--warn); }
+.mt-bar i.dn { background: var(--dn); }
+
+.mt-pill {
+  font-size: 9.5px; text-transform: uppercase; letter-spacing: .05em; font-weight: 600;
+  padding: 2px 7px; border-radius: 999px; background: var(--ctrl); color: var(--dim);
+  white-space: nowrap;
+}
+.mt-pill.up { background: var(--tint-up); color: var(--up); }
+.mt-pill.warn { background: var(--tint-warn); color: var(--warn); }
+.mt-pill.dn { background: var(--tint-dn); color: var(--dn); }
+
+/* A faixa "hoje": o que eu olho antes de abrir posição. */
+.mt-today {
+  display: grid; gap: 1px; background: var(--line);
+  border: 1px solid var(--line); border-radius: 11px; overflow: hidden;
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+}
+.mt-cel { background: var(--card); padding: 10px 12px; display: flex; flex-direction: column; gap: 3px; }
+.mt-cel label { font-size: 9.5px; text-transform: uppercase; letter-spacing: .07em; color: var(--mut); }
+.mt-cel b {
+  font-family: var(--mono); font-size: 17px; font-variant-numeric: tabular-nums;
+  letter-spacing: -.02em;
+}
+.mt-cel b.warn { color: var(--warn); }
+.mt-cel b.dn { color: var(--dn); }
+.mt-cel span { font-size: 10px; color: var(--mut); line-height: 1.35; }
+
+.mt-banner {
+  margin-top: 10px; border-radius: 10px; padding: 10px 12px;
+  background: var(--ctrl); border: 1px solid var(--line);
+  font-size: 12.5px; line-height: 1.5; color: var(--dim);
+}
+.mt-banner b { color: var(--text); }
+.mt-banner.up { background: var(--tint-up); border-color: var(--up); color: var(--up); }
+.mt-banner.up b { color: var(--up); }
+.mt-banner.dim { color: var(--mut); }
+
+/* Checklist: uma linha por regra, com quanto falta em número. */
+.mt-checks { display: flex; flex-direction: column; gap: 1px; }
+.mt-check {
+  display: grid; grid-template-columns: 18px 1fr auto; gap: 8px; align-items: baseline;
+  padding: 7px 0; border-bottom: 1px solid var(--line);
+}
+.mt-check:last-child { border-bottom: none; }
+.mt-check i { font-style: normal; color: var(--mut); font-size: 12px; }
+.mt-check.ok i { color: var(--up); }
+.mt-ck-lab { font-size: 12.5px; color: var(--text); }
+.mt-ck-val {
+  font-family: var(--mono); font-size: 12px; font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.mt-ck-val em { font-style: normal; color: var(--mut); }
+.mt-ck-note { grid-column: 2 / -1; font-size: 11px; color: var(--warn); }
+.mt-man { font-style: normal; font-size: 9px; color: var(--mut); }
+
+.mt-acts, .mt-f-acts { display: flex; gap: 8px; margin-top: 14px; }
+
+/* Formulário */
+.mt-form { display: flex; flex-direction: column; gap: 4px; }
+.mt-f-head { display: flex; align-items: center; justify-content: space-between; }
+.mt-f-head h3 { font-size: 14px; margin: 0; font-weight: 600; }
+.mt-f-h {
+  font-size: 10px; text-transform: uppercase; letter-spacing: .08em;
+  color: var(--mut); font-weight: 600; margin: 16px 0 2px;
+}
+.mt-grid {
+  display: grid; gap: 9px;
+  grid-template-columns: repeat(auto-fit, minmax(148px, 1fr));
+}
+.mt-f { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.mt-f.wide { grid-column: 1 / -1; }
+.mt-f > span { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--mut); }
+.mt-f input, .mt-f select {
+  background: var(--bg); border: 1px solid var(--line); border-radius: 8px;
+  padding: 7px 9px; color: var(--text); font: inherit; font-size: 13px;
+  font-family: var(--mono); font-variant-numeric: tabular-nums; min-width: 0; width: 100%;
+}
+.mt-f input:focus, .mt-f select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.mt-f em { font-style: normal; font-size: 10px; color: var(--mut); line-height: 1.35; }
+.mt-primary {
+  background: var(--accent); color: var(--on-accent); border: none; border-radius: 9px;
+  padding: 9px 18px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+}

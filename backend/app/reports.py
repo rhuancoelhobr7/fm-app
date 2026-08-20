@@ -45,7 +45,7 @@ def _dt(ts: float, tz_offset: int) -> datetime:
     return datetime.fromtimestamp(ts + tz_offset, tz=timezone.utc)
 
 
-def _day_key(ts: float, tz_offset: int) -> str:
+def day_key(ts: float, tz_offset: int) -> str:
     return _dt(ts, tz_offset).strftime("%Y-%m-%d")
 
 
@@ -199,7 +199,7 @@ def by_day(trades: list[dict[str, Any]], loose: list[dict[str, Any]],
     for t in trades:
         if t.get("open"):
             continue
-        d = bucket(_day_key(_t_ref(t), tz_offset))
+        d = bucket(day_key(_t_ref(t), tz_offset))
         d["trades"] += 1
         d["gross"] += t["gross"]
         d["cost"] += t["cost"]
@@ -216,7 +216,7 @@ def by_day(trades: list[dict[str, Any]], loose: list[dict[str, Any]],
             d["symbols"].add(t["symbol"])
 
     for x in loose:
-        d = bucket(_day_key(x.get("time") or 0, tz_offset))
+        d = bucket(day_key(x.get("time") or 0, tz_offset))
         d["loose"] += x.get("amount") or 0.0
         d["net"] += x.get("amount") or 0.0
         d["cost"] += x.get("amount") or 0.0
@@ -252,7 +252,7 @@ def by_basket(trades: list[dict[str, Any]], tz_offset: int) -> list[dict[str, An
     for t in trades:
         if t.get("open"):
             continue
-        por_dia.setdefault(_day_key(_t_ref(t), tz_offset), []).append(
+        por_dia.setdefault(day_key(_t_ref(t), tz_offset), []).append(
             {"symbol": t["symbol"], "type": t["type"], "profit": t["net"]})
 
     agg: dict[tuple[str, str], dict[str, Any]] = {}

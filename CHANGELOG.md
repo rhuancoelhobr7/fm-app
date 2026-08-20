@@ -20,6 +20,29 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
   request).
 
 ### Adicionado
+- **Aba Metas** (fase D do `ECOSSISTEMA.md`): cadastre o desafio da mesa com as
+  regras dela e o app passa a dizer **o que fazer hoje** — meta do dia, teto do
+  dia, stop sugerido, folga do drawdown diário e total, quantos dias faltam e a
+  data provável do saque. Com os números reais do histórico, não digitados.
+  - **Regra é dado, não código**: mesa nova é um formulário. Vem com presets
+    (Upcomers Oracle, dois passos 8%/5%, conta financiada com trailing,
+    em branco) que preenchem os campos e continuam editáveis.
+  - **O teto do dia** é o número que evita o erro clássico: o dia bom demais
+    que empurra o saque para longe. E ele é *alcançável* — o limite da regra é
+    aberto, então o app devolve o maior centavo que ainda passa, em vez de um
+    valor que reprova justamente quando você o acerta.
+  - **`min_trading_days` e `1/consistência` são independentes.** Na Oracle os
+    dois dão 5 por coincidência, e o tracker original usava a mesma constante
+    nas duas contas — uma mesa com 10 dias mínimos e limite de 25% daria
+    resposta errada.
+  - **Drawdown com três bases**: estático, trailing e trailing no fim do dia.
+    No trailing o piso sobe com o pico e nunca desce, então **um dia bom aperta
+    a folga do dia seguinte** — a tela mostra o piso em dinheiro. A folga do
+    dia já inclui o flutuante das posições abertas, porque a mesa mede equity
+    e não espera você fechar.
+  - **Progresso conta regras cumpridas, não lucro**: dobrar o alvo com dias
+    válidos faltando mostrava 100% na primeira versão, e não libera saque
+    nenhum.
 - **Aba Reports** (fase C do `ECOSSISTEMA.md`): a estatística do que já foi
   operado, com seletor de período (7d · 30d · 90d · 1a · tudo). Onze números no
   topo (líquido, acerto, profit factor, expectativa, média de ganho e perda,

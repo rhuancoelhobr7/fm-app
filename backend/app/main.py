@@ -6,6 +6,7 @@ Rotas:
   GET  /api/day      fechados de hoje, cestas por moeda, equity intraday
   GET  /api/history  trades do histórico (bruto/custo/líquido) + conferência
   GET  /api/reports  estatística agregada do período (KPIs, dia, cesta, par…)
+  /api/goals/*       desafios de mesa: cadastro, presets e avaliação
   WS   /ws           push de {state, account, day} a cada 2s
   GET  /             PWA estática (frontend/)
 
@@ -26,7 +27,7 @@ from fastapi.staticfiles import StaticFiles
 from .config import settings, get_accounts, resolve_account
 from .day import equity_sample, read_day
 from .history import read_history, reconcile, totals as history_totals
-from . import reports
+from . import goals, goals_presets, reports
 from .mt5_client import read_account
 from .state_reader import read_state
 from . import exec_bridge
@@ -166,6 +167,60 @@ async def api_reports(request: Request):
     out = reports.build(hist, since=since, tz_offset=tz_offset, balance=balance)
     return {**out, "account_id": acc_id, "range": rng, "balance": balance,
             "reconcile": reconcile(hist, balance)}
+
+
+# ---- fase D: metas (desafios de mesa) ----
+
+
+def _goal_state(ch: dict, request: Request) -> dict:
+    """Avalia UM desafio contra a conta que ele acompanha.
+
+    O desafio manda na conta (`account_id`), não a aba: um desafio da conta B
+    tem que continuar certo enquanto a tela mostra a conta A.
+    """
+    acc = resolve_account(ch.get("account_id") or None) or _acc_from(request)
+    acc_id = acc.id if acc else "main"
+    hist = read_history(acc.trade if acc else None, acc_id)
+    account = read_account(acc.trade if acc else None, acc_id)
+    tz = int(float(ch.get("tz_offset_h") or 0) * 3600)
+    dias = reports.by_day(hist.get("trades") or [], hist.get("loose") or [], tz)
+    hoje = reports.day_key(time.time(), tz)
+    out = goals.state(ch, dias, account, hoje)
+    out["account_id"] = acc_id
+    out["history_ok"] = bool(hist.get("ok"))
+    out["reconcile"] = reconcile(hist, (account.get("account") or {}).get("balance"))
+    return out
+
+
+@app.get("/api/goals")
+async def api_goals(request: Request):
+    _check_token(_token_from(request))
+    chs = goals.load()
+    return {"challenges": chs,
+            "states": [_goal_state(c, request) for c in chs if not c.get("archived")]}
+
+
+@app.get("/api/goals/presets")
+async def api_goals_presets(request: Request):
+    _check_token(_token_from(request))
+    return {"presets": goals_presets.PRESETS}
+
+
+@app.post("/api/goals")
+async def api_goals_save(request: Request):
+    _check_token(_token_from(request))
+    body = await request.json()
+    try:
+        ch = goals.upsert(body)
+    except (ValueError, TypeError) as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"ok": True, "challenge": ch, "state": _goal_state(ch, request)}
+
+
+@app.delete("/api/goals/{cid}")
+async def api_goals_delete(cid: str, request: Request):
+    _check_token(_token_from(request))
+    return {"ok": goals.delete(cid)}
 
 
 # ---- fase 3: execução (dry-run, kill switch, exposição, confirmação) ----
