@@ -89,12 +89,15 @@ backend/app/history.py             histórico: deals -> trades (bruto/custo/líq
 backend/app/reports.py             fase C: KPIs e agregações do período (dia, cesta, par, hora)
 backend/app/goals.py               fase D: motor de regras das mesas (dias que faltam, teto do dia)
 backend/app/goals_presets.py       presets de mesa (ponto de partida do formulário)
+backend/app/journal.py             fase E: notas por dia/trade + soma por etiqueta
 backend/app/main.py                rotas + WS + static
 backend/mock/                      estados de exemplo p/ dev
 frontend/core.js                   shell: token, WS, tema, contas, roteador de abas
 frontend/charts.js                 primitivas de gráfico (linha, barras, heatmap)
 frontend/reports.js                aba Reports: estatística do histórico
 frontend/metas.js                  aba Metas: desafios de mesa e as metas do dia
+frontend/diario.js                 aba Diário: notas por dia e o cruzamento por etiqueta
+frontend/config.js                 Config (fora da barra): diagnóstico, tema, token
 frontend/live.js                   páginas Trade e Análise (painéis + execução)
 frontend/charts.js                 primitivas de gráfico (linha, barras, heatmap)
 frontend/reports.js                aba Reports: estatística do histórico
@@ -177,8 +180,8 @@ Mudou um exporter? Atualizar TAMBÉM o mock correspondente e este contrato.
   (max_open_pairs_per_ccy + teto de risco%), confirmação no app.
   EXEC_ENABLED=0 no .env mantém só o dry-run. Exceção à regra 5: o
   backend ESCREVE em app_cmd/ (comandos); app_state/ segue só-leitura.
-- [x] **Ecossistema (`docs/ECOSSISTEMA.md`)**: o one-page virou app com abas.
-      A=shell, B=histórico+líquido, C=Reports, D=Metas. Falta E (Diário/Config).
+- [x] **Ecossistema (`docs/ECOSSISTEMA.md`)**: o one-page virou app com abas —
+      A=shell, B=histórico+líquido, C=Reports, D=Metas, E=Diário+Config.
 - [ ] **Fase 4 — Alertas**: regras (fora da box + IFM alinhado + orçamento OK)
   → web push (iOS ≥16.4 suporta push em PWA instalada).
 

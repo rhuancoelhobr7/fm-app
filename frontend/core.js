@@ -73,6 +73,7 @@ function showGate(msg = "") {
   $("gate").classList.add("show");
   $("gate-err").textContent = msg;
   $("tabbar").hidden = true;      /* sem token não há app: some a barra de abas */
+  $("cfg-btn").hidden = true;
 }
 
 $("gate-go").addEventListener("click", async () => {
@@ -236,7 +237,9 @@ function pageFromHash() {
   const h = (location.hash || "").replace(/^#\/?/, "");
   if (PAGES[h]) return h;
   const saved = localStorage.getItem("fm_page");
-  return PAGES[saved] ? saved : pageNames()[0];
+  if (PAGES[saved]) return saved;
+  /* abrir direto no Config seria estranho: o padrão é a primeira aba da barra */
+  return pageNames().find((n) => PAGES[n].tab !== false) || pageNames()[0];
 }
 
 function buildTabs() {
@@ -244,6 +247,10 @@ function buildTabs() {
   bar.innerHTML = "";
   for (const name of pageNames()) {
     const p = PAGES[name];
+    /* `tab: false` fica FORA da barra e continua sendo rota de verdade — é o
+       caso do Config, que mora na engrenagem da topbar. Cinco abas é o que
+       cabe no polegar; a sexta espremeria todas. */
+    if (p.tab === false) continue;
     const b = document.createElement("button");
     b.dataset.page = name;
     b.type = "button";
@@ -266,6 +273,10 @@ function goTo(name) {
   $("tabbar").querySelectorAll("button").forEach((b) => {
     b.classList.toggle("on", b.dataset.page === name);
   });
+  /* a engrenagem se acende quando a página dela está ativa: sem isso, o
+     Config seria a única tela sem nada indicando onde você está */
+  const eng = $("cfg-btn");
+  if (eng) eng.classList.toggle("on", !!(PAGES[name] && PAGES[name].tab === false));
   if (location.hash !== `#/${name}`) location.hash = `#/${name}`;
 
   const p = PAGES[name];
@@ -328,6 +339,7 @@ async function start() {
     for (const p of Object.values(PAGES)) if (p.mount) p.mount();
   }
   $("tabbar").hidden = false;
+  $("cfg-btn").hidden = false;
   connect();
 }
 

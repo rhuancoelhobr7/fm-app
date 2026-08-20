@@ -7,6 +7,8 @@ Rotas:
   GET  /api/history  trades do histórico (bruto/custo/líquido) + conferência
   GET  /api/reports  estatística agregada do período (KPIs, dia, cesta, par…)
   /api/goals/*       desafios de mesa: cadastro, presets e avaliação
+  /api/journal       notas por dia (e por trade) + soma por etiqueta
+  GET  /api/diag     diagnóstico: idade dos estados, papéis dos terminais, execução
   WS   /ws           push de {state, account, day} a cada 2s
   GET  /             PWA estática (frontend/)
 
@@ -27,7 +29,7 @@ from fastapi.staticfiles import StaticFiles
 from .config import settings, get_accounts, resolve_account
 from .day import equity_sample, read_day
 from .history import read_history, reconcile, totals as history_totals
-from . import goals, goals_presets, reports
+from . import goals, goals_presets, journal, reports
 from .mt5_client import read_account
 from .state_reader import read_state
 from . import exec_bridge
@@ -221,6 +223,91 @@ async def api_goals_save(request: Request):
 async def api_goals_delete(cid: str, request: Request):
     _check_token(_token_from(request))
     return {"ok": goals.delete(cid)}
+
+
+# ---- fase E: diário ----
+
+
+@app.get("/api/journal")
+async def api_journal(request: Request):
+    """Notas + as linhas de dia do período, já casadas.
+
+    A soma por etiqueta vem junto: é o cruzamento que dá sentido ao diário
+    ("quanto rendem os dias marcados `apressado`"), e fazer isso no front
+    exigiria o histórico inteiro na mão do navegador.
+    """
+    _check_token(_token_from(request))
+    acc = _acc_from(request)
+    acc_id = acc.id if acc else "main"
+    hist = read_history(acc.trade if acc else None, acc_id)
+
+    rng = (request.query_params.get("range") or "90d").lower()
+    trades, loose = hist.get("trades") or [], hist.get("loose") or []
+    if rng in _RANGES:
+        floor = time.time() - _RANGES[rng] * 86400
+        trades = [t for t in trades if (t["close_time"] or t["open_time"] or 0) >= floor]
+        loose = [x for x in loose if (x["time"] or 0) >= floor]
+
+    dias = reports.by_day(trades, loose, 0)
+    diario = journal.load(acc_id)
+    return {"account_id": acc_id, "range": rng,
+            "days": journal.merge_days(dias, diario),
+            "tags": journal.by_tag(dias, diario),
+            "trade_notes": diario.get("trades") or {}}
+
+
+@app.post("/api/journal")
+async def api_journal_save(request: Request):
+    _check_token(_token_from(request))
+    acc = _acc_from(request)
+    body = await request.json()
+    try:
+        entry = journal.put(body.get("kind") or "days", body.get("key") or "",
+                            body.get("entry") or {}, acc.id if acc else "main")
+    except (ValueError, TypeError) as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"ok": True, "entry": entry}
+
+
+# ---- fase E: diagnóstico ----
+
+
+@app.get("/api/diag")
+async def api_diag(request: Request):
+    """Por que o painel está DESATUALIZADO — sem precisar ir ao servidor.
+
+    Junta o que hoje está espalhado: idade de cada arquivo de estado, qual
+    terminal serve os dados e qual serve as ordens, e o estado da execução.
+    """
+    _check_token(_token_from(request))
+    contas = []
+    for a in get_accounts():
+        estado = read_state(a.data)
+        conta = read_account(a.trade, a.id)
+        fontes = {k: {"ok": v["ok"], "stale": v["stale"], "age_s": v["age_s"]}
+                  for k, v in (estado.get("sources") or {}).items()}
+        hist = read_history(a.trade, a.id)
+        acc = conta.get("account") or {}
+        contas.append({
+            "id": a.id, "label": a.label,
+            "data_dir": a.data, "trade_dir": a.trade, "split": a.split,
+            "connected": bool(conta.get("connected")),
+            "login": acc.get("login"), "server": acc.get("server"),
+            "sources": fontes,
+            "history": {"ok": hist.get("ok"), "age_s": hist.get("age_s"),
+                        "complete": hist.get("complete"),
+                        "deals_total": hist.get("deals_total")},
+            "exec": exec_bridge.status(a.id),
+        })
+    return {
+        "mock": settings.mock,
+        "stale_limits": {"css": settings.stale_css, "ifm": settings.stale_ifm,
+                         "atr": settings.stale_atr, "account": settings.stale_account},
+        "exec_enabled": settings.exec_enabled,
+        "max_risk_pct": settings.max_risk_pct,
+        "max_open_pairs_per_ccy": settings.max_open_pairs_per_ccy,
+        "accounts": contas,
+    }
 
 
 # ---- fase 3: execução (dry-run, kill switch, exposição, confirmação) ----

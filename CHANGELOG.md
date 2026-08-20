@@ -20,6 +20,28 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
   request).
 
 ### Adicionado
+- **Aba Diário e tela de Config** (fase E do `ECOSSISTEMA.md` — o ecossistema
+  fecha aqui).
+  - **Diário**: nota por dia com etiquetas e duas escalas de 1 a 5 (humor e
+    disciplina, que são coisas diferentes — dia lucrativo com disciplina 2 é um
+    dia ruim que deu certo). O que faz a página valer é o bloco **por
+    etiqueta**: o app soma o resultado dos dias marcados, e aí dá pra ver
+    quanto custa operar apressado em vez de só lembrar que custa. Dia com nota
+    e sem trade também aparece — "não operei porque…" é informação.
+  - **Config** na engrenagem da topbar, fora da barra de abas (cinco abas é o
+    que cabe no polegar). Traz o **diagnóstico** que faltava: idade de cada
+    estado com o limite ao lado, qual terminal serve os dados e qual serve as
+    ordens, histórico lido, execução e kill switch — por conta. Descobrir por
+    que um painel diz DESATUALIZADO deixa de exigir entrar no servidor.
+  - Contas seguem sendo editadas pela linha de comando: caminho errado derruba
+    a leitura inteira, e o formulário só faria sentido com o app na mesma
+    máquina.
+
+### Corrigido
+- **Etiqueta a partir de valor não-texto**: um `null` vindo do cliente virava a
+  marca `none` e aparecia somando dias na tela. Só texto vira etiqueta agora.
+
+### Adicionado
 - **Aba Metas** (fase D do `ECOSSISTEMA.md`): cadastre o desafio da mesa com as
   regras dela e o app passa a dizer **o que fazer hoje** — meta do dia, teto do
   dia, stop sugerido, folga do drawdown diário e total, quantos dias faltam e a

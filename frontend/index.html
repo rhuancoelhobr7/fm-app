@@ -27,6 +27,7 @@
   <div class="brand">FM<span>APP</span></div>
   <div class="top-right">
     <button class="theme-btn" id="theme-btn" title="tema"></button>
+    <button class="cfg-btn" id="cfg-btn" title="config" hidden>⚙</button>
     <select class="acc-select" id="acc-select" hidden></select>
     <div class="conn" id="conn"><span class="dot"></span><span id="conn-txt">conectando…</span></div>
   </div>
@@ -170,6 +171,27 @@
   </section>
   </div>
  </section>
+ <section class="page one" data-page="diario" hidden>
+  <div class="col">
+  <section class="card" id="card-diario">
+    <div class="card-head">
+      <h2>Diário</h2>
+      <div class="tf-tabs rp-ranges" id="dj-ranges"></div>
+    </div>
+    <div id="dj-body"></div>
+  </section>
+  </div>
+ </section>
+
+ <section class="page one" data-page="config" hidden>
+  <div class="col">
+  <section class="card" id="card-config">
+    <div class="card-head"><h2>Config</h2></div>
+    <div id="cf-body"></div>
+  </section>
+  </div>
+ </section>
+
  <section class="page one" data-page="metas" hidden>
   <div class="col">
   <section class="card" id="card-metas">
@@ -256,5 +278,7 @@
 <script src="live.js"></script>
 <script src="reports.js"></script>
 <script src="metas.js"></script>
+<script src="diario.js"></script>
+<script src="config.js"></script>
 </body>
 </html>
