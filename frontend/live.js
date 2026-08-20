@@ -943,7 +943,6 @@ const last1 = (a) => (a && a.length ? a[a.length - 1] : 0);
 const rvals = (o) => (o ? Object.keys(o).map((k) => Math.round((o[k] || 0) * 100) / 100) : null);
 
 /* ícones da barra de abas: SVG inline, traço em currentColor (segue o tema) */
-const svgIcon = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 
 PAGES.trade = {
   label: "Trade",

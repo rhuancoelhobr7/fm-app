@@ -170,6 +170,21 @@
   </section>
   </div>
  </section>
+ <section class="page one" data-page="reports" hidden>
+  <!-- uma .col só: Reports é uma coluna de conteúdo. Ela existe pela rolagem
+       independente do desktop, que mora na regra `.page > .col`. -->
+  <div class="col">
+  <section class="card" id="card-reports">
+    <div class="card-head">
+      <h2>Reports</h2>
+      <button class="mini" id="rp-reload" title="atualizar">↻</button>
+    </div>
+    <div class="tf-tabs rp-ranges" id="rp-ranges"></div>
+    <div id="rp-body"></div>
+  </section>
+  </div>
+ </section>
+
 </main>
 
 <div class="gate" id="gate">
@@ -225,6 +240,8 @@
 <!-- clássicos e nesta ordem, de propósito: um escopo global só, sem bundler
      (ver docs/ECOSSISTEMA.md §2). core.js declara o que live.js usa. -->
 <script src="core.js"></script>
+<script src="charts.js"></script>
 <script src="live.js"></script>
+<script src="reports.js"></script>
 </body>
 </html>

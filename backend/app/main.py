@@ -5,6 +5,7 @@ Rotas:
   GET  /api/account  conta + posições (MT5)
   GET  /api/day      fechados de hoje, cestas por moeda, equity intraday
   GET  /api/history  trades do histórico (bruto/custo/líquido) + conferência
+  GET  /api/reports  estatística agregada do período (KPIs, dia, cesta, par…)
   WS   /ws           push de {state, account, day} a cada 2s
   GET  /             PWA estática (frontend/)
 
@@ -25,6 +26,7 @@ from fastapi.staticfiles import StaticFiles
 from .config import settings, get_accounts, resolve_account
 from .day import equity_sample, read_day
 from .history import read_history, reconcile, totals as history_totals
+from . import reports
 from .mt5_client import read_account
 from .state_reader import read_state
 from . import exec_bridge
@@ -136,6 +138,33 @@ async def api_history(request: Request):
     return {**hist, "account_id": acc_id, "range": rng,
             "trades": trades, "cash": cash, "loose": loose,
             "range_totals": history_totals(trades, cash, loose),
+            "reconcile": reconcile(hist, balance)}
+
+
+@app.get("/api/reports")
+async def api_reports(request: Request):
+    """Estatística do período, pronta para desenhar.
+
+    `tz` (horas) desloca o corte do dia. O padrão 0 deixa a data como o MT5
+    mostra — o timestamp do deal já vem no horário do servidor, e é nesse
+    calendário que o candle D1 vira. Metas passará o fuso da mesa.
+    """
+    _check_token(_token_from(request))
+    acc = _acc_from(request)
+    acc_id = acc.id if acc else "main"
+    hist = read_history(acc.trade if acc else None, acc_id)
+    account = read_account(acc.trade if acc else None, acc_id)
+    balance = (account.get("account") or {}).get("balance")
+
+    rng = (request.query_params.get("range") or "30d").lower()
+    since = time.time() - _RANGES[rng] * 86400 if rng in _RANGES else None
+    try:
+        tz_offset = int(float(request.query_params.get("tz") or 0) * 3600)
+    except ValueError:
+        tz_offset = 0
+
+    out = reports.build(hist, since=since, tz_offset=tz_offset, balance=balance)
+    return {**out, "account_id": acc_id, "range": rng, "balance": balance,
             "reconcile": reconcile(hist, balance)}
 
 

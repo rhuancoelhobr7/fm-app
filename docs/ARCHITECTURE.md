@@ -138,6 +138,13 @@ registro das páginas (com o diffing por `sig`, um jogo por aba).
   no localStorage; "auto" apaga a chave e segue o `matchMedia`). O `<head>` já
   põe o `data-theme` antes da 1ª pintura; o `applyTheme` só repinta o ícone e a
   meta `theme-color` (lida do token `--bg`, pra não duplicar cor no JS).
+- **Reports** (`reports.js`, `live: false`): busca `/api/reports` ao entrar na
+  aba (TTL de 1 min) e desenha. `rpTiles`/`rpEquity`/`rpDays`/`rpBaskets`/
+  `rpSymbols`/`rpDurations`; o aviso vermelho no topo aparece quando a
+  conferência do saldo não fecha — estatística incompleta é dita, não
+  escondida. Página de coluna única: a classe `.page.one` no HTML solta a
+  largura no desktop (a regra dos 620px da primeira `.col` é só das páginas
+  de duas colunas).
 - **`index.html`/`styles.css`**: markup das abas e dos cards + estilos (**todos
   por token**, ver a linha "Cores / tema" na tabela acima); `sw.js`: cache do
   shell — **liste o arquivo novo no `SHELL` e suba a versão**.

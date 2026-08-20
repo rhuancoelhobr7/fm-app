@@ -158,7 +158,10 @@ function tfTabs(el, tfs, current, onPick) {
 /* ---------- API ---------- */
 async function api(path, body) {
   const acc = accId ? `&account=${encodeURIComponent(accId)}` : "";
-  const r = await fetch(`${path}?token=${encodeURIComponent(token)}${acc}`, body ? {
+  /* o path pode já trazer query (`/api/reports?range=30d`): escolhe o
+     separador em vez de plantar um segundo "?" e invalidar a URL */
+  const sep = path.includes("?") ? "&" : "?";
+  const r = await fetch(`${path}${sep}token=${encodeURIComponent(token)}${acc}`, body ? {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ account: accId, ...body }),
   } : undefined);
@@ -218,6 +221,11 @@ function switchAccount(id) {
 
    O ganho não é organizacional: antes o render() redesenhava CSS+IFM+ATR a
    cada tick mesmo com o painel de conta na tela. Agora só a aba viva desenha. */
+/* ícone da aba: só o miolo do path, o wrapper é igual pra todas. Mora aqui e
+   não no live.js porque toda página registra um — inclusive as que não têm
+   nada a ver com os painéis ao vivo. */
+const svgIcon = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+
 const PAGES = {};
 let activePage = "";
 let mounted = false;
