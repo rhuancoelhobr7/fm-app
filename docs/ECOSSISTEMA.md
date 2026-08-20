@@ -14,9 +14,11 @@ recebem as entradas correspondentes e este arquivo fica como o "porquê".
 ## 0. O que muda, em uma frase
 
 O `render()` deixa de desenhar tudo o tempo todo e passa a desenhar **a aba
-ativa**; o backend ganha três leitores novos (`history`, `goals`, `journal`) e o
-`AccountExport.mq5` ganha um segundo arquivo de saída (`history_state.json`).
-Nenhuma regra inviolável do `CLAUDE.md` é tocada.
+ativa**; o backend ganha três leitores novos (`history`, `goals`, `journal`); o
+`AccountExport.mq5` ganha um segundo arquivo de saída (`history_state.json`)
+com **todo tipo de deal**, não só os de trade; e o app inteiro passa a raciocinar
+em **líquido** — comissão e swap deixam de ser detalhe e viram grandeza de
+primeira classe (§4). Nenhuma regra inviolável do `CLAUDE.md` é tocada.
 
 ---
 
@@ -125,78 +127,178 @@ precisam de semanas.
 ### 3.1 MQL5: `AccountExport.mq5` ganha um segundo arquivo
 
 Arquivo **separado** do `account_state.json` de propósito: aquele é reescrito a
-cada 1 s e lido a cada 300 ms; enfiar 90 dias de deals nele seria pagar esse
+cada 1 s e lido a cada 300 ms; enfiar o histórico inteiro nele seria pagar esse
 custo o tempo todo por um dado que muda quando um trade fecha.
 
 ```
 MQL5/Files/app_state/history_state.json      (novo)
 ```
 
+**Janela: ilimitada por padrão** (`InpHistoryDays = 0` → `HistorySelect(0, …)`,
+tudo que o terminal tem). O que torna isso barato não é o tamanho do arquivo —
+10 mil deals dão ~2 MB, irrelevante — é **não reescrever à toa**: o serviço
+guarda `HistoryDealsTotal()` e o ticket do último deal e só regrava quando um
+dos dois muda. Histórico parado = zero escrita, zero custo de montar string.
+Regravar 2 MB a cada 60 s por nada é que seria caro.
+
+Os tetos reais não são nossos: o terminal só tem o que a corretora serve, e
+conta nova não tem passado nenhum. `InpHistoryDays = N` continua disponível
+para cortar de propósito.
+
 ```json
 {
-  "ts": 1755720000,
-  "days": 120,
-  "from": 1745347200,
+  "ts": 1755720000, "days": 0, "from": 0, "complete": true,
   "deals": [
     {"ticket": 88231, "position": 44120, "symbol": "EURUSD",
-     "type": "buy", "entry": "in", "volume": 0.10, "price": 1.08420,
-     "profit": 0.0, "commission": -0.7, "swap": 0.0, "time": 1755500000}
+     "kind": "sell", "entry": "out", "volume": 0.10, "price": 1.08710,
+     "profit": 29.0, "commission": -0.7, "swap": -0.12, "fee": 0.0,
+     "time": 1755507200},
+    {"ticket": 88301, "position": 0, "symbol": "",
+     "kind": "commission", "entry": "", "volume": 0.0, "price": 0.0,
+     "profit": 0.0, "commission": -4.20, "swap": 0.0, "fee": 0.0,
+     "time": 1755511000}
   ]
 }
 ```
 
-- Novos inputs no serviço: `InpHistoryDays = 120`, `InpHistorySec = 60`.
-- Exporta **entradas e saídas** (`entry: in|out|inout`) com `position_id` — sem o
-  deal de entrada não existe duração de trade, e duração é metade dos cards do
-  Reports.
-- `profit`/`commission`/`swap` separados. O `closed_today` de hoje já soma os
-  três num campo só; aqui vão crus e quem soma é o backend, porque o Reports
-  quer mostrar custo (comissão+swap) como linha própria.
-- Mesma gravação atômica (`SE_WriteJson`) dos outros exporters.
+**Exporta TODO deal, não só os de trade.** Este é o ponto que mudou depois da
+sua observação sobre comissão e swap, e é o motivo de o segundo exemplo acima
+existir. O `ClosedTodayJson` de hoje faz `if(sym == "") continue;` e descarta
+quem não é `DEAL_TYPE_BUY/SELL` — ou seja, joga fora exatamente os deals de
+comissão avulsa, swap avulso, depósito e saque. Para o painel do dia isso
+passa; para bater com o extrato da mesa, não passa.
 
-> **Contrato**: quando isso for implementado, o formato acima entra na seção
-> "Formato dos estados" do `CLAUDE.md` e ganha `backend/mock/history_state.json`.
+- `kind` vem do `DEAL_TYPE` inteiro: `buy` · `sell` · `balance` · `credit` ·
+  `charge` · `correction` · `bonus` · `commission` (as cinco variantes —
+  avulsa, diária, mensal, agente diária, agente mensal) · `interest`.
+- `entry` (`in` / `out` / `inout` / `out_by`) só faz sentido em deal de trade;
+  nos outros vai vazio.
+- **Entradas e saídas**, com `position_id`. Sem o deal de entrada não existe
+  duração de trade — e duração é metade dos cards do Reports. Também não
+  existe a comissão de abertura, que muitos brokers cobram nas duas pontas.
+- `profit` / `commission` / `swap` / `fee` vão **crus e separados**. O
+  `closed_today` soma os quatro num campo só; aqui quem soma é o backend,
+  porque o Reports precisa mostrar o custo como linha própria.
+- Inputs novos: `InpHistoryDays = 0`, `InpHistorySec = 60`.
 
 ### 3.2 Backend: `backend/app/history.py`
 
 ```python
-read_history(files_dir, account_id) -> {"ts", "stale", "age_s", "trades": [...]}
+read_history(files_dir, account_id) -> {"ts", "stale", "age_s",
+                                        "trades": [...], "cash": [...],
+                                        "loose": [...]}
 ```
 
-Pareia os deals por `position_id` e devolve **trades**, não deals:
+Pareia os deals de trade por `position_id` e devolve **trades**, não deals:
 
 ```json
 {"position": 44120, "symbol": "EURUSD", "type": "buy", "volume": 0.10,
  "open_time": 1755500000, "close_time": 1755507200, "duration_s": 7200,
  "open_price": 1.08420, "close_price": 1.08710,
- "gross": 29.0, "cost": -1.4, "profit": 27.6, "pips": 29.0}
+ "gross": 29.0, "commission": -1.40, "swap": -0.12, "fee": 0.0,
+ "cost": -1.52, "net": 27.48, "pips": 29.0}
 ```
 
-- Cache com TTL (o arquivo só muda de minuto em minuto).
-- Tolera JSON parcial/corrompido igual ao `state_reader` — mantém o último bom.
-- Posição ainda aberta (só tem deal `in`) entra com `close_time: null` e é
-  ignorada pelas estatísticas de fechado.
-- Reaproveita `pair_currencies`/`CCY8` do `day.py` — a fonte única de "isto é
-  par de cesta" continua sendo aquela, não uma segunda cópia.
+`commission` soma as duas pontas (entrada + saída) — é por isso que o deal de
+entrada precisa vir no export.
 
-### 3.3 O ponto fraco que eu quero registrar
+O que não é trade vai para dois baldes próprios, em vez de ser descartado:
 
-Você escolheu **só** o export rolling do MT5, sem ledger persistido no backend.
-Isso funciona e é o caminho mais curto, mas tem um custo específico para o
-caso de uso *desta* feature: quando a mesa encerra ou reseta a conta do
-desafio, o histórico daquele terminal some — e some junto a evidência de tudo
-que a página de Metas acompanhou. O mesmo vale para o teto de histórico do
-broker.
+- `cash` — `balance`, `credit`, `bonus`: depósito, saque, prêmio. Mexem no
+  saldo e **não** são resultado de operação.
+- `loose` — comissão, swap e taxa avulsos, sem posição. Não são de trade
+  nenhum, mas são dinheiro que saiu: entram no líquido **do dia em que
+  caíram**.
 
-Não vou implementar ledger agora. Vou **deixar a costura pronta**: o
-`history.py` expõe `read_history()` como única porta de entrada dos trades, de
-modo que passar a acumular em `backend/data/trades_<conta>.jsonl` depois é um
-acréscimo dentro desse módulo, sem tocar em rota, front ou contrato. Decisão
-sua, quando quiser.
+Cache com TTL e por `mtime` (o arquivo agora só muda quando há deal novo).
+Tolera JSON parcial/corrompido igual ao `state_reader` — mantém o último bom.
+Posição ainda aberta (só tem deal `in`) entra com `close_time: null` e fica
+fora das estatísticas de fechado. Reaproveita `pair_currencies`/`CCY8` do
+`day.py` — a fonte única de "isto é par de cesta" continua sendo aquela.
 
----
+### 3.3 Sem ledger persistido — decidido
 
-## 4. Página **Reports**
+Você optou pelo export rolling do MT5 sem ledger acumulado no backend, e
+confirmou que desafio encerrado **não** precisa continuar visível depois que a
+conta MT5 sumir. Então isso está resolvido, não é mais pendência: o histórico
+vive no terminal, e quando a mesa encerra a conta aquele passado vai junto.
+
+A costura fica pronta de qualquer forma, porque sai de graça: `read_history()`
+é a única porta de entrada dos trades, então passar a acumular em
+`backend/data/trades_<conta>.jsonl` depois seria um acréscimo dentro desse
+módulo, sem tocar rota, front ou contrato.
+
+## 4. Bruto, custo e líquido
+
+O P&L bruto do MT5 **não** é o P&L da conta, e é o da conta que a mesa olha.
+Toda regra de mesa — dia válido, consistência, drawdown, alvo — roda sobre a
+variação de saldo, e a variação de saldo já levou comissão e swap. Um número
+errado aqui contamina Reports e Metas ao mesmo tempo, então isto é seção
+própria e não uma nota de rodapé.
+
+### 4.1 As quatro grandezas
+
+| | é | serve para |
+|---|---|---|
+| `gross` | soma de `DEAL_PROFIT` | ver a qualidade da entrada, isolada do custo |
+| `cost` | comissão + swap + taxa, das duas pontas, mais os avulsos do dia | ver o arrasto, e quanto ele come da meta |
+| `net` | `gross + cost` | **é este que a mesa conta.** Toda régua roda nele |
+| `cash` | depósito, saque, bônus | mexe no saldo sem ser resultado — nunca entra em regra |
+
+**Padrão do app: `net` em todo lugar.** `gross` aparece ao lado, no Reports, e
+em lugar nenhum decide regra.
+
+### 4.2 A conferência que fecha a conta
+
+Existe uma identidade que tem que valer sempre:
+
+```
+saldo_inicial + Σ net (trades) + Σ loose + Σ cash  ==  saldo_atual
+```
+
+Se não fecha, alguma coisa não está sendo capturada — comissão que o broker
+lança num tipo de deal que não estou lendo, correção, taxa de inatividade. O
+app **não pode** seguir mostrando estatística nesse estado como se estivesse
+certa.
+
+Então `history.py` calcula essa diferença e devolve `reconcile: {expected,
+actual, diff, ok}`, e o Reports ganha um bloco de conferência que mostra
+`ok` ou grita a diferença em dinheiro. Vale o mesmo espírito do `stale` dos
+indicadores: é melhor a tela dizer "este número não bate" do que mentir com
+confiança.
+
+### 4.3 A consequência prática, que é o motivo disto tudo
+
+Um dia fecha **+$260 bruto**. A cesta tinha 6 pernas, $3 de comissão por perna
+nas duas pontas: **−$18**. O dia foi **+$242 líquido**.
+
+Num desafio de 50k com piso de 0,5%, o dia válido pede $250. Esse dia **não
+conta** — e no bruto parecia que contava. É exatamente o erro que o app existe
+para impedir.
+
+Daí duas coisas no motor de Metas:
+
+- **A meta do dia é líquida**, e a tela mostra também a **meta bruta**
+  correspondente: `meta_bruta = meta_líquida + custo_estimado`. Sem isso você
+  mira no número errado.
+- **`cost_model` por conta**: `commission_per_lot` e `pairs_por_cesta`,
+  estimados sozinhos do histórico (mediana de `commission ÷ volume` dos trades
+  reais) e editáveis. É o que transforma "custo" numa previsão em vez de uma
+  surpresa no fim do dia.
+
+### 4.4 Onde isto já está certo, e onde não está
+
+`ClosedTodayJson` no `AccountExport.mq5` já soma `profit + commission + swap`,
+então o painel **Dia** de hoje já é líquido — bom. Mas ele descarta deal sem
+símbolo e deal que não é `BUY`/`SELL`, então **comissão e swap avulsos ele não
+vê**. Se a sua corretora lança comissão como deal separado, o painel do dia já
+subestima o custo hoje.
+
+Isso é conserto de uma linha (`kind` novo, somado ao total do dia) e entra na
+**fase B**, junto com o export — não faz sentido descobrir o problema no
+Reports e deixar o painel principal errado.
+
+## 5. Página **Reports**
 
 Estatística do que já aconteceu. Sem regra de mesa aqui — regra de mesa é a
 página Metas. Reports responde "como eu opero", não "estou passando no
@@ -215,11 +317,13 @@ Fonte: soma acumulada dos trades fechados a partir do `balance` atual do
 `account_state` andando para trás. Marcadores de saque quando existirem.
 
 **2 — KPIs** (a fileira de tiles)
-P&L do período · nº de trades · **win rate** · **profit factor** (soma ganhos ÷
-soma perdas) · **expectancy** por trade · média de ganho / média de perda ·
-melhor e pior trade · **maior sequência** de ganhos e de perdas · **max
-drawdown** do período (pico-a-vale na curva) · **recovery factor** (lucro ÷ max
-DD) · custo total (comissão + swap).
+Tudo em **líquido**, com o bruto ao lado onde couber: P&L do período (net, e o
+gross em cinza embaixo) · **custo total** e **custo como % do bruto** — o
+arrasto, que na cesta de 6–7 pernas não é detalhe · nº de trades · **win rate**
+(no líquido: trade que fechou +$2 bruto e −$3 de comissão é perda) · **profit
+factor** · **expectancy** por trade · média de ganho / média de perda · melhor e
+pior trade · **maior sequência** de ganhos e de perdas · **max drawdown** do
+período · **recovery factor**.
 
 **3 — Por dia**
 Tabela + gráfico de barras: data, resultado, acumulado, nº de trades, melhor e
@@ -238,7 +342,14 @@ mas dizendo algo útil: em que janela eu ganho dinheiro.
 
 **6 — Duração**
 Distribuição do tempo em mercado e P&L cruzado com duração (segurar mais tempo
-ajuda ou atrapalha?).
+ajuda ou atrapalha?). Aqui o swap aparece com peso: posição carregada vira
+custo por dia, e é neste bloco que isso fica visível.
+
+**7 — Conferência**
+O bloco pequeno e chato que evita relatório bonito e errado: saldo inicial,
+soma dos trades, soma dos avulsos, soma do caixa, saldo esperado, saldo real,
+diferença. Verde quando fecha; quando não fecha, mostra a diferença em dinheiro
+e diz que os números acima estão incompletos (§4.2).
 
 ### Onde a conta é feita
 **No backend.** `GET /api/reports?range=30d&account=main` devolve os agregados
@@ -248,12 +359,12 @@ o cálculo morar no front, ele vira duas implementações que divergem.
 
 ---
 
-## 5. Página **Metas**
+## 6. Página **Metas**
 
 Cadastro dos desafios de mesa, com as regras de cada um, e a tradução disso em
 **o que eu tenho que fazer hoje**.
 
-### 5.1 Modelo do desafio
+### 6.1 Modelo do desafio
 
 Motor **genérico com presets** — regras como dados, não como código. Cada mesa
 nova é um formulário, não um patch.
@@ -281,6 +392,9 @@ nova é um formulário, não um patch.
     "payout_cycle_days": 14
   },
   "plan": { "daily_target": 300, "rr": 2, "max_risk_pct": 2 },
+  "pnl_basis": "net",
+  "cost_model": { "commission_per_lot": 3.0, "pairs_per_basket": 6,
+                  "auto": true },
   "manual_days": []
 }
 ```
@@ -297,6 +411,12 @@ nova é um formulário, não um patch.
 - `manual_days`: escotilha para lançar à mão dias operados antes do app existir
   (é o `Lucro anterior à tabela` do tracker, generalizado). Entram na conta
   marcados como manuais.
+- `pnl_basis`: `net` por padrão, e é o que a Upcomers usa. Fica como campo
+  porque mesa que conta bruto existe — mas o default nunca é o que engana.
+- `cost_model`: com `auto: true`, o `commission_per_lot` é a mediana de
+  `commission ÷ volume` dos trades reais da conta, recalculada a cada
+  avaliação; editável quando a conta é nova e ainda não tem de onde estimar.
+  É o que permite converter meta líquida em meta bruta (§4.3).
 
 **Presets** em `backend/app/goals_presets.py` — começa com Upcomers Oracle 50k
 (as regras do tracker) e um genérico "2 fases 8%/5%". Escolher preset preenche
@@ -305,7 +425,7 @@ o formulário; tudo continua editável.
 Persistência: `backend/data/challenges.json` (o `backend/data/` já está no
 `.gitignore`, como `kill_switch.json` e a curva de equity).
 
-### 5.2 O motor — `backend/app/goals.py`
+### 6.2 O motor — `backend/app/goals.py`
 
 ```python
 evaluate(challenge, trades, account) -> estado
@@ -322,7 +442,9 @@ Devolve, para cada desafio:
      "current":3,"need":5,"note":"faltam 2 dias com ≥ $250"}
   ],
   "targets": {
-    "day_target": 300, "day_cap": 431.20, "day_stop": -300,
+    "day_target": 300, "day_target_gross": 318.0,
+    "day_cap": 431.20, "day_cap_gross": 449.20, "day_stop": -300,
+    "est_cost_per_day": -18.0,
     "days_left": 3, "eta_date": "2026-08-25",
     "dd_room_today": 1720.0, "dd_room_total": 3900.0
   },
@@ -332,8 +454,12 @@ Devolve, para cada desafio:
 
 `status`: `ok` · `atencao` (perto de um limite) · `violado` · `liberado`.
 
+Todo número de `targets` é **líquido**, com o par `_gross` ao lado para o que
+você de fato tem que ver no terminal enquanto opera. `est_cost_per_day` é a
+ponte entre os dois, vinda do `cost_model`.
+
 **As duas contas que importam** (portadas do tracker HTML, agora sobre trades
-reais):
+líquidos e reais):
 
 - `days_left` — menor número de dias na minha meta que ainda faltam para
   satisfazer *todas* as regras ao mesmo tempo (mínimo de dias válidos, lucro
@@ -350,20 +476,21 @@ Ambas ficam **cobertas por teste** desde o primeiro commit
 (`backend/tests/test_goals.py`): é aritmética com dinheiro real, não é lugar
 para confiar no olho.
 
-### 5.3 A tela
+### 6.3 A tela
 
 - **Lista de desafios** (cards): mesa, saldo, barra de progresso do objetivo,
   status colorido, dias restantes.
 - **Detalhe de um desafio**:
-  - *Faixa "hoje"*: meta do dia · **teto do dia** · stop sugerido · folga do DD
-    diário · folga do DD total. É a faixa que eu olho antes de abrir posição.
+  - *Faixa "hoje"*: meta do dia (líquida, com a bruta embaixo) · **teto do
+    dia** · stop sugerido · folga do DD diário · folga do DD total · custo
+    estimado da cesta. É a faixa que eu olho antes de abrir posição.
   - *Checklist de regras*: uma linha por regra, com quanto falta em número.
   - *Tabela de dias* + barras, com a linha da meta — o tracker HTML, alimentado
     sozinho, com a coluna "% do total" e o selo de dia válido.
   - *Projeção*: no ritmo atual, saque/aprovação em tal data.
 - **Novo desafio**: preset → formulário → salva.
 
-### 5.4 O que a página **não** faz na v1
+### 6.4 O que a página **não** faz na v1
 
 Você escolheu só o cálculo. Então: **Metas não bloqueia execução e não
 dimensiona ordem.** O `exec_bridge` fica exatamente como está, com as quatro
@@ -379,7 +506,7 @@ Alertas ficam para a **fase 4** do roadmap, que é onde o push já está previst
 
 ---
 
-## 6. Página **Diário**
+## 7. Página **Diário**
 
 Notas indexadas por dia e por trade — o texto que explica por que o número foi
 aquele.
@@ -393,7 +520,7 @@ aquele.
 
 ---
 
-## 7. Página **Config**
+## 8. Página **Config**
 
 Recolhe o que hoje está espalhado: contas MT5 (o `accounts.json`, em leitura +
 formulário), tema, token, limites de staleness, e um **diagnóstico** — idade de
@@ -406,7 +533,7 @@ atômica, backup) em vez de uma segunda implementação.
 
 ---
 
-## 8. Backend — resumo das mudanças
+## 9. Backend — resumo das mudanças
 
 ### Módulos novos
 ```
@@ -445,16 +572,21 @@ kill_switch.json         (já existe)
 
 ### Testes (junto com o código, não depois)
 ```
-test_history.py    pareamento in/out por position_id, deal órfão, JSON corrompido
-test_reports.py    profit factor com zero perdas, max DD, win rate sem trades
+test_history.py    pareamento in/out por position_id, deal órfão, JSON corrompido,
+                   comissão nas duas pontas, deal de comissão avulso,
+                   depósito/saque fora do resultado
+test_reconcile.py  a identidade do §4.2: fecha, e acusa quando não fecha
+test_reports.py    profit factor com zero perdas, max DD, win rate sem trades,
+                   win rate que muda de sinal do bruto p/ o líquido
 test_goals.py      days_left e day_cap contra a tabela do tracker atual;
-                   dia negativo; fuso do dia; os três tipos de drawdown
+                   dia negativo; fuso do dia; os três tipos de drawdown;
+                   o dia de +$260 bruto que NÃO conta como válido (§4.3)
 test_journal.py    CRUD e arquivo ausente
 ```
 
 ---
 
-## 9. Regras invioláveis — conferência
+## 10. Regras invioláveis — conferência
 
 | Regra | Situação |
 |---|---|
@@ -466,7 +598,7 @@ test_journal.py    CRUD e arquivo ausente
 
 ---
 
-## 10. Ordem de entrega
+## 11. Ordem de entrega
 
 Cada fase é testável sozinha e pode parar ali sem deixar o app quebrado.
 
@@ -476,9 +608,15 @@ Análise como abas, bump do `sw.js`. Ao fim: o app faz exatamente o que fazia
 hoje, em duas abas. Se algo quebrou, quebrou aqui — é a fase de menor risco
 para descobrir.
 
-**B — Histórico** *(sem UI)*
-`HistoryJson` no `AccountExport.mq5`, `history.py`, `GET /api/history`,
-`backend/mock/history_state.json`, `test_history.py`, contrato no `CLAUDE.md`.
+**B — Histórico e o líquido** *(sem UI)*
+`HistoryJson` no `AccountExport.mq5` (todo tipo de deal, janela ilimitada,
+regravação só quando muda), o conserto do `ClosedTodayJson` para enxergar
+comissão e swap avulsos (§4.4), `history.py` com gross/cost/net/cash e a
+conferência, `GET /api/history`, `backend/mock/history_state.json`,
+`test_history.py` + `test_reconcile.py`, contrato no `CLAUDE.md`.
+
+Esta fase é a que decide se o resto é confiável: sem o líquido certo, Reports e
+Metas ficam bonitos e errados.
 
 **C — Reports**
 `reports.py` + `GET /api/reports` + `reports.js` + `charts.js`. Blocos na ordem
@@ -493,14 +631,30 @@ As duas menores, por último.
 
 ---
 
-## 11. Em aberto (decidir antes da fase B)
+## 12. Em aberto
 
-1. **Quantos dias de histórico** o `AccountExport` exporta. 120 é o chute; o
-   arquivo cresce ~200 bytes por deal, então 120 dias de operação em cesta
-   (7 pernas/dia, 2 deals por perna) dá ~350 KB. Aceitável, mas é seu chamado.
-2. **Saques e depósitos.** Aparecem como deals de balance e mexem na curva de
-   saldo. Proposta: `history.py` separa em `cash: [{type, amount, time}]` e o
-   Reports desenha como marcador — sem isso a curva mente depois de um saque.
-3. **Contas encerradas.** Se você quer que um desafio já finalizado continue
-   visível em Metas depois que a conta MT5 sumir, isso exige o ledger da
-   seção 3.3. Sem ele, o desafio fica no `challenges.json` mas sem dias.
+As três de antes estão respondidas: histórico **ilimitado** (`InpHistoryDays = 0`,
+com regravação só quando muda), saques e depósitos **separados em `cash`** e
+fora de qualquer regra, e desafio encerrado **não** precisa sobreviver à conta —
+ledger fica fora de escopo.
+
+Sobraram duas, e as duas nasceram da conversa sobre comissão:
+
+1. **Custo estimado: automático ou digitado?** A proposta é `auto: true` — a
+   mediana de `commission ÷ volume` dos trades reais da conta. É preciso e não
+   dá trabalho, mas em conta nova não há de onde estimar e a meta bruta sai
+   igual à líquida no primeiro dia. Alternativa: você digita o valor da tabela
+   da corretora uma vez, por conta. Dá para ter os dois (digitado como
+   semente, automático assumindo depois de N trades) — se quiser assim, é o que
+   implemento.
+
+2. **Quando a conferência não fechar, o que a tela faz?** Proposta: mostra os
+   números mesmo assim, com a diferença em destaque e o aviso de que estão
+   incompletos — nunca esconde. A alternativa (recusar mostrar até fechar) é
+   mais segura e mais irritante; num app de um usuário só, acho que avisar
+   basta. Seu chamado.
+
+E um aviso operacional para quando a fase B rodar: a primeira leitura vai dizer
+se a sua corretora lança comissão **junto do deal** ou **como deal separado**.
+Se for separado, o painel Dia de hoje já está subestimando o custo — e aí o
+conserto do §4.4 vale por si, antes mesmo de existir Reports.
