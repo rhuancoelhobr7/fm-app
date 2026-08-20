@@ -41,6 +41,7 @@ _RULES_DEFAULT: dict[str, Any] = {
     "consistency_max_day_pct": None,  # melhor dia < X% do lucro total
     "max_daily_loss_pct": None,
     "max_total_loss_pct": None,
+    "max_trade_loss_pct": None,       # perda máx. de UM trade (quebra dura)
     "drawdown_basis": "static",
     "deadline_days": None,
     "payout_cycle_days": None,
@@ -194,6 +195,16 @@ def _proximo_dia_util(d: date, n: int) -> date:
 # ---------------- avaliação ----------------
 
 
+def _br(v: float) -> str:
+    """Dinheiro em pt-BR dentro das NOTAS do checklist.
+
+    O resto da tela é formatado no front, mas a nota é texto pronto vindo daqui
+    — e `f"{v:,.2f}"` do Python é o formato inglês, então saía "9,750.95" no
+    meio de uma tela que escreve "9.750,95" em todo o resto.
+    """
+    return f"{v:,.2f}".translate(str.maketrans({",": ".", ".": ","}))
+
+
 def _check(cid: str, label: str, ok: bool, current: Any, need: Any,
            note: str = "", unit: str = "money") -> dict:
     """`unit` diz à tela COMO formatar: dinheiro tem centavos, contagem de dias
@@ -220,6 +231,7 @@ def evaluate(ch: dict[str, Any], dias: list[dict[str, Any]],
     alvo_lucro = pct(r["profit_target_pct"])
     lim_diario = pct(r["max_daily_loss_pct"])
     lim_total = pct(r["max_total_loss_pct"])
+    lim_trade = pct(r["max_trade_loss_pct"])
     limite_cons = (r["consistency_max_day_pct"] / 100.0) if r["consistency_max_day_pct"] else None
     need_days = int(r["min_trading_days"] or 0)
     meta = float(plano["daily_target"] or 0.0)
@@ -247,7 +259,14 @@ def evaluate(ch: dict[str, Any], dias: list[dict[str, Any]],
             "date": d["date"], "net": net, "trades": d.get("trades", 0),
             "manual": bool(d.get("manual")), "valid": valido, "cum": total,
             "share_pct": round(net / total * 100, 1) if total > 0 and net > 0 else None,
+            "worst": d.get("worst"),
         })
+
+    # pior trade ISOLADO do período: a régua de "perda máx. por trade" é por
+    # posição, não por dia. Numa cesta de 7 pernas o dia pode caber no limite
+    # com uma perna sozinha estourando — e é ela que quebra a conta.
+    piores = [x["worst"] for x in linhas if x.get("worst") is not None]
+    pior_trade = round(min(piores), 2) if piores else None
 
     hoje = hoje or (linhas[-1]["date"] if linhas else "")
     linha_hoje = next((x for x in linhas if x["date"] == hoje), None)
@@ -260,24 +279,24 @@ def evaluate(ch: dict[str, Any], dias: list[dict[str, Any]],
         checks.append(_check(
             "profit_target", f"Alvo de lucro ({r['profit_target_pct']}%)",
             total >= alvo_lucro, round(total, 2), round(alvo_lucro, 2),
-            "" if total >= alvo_lucro else f"faltam {alvo_lucro - total:,.2f}"))
+            "" if total >= alvo_lucro else f"faltam {_br(alvo_lucro - total)}"))
     if min_total:
         checks.append(_check(
             "min_total", f"Lucro mínimo ({r['min_total_profit_pct']}%)",
             total >= min_total, round(total, 2), round(min_total, 2),
-            "" if total >= min_total else f"faltam {min_total - total:,.2f}"))
+            "" if total >= min_total else f"faltam {_br(min_total - total)}"))
     if need_days:
         checks.append(_check(
             "min_days", f"{need_days} dias válidos", validos >= need_days,
             validos, need_days,
             "" if validos >= need_days
-            else f"faltam {need_days - validos} dia(s) com ≥ {min_dia:,.2f}", "count"))
+            else f"faltam {need_days - validos} dia(s) com ≥ {_br(min_dia)}", "count"))
     if limite_cons:
         ok_c = best_pct is not None and best_pct < r["consistency_max_day_pct"] - 1e-9
         checks.append(_check(
             "consistency", f"Melhor dia < {r['consistency_max_day_pct']}% do total",
             bool(ok_c), best_pct, r["consistency_max_day_pct"],
-            "" if ok_c else f"melhor dia {best:,.2f}", "pct"))
+            "" if ok_c else f"melhor dia {_br(best)}", "pct"))
 
     # ---- drawdown ----
     # o piso muda com a base: estático nasce do saldo inicial e não se move;
@@ -304,16 +323,47 @@ def evaluate(ch: dict[str, Any], dias: list[dict[str, Any]],
 
     if lim_total:
         ok_dd = folga_total is not None and folga_total > 0
+        # No trailing, o piso sobe com o PICO DE EQUITY — e o app não vê o pico
+        # intradiário de dias já fechados (só o saldo no fim do dia e a equity
+        # de agora). Se em algum dia a flutuação subiu e voltou, o piso real da
+        # mesa é mais alto que este, ou seja: esta folga erra para o lado
+        # OTIMISTA. Dizer isso na tela é o mínimo — o número não dá para
+        # consertar sem amostrar equity o pregão inteiro.
+        nota = "" if ok_dd else "limite estourado"
+        if ok_dd and base in ("trailing", "eod_trailing"):
+            nota = "piso estimado — o pico intradiário de dias passados não é visível"
         checks.append(_check("max_total_loss",
                              f"Perda máx. total ({r['max_total_loss_pct']}%, {base})",
-                             ok_dd, folga_total, 0,
-                             "" if ok_dd else "limite estourado"))
+                             ok_dd, folga_total, 0, nota))
     if lim_diario:
         ok_dd = folga_hoje is not None and folga_hoje > 0
         checks.append(_check("max_daily_loss",
                              f"Perda máx. do dia ({r['max_daily_loss_pct']}%)",
                              ok_dd, folga_hoje, 0,
                              "" if ok_dd else "limite do dia estourado"))
+    if lim_trade:
+        # quebra dura em várias mesas: não é "folga", é um trade que já
+        # aconteceu. Sem trade no período ainda não há o que reprovar.
+        ok_t = pior_trade is None or pior_trade > -lim_trade
+        checks.append(_check("max_trade_loss",
+                             f"Perda máx. por trade ({r['max_trade_loss_pct']}%)",
+                             ok_t, pior_trade, round(-lim_trade, 2),
+                             "" if ok_t else "um trade sozinho passou do limite"))
+
+    # ---- saldo inicial descasado da conta ----
+    # Um preset traz `start_balance` já preenchido (50k, no caso da Oracle). Se
+    # ele apontar para uma conta de outro tamanho, TODAS as réguas saem em
+    # dinheiro errado e o drawdown acusa quebra que não existe. A tela precisa
+    # dizer "confira o saldo", e não "você estourou o limite" — são problemas
+    # opostos e a segunda mensagem manda fechar posição à toa.
+    implicito = round(balance - total, 2) if balance is not None else None
+    descasado = bool(implicito is not None and sb > 0
+                     and abs(implicito - sb) > sb * 0.2)
+    if descasado:
+        checks.append(_check(
+            "config", "Saldo inicial confere com a conta", False,
+            round(sb, 2), implicito,
+            f"a conta sugere {_br(implicito)} — corrija o desafio ou a conta ligada"))
 
     # ---- prazo ----
     prazo_restante = None
@@ -349,9 +399,14 @@ def evaluate(ch: dict[str, Any], dias: list[dict[str, Any]],
         eta = _proximo_dia_util(date.today(), k).isoformat()
 
     # ---- status ----
-    violado = any(not c["ok"] for c in checks if c["id"] in ("max_total_loss", "max_daily_loss"))
+    QUEBRAS = ("max_total_loss", "max_daily_loss", "max_trade_loss")
+    violado = any(not c["ok"] for c in checks if c["id"] in QUEBRAS)
     tudo_ok = bool(checks) and all(c["ok"] for c in checks)
-    if violado:
+    if descasado:
+        # vem ANTES de "violado" de propósito: com o saldo errado a quebra é
+        # aritmética do desafio mal preenchido, não risco de verdade
+        status = "config"
+    elif violado:
         status = "violado"
     elif tudo_ok and (k == 0 or k is None):
         status = "liberado"
@@ -418,7 +473,8 @@ def state(ch: dict[str, Any], dias_report: list[dict[str, Any]],
     """
     ch = normalize(ch)
     ini = ch["start_date"]
-    dias = [{"date": d["date"], "net": d["net"], "trades": d["trades"], "manual": False}
+    dias = [{"date": d["date"], "net": d["net"], "trades": d["trades"],
+             "worst": d.get("worst"), "manual": False}
             for d in dias_report if not ini or d["date"] >= ini]
     vistos = {d["date"] for d in dias}
     for m in ch["manual_days"]:

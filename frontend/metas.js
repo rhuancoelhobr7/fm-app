@@ -22,6 +22,10 @@ const MT_STATUS = {
   liberado: ["up", "saque liberado"],
   ok: ["", "em dia"],
   atencao: ["warn", "atenção"],
+  /* "config" vem antes de "violado": saldo inicial que não bate com a conta
+     faz o drawdown acusar quebra que não existe, e mandar fechar posição por
+     causa disso seria o pior conselho possível. */
+  config: ["warn", "conferir saldo"],
   violado: ["dn", "violado"],
 };
 
@@ -126,6 +130,15 @@ function mtChecks(st) {
 /* ---------- projeção ---------- */
 function mtProjection(st) {
   const t = st.targets;
+  const cfg = st.checks.find((c) => c.id === "config");
+  if (cfg) {
+    return `<div class="mt-banner warn">
+      <b>O saldo inicial do desafio não bate com a conta.</b>
+      Você configurou ${fmt(cfg.current)} e a conta sugere ${fmt(cfg.need)}.
+      Enquanto isso não fechar, as réguas saem em dinheiro errado e o drawdown
+      acusa quebra que não existe — corrija o saldo inicial ou a conta ligada
+      ao desafio.</div>`;
+  }
   if (t.days_left == null) {
     return `<div class="mt-banner dim">Defina uma <b>meta por dia</b> no desafio
       para o app projetar quantos dias faltam.</div>`;
@@ -151,23 +164,28 @@ function mtDays(st) {
     hint: `${d.date} · ${signed(d.net)}${d.valid ? " · dia válido" : ""}`,
   })), { H: 120 });
 
+  /* Ordem pensada para o celular: a tabela é mais larga que a tela e rola.
+     "conta?" vem logo depois do resultado porque é a régua do desafio — deixá-la
+     por último a escondia atrás da rolagem, que é o pior lugar para a única
+     coluna que diz se o dia serviu para alguma coisa. Acumulado e % do total
+     são derivados: podem rolar. */
   const linhas = st.days.slice().reverse().map((d) => `
     <tr>
       <td class="nm">${d.date.slice(8, 10)}/${d.date.slice(5, 7)}${
         d.manual ? ` <em class="mt-man">manual</em>` : ""}</td>
       <td class="${clsPnl(d.net)}">${signed(d.net)}</td>
-      <td class="dim">${signed(d.cum)}</td>
-      <td class="dim">${d.share_pct == null ? "—" : fmt(d.share_pct, 1) + "%"}</td>
       <td>${d.valid ? `<span class="mt-pill up">válido</span>`
         : d.net < 0 ? `<span class="mt-pill dn">negativo</span>`
         : `<span class="mt-pill">não conta</span>`}</td>
+      <td class="dim">${signed(d.cum)}</td>
+      <td class="dim">${d.share_pct == null ? "—" : fmt(d.share_pct, 1) + "%"}</td>
     </tr>`).join("");
 
   return `<div class="rp-scroll">${bars}</div>
     <div class="rp-tbl">
       <table>
-        <thead><tr><th>dia</th><th>líquido</th><th>acum.</th>
-          <th>% do total</th><th>conta?</th></tr></thead>
+        <thead><tr><th>dia</th><th>líquido</th><th>conta?</th>
+          <th>acum.</th><th>% do total</th></tr></thead>
         <tbody>${linhas}</tbody>
       </table>
     </div>`;
@@ -209,6 +227,7 @@ const MT_CAMPOS = [
   ["consistency_max_day_pct", "Consistência %", "melhor dia abaixo de X% do total"],
   ["max_daily_loss_pct", "Perda máx. dia %", ""],
   ["max_total_loss_pct", "Perda máx. total %", ""],
+  ["max_trade_loss_pct", "Perda máx. trade %", "por posição; costuma ser quebra dura"],
   ["deadline_days", "Prazo (dias)", "vazio = sem prazo"],
 ];
 

@@ -19,6 +19,35 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
   avisa no log do serviço (uma vez por erro, que `get_accounts()` roda a cada
   request).
 
+### Corrigido
+- **Preset da Upcomers Oracle estava com o drawdown errado.** Eu tinha posto
+  8% estático; a mesa usa **5% trailing** (o "Dynamic Risk Shield": o piso
+  nasce 5% abaixo do saldo inicial e sobe junto com o pico de equity). A
+  diferença não é cosmética — no trailing, **um dia bom aperta a folga do dia
+  seguinte**, o contrário do que a intuição diz. Faltava também a regra de
+  **2% por trade**, que é quebra dura. Números conferidos contra a
+  documentação pública da mesa (agosto/2026).
+- **Notas do checklist saíam em formato inglês** ("9,750.95") no meio de uma
+  tela que escreve "9.750,95" em todo o resto.
+
+### Adicionado
+- **Regra de perda máxima por trade** (`max_trade_loss_pct`) no motor de
+  Metas. A régua é **por posição, não por dia**: numa cesta de 7 pernas o dia
+  inteiro pode caber no limite diário com uma perna sozinha estourando — e é
+  ela que quebra a conta. Entra no status `violado` como as outras quebras
+  duras.
+- **Aviso de saldo inicial descasado**: o preset traz 50k preenchido, e
+  apontado para uma conta de outro tamanho o drawdown acusava quebra que não
+  existe. Agora o desafio fica com status **"conferir saldo"** e um banner
+  explicando — em vez de mandar fechar posição por um problema de cadastro.
+- **Piso do trailing avisa que é estimado**: o app não enxerga o pico
+  intradiário de dias já fechados, então a folga erra para o lado **otimista**.
+  Isso agora aparece na linha da regra, porque errar otimista numa trava de
+  risco é o lado perigoso.
+- Na tabela de dias do desafio, a coluna **"conta?"** subiu para logo depois do
+  resultado: ela é a régua do desafio e estava escondida atrás da rolagem
+  horizontal no celular.
+
 ### Adicionado
 - **Aba Diário e tela de Config** (fase E do `ECOSSISTEMA.md` — o ecossistema
   fecha aqui).
