@@ -279,14 +279,38 @@ para impedir.
 Daí duas coisas no motor de Metas:
 
 - **A meta do dia é líquida**, e a tela mostra também a **meta bruta**
-  correspondente: `meta_bruta = meta_líquida + custo_estimado`. Sem isso você
+  correspondente: `meta_bruta = meta_líquida + custo_previsto`. Sem isso você
   mira no número errado.
-- **`cost_model` por conta**: `commission_per_lot` e `pairs_por_cesta`,
-  estimados sozinhos do histórico (mediana de `commission ÷ volume` dos trades
-  reais) e editáveis. É o que transforma "custo" numa previsão em vez de uma
-  surpresa no fim do dia.
+- **A comissão é regra da mesa, não estimativa** — ver §4.4.
 
-### 4.4 Onde isto já está certo, e onde não está
+### 4.4 A comissão é uma regra da mesa
+
+Isto corrige uma premissa errada da primeira versão deste documento. Eu tratei
+a comissão como característica da corretora, a ser descoberta medindo o
+histórico. Não é: **a mesa publica o valor no regulamento** — a Upcomers tem
+regra fixa sobre isso. É um número conhecido e contratual, igual ao alvo de
+lucro e ao limite de drawdown.
+
+Consequências:
+
+- `commission_per_lot` mora em **`rules`**, junto das outras regras do desafio,
+  e não num `cost_model` estimado por conta. Vem preenchido no preset da mesa,
+  como todo o resto.
+- **O problema de conta nova desaparece.** O valor é conhecido antes do
+  primeiro trade, então a meta bruta está certa desde o dia 1. A pergunta que
+  eu tinha feito ("e quando não há histórico de onde estimar?") não existia.
+- A medição do histórico **não some — muda de papel**. Em vez de ser a fonte do
+  número, vira **conferência dele**: `history.py` calcula o
+  `commission_per_lot` realmente cobrado (mediana de `commission ÷ volume`) e o
+  motor compara com o declarado na regra. Divergiu, a tela avisa.
+
+Essa divergência é informação de verdade, não paranoia de programador: ou eu
+digitei a regra errada ao cadastrar o desafio, ou a mesa está cobrando
+diferente do que publicou. Os dois casos você quer saber, e nenhum dos dois
+aparece sozinho. Mesmo espírito da conferência do §4.2 — a tela fala quando
+a realidade discorda do que ela supõe.
+
+### 4.5 Onde isto já está certo, e onde não está
 
 `ClosedTodayJson` no `AccountExport.mq5` já soma `profit + commission + swap`,
 então o painel **Dia** de hoje já é líquido — bom. Mas ele descarta deal sem
@@ -389,12 +413,13 @@ nova é um formulário, não um patch.
     "max_total_loss_pct": 8,
     "drawdown_basis": "static",
     "deadline_days": null,
-    "payout_cycle_days": 14
+    "payout_cycle_days": 14,
+    "commission_per_lot": 3.0,
+    "commission_sides": 2
   },
-  "plan": { "daily_target": 300, "rr": 2, "max_risk_pct": 2 },
+  "plan": { "daily_target": 300, "rr": 2, "max_risk_pct": 2,
+            "pairs_per_basket": 6 },
   "pnl_basis": "net",
-  "cost_model": { "commission_per_lot": 3.0, "pairs_per_basket": 6,
-                  "auto": true },
   "manual_days": []
 }
 ```
@@ -413,10 +438,13 @@ nova é um formulário, não um patch.
   marcados como manuais.
 - `pnl_basis`: `net` por padrão, e é o que a Upcomers usa. Fica como campo
   porque mesa que conta bruto existe — mas o default nunca é o que engana.
-- `cost_model`: com `auto: true`, o `commission_per_lot` é a mediana de
-  `commission ÷ volume` dos trades reais da conta, recalculada a cada
-  avaliação; editável quando a conta é nova e ainda não tem de onde estimar.
-  É o que permite converter meta líquida em meta bruta (§4.3).
+- `rules.commission_per_lot` + `commission_sides`: **é regra da mesa**, copiada
+  do regulamento junto com as outras (§4.4). Já vem no preset. `commission_sides`
+  diz se a mesa cobra só na abertura (`1`) ou nas duas pontas (`2`) — muda o
+  custo pela metade, então não dá para supor.
+- `plan.pairs_per_basket`: quantas pernas você costuma montar. É seu, não da
+  mesa — por isso mora no `plan`. Com os três, o custo previsto do dia é
+  `commission_per_lot × lote × pernas × lados`, e a meta bruta sai daí.
 
 **Presets** em `backend/app/goals_presets.py` — começa com Upcomers Oracle 50k
 (as regras do tracker) e um genérico "2 fases 8%/5%". Escolher preset preenche
@@ -441,6 +469,7 @@ Devolve, para cada desafio:
     {"id":"min_days","label":"5 dias válidos","ok":false,
      "current":3,"need":5,"note":"faltam 2 dias com ≥ $250"}
   ],
+  "commission_check": {"declared": 3.0, "measured": 3.05, "ok": true},
   "targets": {
     "day_target": 300, "day_target_gross": 318.0,
     "day_cap": 431.20, "day_cap_gross": 449.20, "day_stop": -300,
@@ -580,7 +609,9 @@ test_reports.py    profit factor com zero perdas, max DD, win rate sem trades,
                    win rate que muda de sinal do bruto p/ o líquido
 test_goals.py      days_left e day_cap contra a tabela do tracker atual;
                    dia negativo; fuso do dia; os três tipos de drawdown;
-                   o dia de +$260 bruto que NÃO conta como válido (§4.3)
+                   o dia de +$260 bruto que NÃO conta como válido (§4.3);
+                   comissão declarada divergindo da cobrada (§4.4);
+                   commission_sides = 1 vs 2
 test_journal.py    CRUD e arquivo ausente
 ```
 
@@ -631,30 +662,19 @@ As duas menores, por último.
 
 ---
 
-## 12. Em aberto
+## 12. Decidido — nada bloqueia a fase A
 
-As três de antes estão respondidas: histórico **ilimitado** (`InpHistoryDays = 0`,
-com regravação só quando muda), saques e depósitos **separados em `cash`** e
-fora de qualquer regra, e desafio encerrado **não** precisa sobreviver à conta —
-ledger fica fora de escopo.
+Todas as pendências foram respondidas:
 
-Sobraram duas, e as duas nasceram da conversa sobre comissão:
+| | |
+|---|---|
+| Janela do histórico | **Ilimitada** (`InpHistoryDays = 0`), com regravação só quando muda |
+| Saques e depósitos | Separados em `cash`, fora de qualquer regra |
+| Desafio encerrado | **Não** precisa sobreviver à conta — ledger fora de escopo |
+| Valor da comissão | **Regra da mesa**, no `rules` do desafio e no preset (§4.4). O histórico confere, não estima |
+| Conferência que não fecha | **Mostra os números com o aviso em destaque**, nunca esconde |
 
-1. **Custo estimado: automático ou digitado?** A proposta é `auto: true` — a
-   mediana de `commission ÷ volume` dos trades reais da conta. É preciso e não
-   dá trabalho, mas em conta nova não há de onde estimar e a meta bruta sai
-   igual à líquida no primeiro dia. Alternativa: você digita o valor da tabela
-   da corretora uma vez, por conta. Dá para ter os dois (digitado como
-   semente, automático assumindo depois de N trades) — se quiser assim, é o que
-   implemento.
-
-2. **Quando a conferência não fechar, o que a tela faz?** Proposta: mostra os
-   números mesmo assim, com a diferença em destaque e o aviso de que estão
-   incompletos — nunca esconde. A alternativa (recusar mostrar até fechar) é
-   mais segura e mais irritante; num app de um usuário só, acho que avisar
-   basta. Seu chamado.
-
-E um aviso operacional para quando a fase B rodar: a primeira leitura vai dizer
-se a sua corretora lança comissão **junto do deal** ou **como deal separado**.
-Se for separado, o painel Dia de hoje já está subestimando o custo — e aí o
-conserto do §4.4 vale por si, antes mesmo de existir Reports.
+Fica um aviso operacional para quando a fase B rodar: a primeira leitura vai
+dizer se a sua corretora lança comissão **junto do deal** ou **como deal
+separado**. Se for separado, o painel Dia de hoje já está subestimando o custo
+— e aí o conserto do §4.5 vale por si, antes mesmo de existir Reports.

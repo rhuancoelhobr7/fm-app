@@ -32,11 +32,19 @@
   </div>
 </header>
 
-<!-- As duas .col existem só pra dar colunas independentes no desktop (telas
-     largas): no celular elas viram `display: contents` e a ordem dos cards é
-     exatamente a de sempre. Card novo? Ponha dentro de uma das duas. -->
+<!-- Barra de abas. O conteúdo é montado pelo core.js a partir do que as
+     páginas registram em PAGES — não repita os nomes aqui. Fica escondida
+     enquanto o gate do token está na tela. No celular ela é fixa embaixo
+     (polegar); no desktop vira uma linha sob a topbar. -->
+<nav class="tabbar" id="tabbar" hidden></nav>
+
+<!-- Uma seção .page por aba, e dentro dela as duas .col de sempre:
+     no desktop viram colunas independentes com rolagem própria; no celular
+     são `display: contents` e os cards seguem a ordem do HTML.
+     Card novo? Escolha a aba e ponha dentro de uma das .col dela. -->
 <main>
- <div class="col">
+ <section class="page" data-page="trade">
+  <div class="col">
   <section class="card" id="card-account">
     <div class="card-head">
       <h2>Conta</h2>
@@ -61,7 +69,9 @@
     <div class="day-head"><label>Fechados hoje</label><b id="day-total">—</b></div>
     <div id="day-closed"></div>
   </section>
+  </div>
 
+  <div class="col">
   <section class="card" id="card-exec">
     <div class="card-head">
       <h2>Execução <em>CESTA</em></h2>
@@ -85,9 +95,11 @@
     <div id="exec-plan"></div>
     <div class="meta" id="exec-msg"></div>
   </section>
- </div>
+  </div>
+ </section>
 
- <div class="col">
+ <section class="page" data-page="analise" hidden>
+  <div class="col">
   <section class="card" id="card-css">
     <div class="card-head">
       <h2>Força das moedas <em>CSS</em></h2>
@@ -116,7 +128,9 @@
     <div class="css-chart" id="css-chart"></div>
     <div id="css-rows"></div>
   </section>
+  </div>
 
+  <div class="col">
   <section class="card" id="card-ifm">
     <div class="card-head">
       <h2>Índice de força <em>IFM</em></h2>
@@ -153,7 +167,8 @@
       <tbody id="atr-body"></tbody>
     </table>
   </section>
- </div>
+  </div>
+ </section>
 </main>
 
 <div class="gate" id="gate">
@@ -206,6 +221,9 @@
 <!-- leitura do cursor (crosshair): fixa no topo, upright em tela cheia e inline -->
 <div class="css-cursor-read" id="css-cursor-read" hidden></div>
 
-<script src="app.js"></script>
+<!-- clássicos e nesta ordem, de propósito: um escopo global só, sem bundler
+     (ver docs/ECOSSISTEMA.md §2). core.js declara o que live.js usa. -->
+<script src="core.js"></script>
+<script src="live.js"></script>
 </body>
 </html>

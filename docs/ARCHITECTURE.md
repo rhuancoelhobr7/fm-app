@@ -4,9 +4,10 @@ Leia este arquivo **antes** de sair procurando código — ele diz onde está ca
 coisa e onde mexer para cada tipo de tarefa, sem varrer o repo. O contrato dos
 JSONs (formato exato) e as regras invioláveis estão no `CLAUDE.md`.
 
-> **A caminho:** `docs/ECOSSISTEMA.md` projeta a virada para app com abas
-> (Trade · Análise · Reports · Metas · Diário · Config). Enquanto não estiver
-> implementado, este arquivo descreve o app one-page atual.
+> **Ecossistema:** o app é multi-página desde a fase A — hoje **Trade** e
+> **Análise**; Reports, Metas, Diário e Config entram nas fases seguintes.
+> O projeto inteiro (contratos, motor de metas, ordem de entrega) está em
+> `docs/ECOSSISTEMA.md`.
 
 ## Fluxo de dados (uma passada)
 
@@ -16,10 +17,10 @@ Indicadores MT5 (.mq5, SE_Export*)  ─escrevem─►  MQL5/Files/app_state/*.js
 backend/app/state_reader.py + mt5_client.py + day.py ◄────┘
         │  funde, marca staleness, monta payload
         ▼
-backend/app/main.py  ── WS /ws (push on-change) + /api/* ──►  frontend/app.js
+backend/app/main.py  ── WS /ws (push on-change) + /api/* ──►  frontend/core.js
                                                                  │ render() por painel
                                                                  ▼  PWA (Tailscale HTTPS)
-Execução (fase 3):  app.js ─POST /api/exec/*─► exec_bridge.py ─arquivo─► OrderBridge.mq5
+Execução (fase 3): live.js ─POST /api/exec/*─► exec_bridge.py ─arquivo─► OrderBridge.mq5
                     app_cmd/order_request.txt → order_result.json
 ```
 
@@ -27,19 +28,21 @@ Execução (fase 3):  app.js ─POST /api/exec/*─► exec_bridge.py ─arquivo
 
 | Quero… | Mexa em |
 |---|---|
-| Adicionar/alterar um campo exportado | o `SE_Export*` do `.mq5` **+** o mock em `backend/mock/` **+** o contrato no `CLAUDE.md` **+** o `render*` no `frontend/app.js` |
+| Adicionar/alterar um campo exportado | o `SE_Export*` do `.mq5` **+** o mock em `backend/mock/` **+** o contrato no `CLAUDE.md` **+** o `render*` no `frontend/live.js` |
 | Mudar cadência de export | inputs `InpRefreshSec`/`InpPeriodSec` nos `.mq5`; do lado do backend, `_WS_POLL_S`/`_WS_HEARTBEAT_S` em `main.py` |
-| Como o gráfico de linhas do CSS desenha | `cssChart()` em `app.js` (escala=`cssPxPerBar`, margem=`cssShiftPx`, separadores: intraday = gap + virada do dia operacional com domingo→segunda, rótulo em `dSrv`; D1/W1=mês, MN=ano via `dOp`; `cutLeadingEmpty` corta as barras sem histórico e `chartOrEmpty` troca o gráfico pela mensagem quando o TF não tem série) |
+| Como o gráfico de linhas do CSS desenha | `cssChart()` em `live.js` (escala=`cssPxPerBar`, margem=`cssShiftPx`, separadores: intraday = gap + virada do dia operacional com domingo→segunda, rótulo em `dSrv`; D1/W1=mês, MN=ano via `dOp`; `cutLeadingEmpty` corta as barras sem histórico e `chartOrEmpty` troca o gráfico pela mensagem quando o TF não tem série) |
 | Quantas barras o app mostra num TF | `InpBars` (teto) e `SE_MaxSeries` (piso real do broker) no `..._EXP.mq5`; `SE_HIST=800` é o teto do JSON. **Os dois andam juntos** (`N = min(InpBars, SE_HIST, profundidade)`): subir só um não muda nada. Comprimento oscilando? O `SE_MaxSeries` usa o **menor** histórico entre os 28 pares — o `SE_LogN` imprime no log qual par está limitando, e quem preenche a profundidade é o `SE_Preload` |
-| Horários / fuso (Cuiabá) | helpers `dSrv`/`dReal`/`dOp`/`hmSrv`/`hmReal` no topo de `app.js`; `srvShift` é recalculado em `render()` |
+| Horários / fuso (Cuiabá) | helpers `dSrv`/`dReal`/`dOp`/`hmSrv`/`hmReal` no topo do `core.js`; `srvShift` é recalculado em `syncSrvShift()` |
 | Painel de conta / posições | `renderAccount()` (front); dados de `mt5_client._read_account_file()` ← `AccountExport.mq5` |
 | Fechados do dia / cestas / equity | `backend/app/day.py` (`group_baskets`, `_closed_today`, `equity_sample`) + `renderDay()` |
 | Painel MÉTRICAS-Z (IFM) | export: `SE_MetricsJson()` em `IFM_EXP.mq5` (espelha `RenderMetrics`); front: `renderMetrics()` |
-| Execução de cesta / travas | `exec_bridge.py` (kill/gates/protocolo) **+** `OrderBridge.mq5` (`DoPlan`/`DoExecute`/`DoClose`) **+** UI em `app.js` (`doPlan`/`confirmExecute`/`doClose`) |
+| Execução de cesta / travas | `exec_bridge.py` (kill/gates/protocolo) **+** `OrderBridge.mq5` (`DoPlan`/`DoExecute`/`DoClose`) **+** UI em `live.js` (`doPlan`/`confirmExecute`/`doClose`) |
 | Alvo (orçamento ATR × % dele × pips manuais) / SL opcional | campos `tp_mode`/`tp_pct`/`tp_pips`/`sl` do request: `exec_bridge.plan` (valida) → `DoPlan` no `OrderBridge.mq5` (1ª passada do alvo: `tpPips = saldo × tp_pct/100`; `useSL` zera o SL) → pickers `renderExecPickers`/`numRow` e rótulo `alvoTxt` em `renderPlan`/`confirmExecute` |
 | Tamanho do lote: risco% **ou** ganho em $ | campos `size_mode`/`target_money`: `exec_bridge.plan` (valida faixa) → `DoPlan` (`byMoney`: `lot = (alvo÷pernas) / (tpPips × pipValue)`; teto de risco vira teto do alvo → `target_capped`) → linhas `exec-size`/`exec-money` em `renderExecPickers` e os totais `target_total`/`tp_money` em `renderPlan` |
-| Onde um card aparece / largura da tela | `main > .col` no `index.html` (dois envelopes: esquerda = conta/dia/execução, direita = CSS/IFM/ATR) + os `@media (min-width: 1040px/1600px)` no fim do `styles.css`. No celular as `.col` são `display: contents` — card novo entra numa das duas e a ordem no mobile é a do HTML. No desktop **cada coluna rola sozinha** (a página não rola: `body` flex de altura fixa + `overflow-y: auto` na `.col`) |
-| Cores / tema claro-escuro | tokens no topo do `frontend/styles.css` (`:root` = escuro, `[data-theme="light"]` = claro); ciclo do botão em `applyTheme`/`cycleTheme`/`initTheme` no `app.js`; resolução inicial no script inline do `<head>` do `index.html`. Cor nova? **crie um token nos dois blocos**, não escreva hex na regra |
+| Onde um card aparece / largura da tela | uma `<section class="page">` por aba no `index.html`, com duas `.col` dentro (Trade: conta+dia \| execução; Análise: CSS \| IFM+ATR) + os `@media (min-width: 1040px/1600px)` no fim do `styles.css`. No celular as `.col` são `display: contents` — card novo entra numa das duas e a ordem no mobile é a do HTML. No desktop **cada coluna rola sozinha** (a página não rola: `body` flex de altura fixa + `overflow-y: auto` na `.col`) |
+| Criar uma aba nova | `PAGES.<nome> = {label, icon, mount, update, reset}` no seu próprio `.js` (carregado depois do `core.js`) + uma `<section class="page" data-page="<nome>">` no `index.html` + o arquivo no `SHELL` do `sw.js`. A barra de abas se monta sozinha a partir do `PAGES`; **não** há lista de abas escrita à mão |
+| Por que a aba não atualiza | `render()` no `core.js` só chama o `update()` da aba **ativa** — de propósito. Aba escondida fica congelada e reidrata no `goTo()` |
+| Cores / tema claro-escuro | tokens no topo do `frontend/styles.css` (`:root` = escuro, `[data-theme="light"]` = claro); ciclo do botão em `applyTheme`/`cycleTheme`/`initTheme` no `core.js`; resolução inicial no script inline do `<head>` do `index.html`. Cor nova? **crie um token nos dois blocos**, não escreva hex na regra |
 | Nova rota HTTP/WS | `backend/app/main.py` |
 | Staleness (idade "DESATUALIZADO") | `config.py` (`stale_*`) + `state_reader.py` |
 | Frequência/flicker de re-render no app | `scheduleRender()` (throttle) e a montagem de `sig` em `render()` |
@@ -78,10 +81,36 @@ Execução (fase 3):  app.js ─POST /api/exec/*─► exec_bridge.py ─arquivo
   `app_cmd/`) — vêm de `data_dir`/`trade_dir`, ou os dois do `files_dir` quando
   um terminal só faz tudo. `.split` diz se estão separados.
 
-## Frontend (`frontend/app.js`, vanilla, sem build)
+## Frontend (vanilla, sem build)
 
-Ordem no arquivo: gate/token → WebSocket (`connect`) → helpers de tempo (fuso)
-→ `render*` de cada painel → `render()` (diffing por painel) → execução (fase 3).
+Scripts **clássicos** (um escopo global só), nesta ordem no `index.html`:
+
+- **`core.js`** — o shell: gate/token, WebSocket (`connect`), helpers de fmt e
+  de fuso, tema, contas (`api`/`initAccounts`/`switchAccount`), **roteador de
+  abas** e o `render()` raiz. Não desenha painel nenhum.
+- **`live.js`** — as páginas **Trade** e **Análise**: todos os `render*` e a
+  execução da fase 3.
+
+Nada de módulos ES nem bundler — o porquê está no §2 do `ECOSSISTEMA.md`. Como
+o escopo é um só, **`let`/`const` de mesmo nome em dois arquivos quebra o app
+em runtime**; na dúvida, `grep` antes de declarar.
+
+### Roteador (`core.js`)
+
+Uma página se registra em `PAGES` e ganha aba automaticamente:
+
+```js
+PAGES.trade = { label, icon, mount(), update(payload), reset(), enter?, leave? };
+```
+
+`mount()` roda uma vez no boot (liga os handlers); `update()` só é chamado na
+aba **ativa** — é isso que impede o gráfico de 500 barras de ser refeito a cada
+tick do WS com o painel de conta na tela. `reset()` é a troca de conta. Rotas
+são hash (`#/trade`): o backend serve o front com `StaticFiles(html=true)`, e
+um refresh em `/analise` seria 404 sem rota catch-all.
+
+Ordem dentro do `live.js`: `render*` de cada painel → execução (fase 3) →
+registro das páginas (com o diffing por `sig`, um jogo por aba).
 
 - **Tempo/fuso**: `dSrv` (MT5→Cuiabá), `dReal` (epoch→Cuiabá), `dOp` (dia operacional/broker), `hmSrv/hmReal`.
 - **Painéis**: `renderAccount`, `renderDay` (+`eqSvg`), `renderCSS` (+`cssChart`), `renderIFM` (+`renderMetrics`), `renderATR`.
@@ -95,8 +124,9 @@ Ordem no arquivo: gate/token → WebSocket (`connect`) → helpers de tempo (fus
   no localStorage; "auto" apaga a chave e segue o `matchMedia`). O `<head>` já
   põe o `data-theme` antes da 1ª pintura; o `applyTheme` só repinta o ícone e a
   meta `theme-color` (lida do token `--bg`, pra não duplicar cor no JS).
-- **`index.html`/`styles.css`**: markup dos cards + estilos (**todos por token**,
-  ver a linha "Cores / tema" na tabela acima); `sw.js`: cache do shell (bump por versão).
+- **`index.html`/`styles.css`**: markup das abas e dos cards + estilos (**todos
+  por token**, ver a linha "Cores / tema" na tabela acima); `sw.js`: cache do
+  shell — **liste o arquivo novo no `SHELL` e suba a versão**.
 
 ## MQL5 (`mql5/`) — funções-chave
 

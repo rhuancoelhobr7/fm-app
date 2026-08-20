@@ -1,0 +1,334 @@
+/* FM App — núcleo do shell (core)
+   Token/gate, WebSocket, helpers compartilhados, tema, contas e o ROTEADOR
+   de abas. Não desenha painel nenhum: quem desenha são as páginas que se
+   registram em PAGES (ver live.js). Ordem no index.html: core.js primeiro.
+   Fluxo: token -> /api/ping -> WebSocket /ws -> render() da aba ATIVA.
+   Reconexão com backoff; badge de conexão no topo. */
+"use strict";
+
+const $ = (id) => document.getElementById(id);
+const CCY_ORDER = ["USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD"];
+/* Cores das moedas: os valores moram no styles.css (`--c-USD`…), um jogo por
+   tema — no claro os tons neon do escuro somem no branco. Aqui só os tokens:
+   var() vale tanto em style inline quanto em atributo de SVG inline, então a
+   troca de tema repinta as linhas do gráfico sem re-render. */
+const CCY_COLORS = Object.fromEntries(
+  ["USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD"].map((c) => [c, `var(--c-${c})`]));
+
+let token = localStorage.getItem("app_token") || "";
+let ws = null;
+let retryMs = 1000;
+let last = null;                                    // último payload do WS
+let accId = localStorage.getItem("acc_id") || "";   // conta MT5 selecionada
+let accounts = [];
+
+/* ---------- tema ---------- */
+/* 3 estados no mesmo botão: auto (segue o sistema) → claro → escuro → auto.
+   Em "auto" a chave sai do localStorage — assim o sistema volta a mandar, em
+   vez de congelar o valor de hoje. O <head> já resolveu o tema inicial; aqui
+   só o ciclo, o ícone e a cor da barra do navegador. */
+const THEMES = ["auto", "light", "dark"];
+/* emoji (com VS16) em vez de glifo mono: ☀/☾ caem em fonte de símbolo e saem
+   minúsculos e desalinhados em parte dos aparelhos */
+const THEME_UI = {
+  auto: ["🌗", "automático (segue o sistema)"],
+  light: ["☀️", "claro"],
+  dark: ["🌙", "escuro"],
+};
+const sysLight = window.matchMedia("(prefers-color-scheme: light)");
+let theme = localStorage.getItem("fm_theme") || "auto";
+if (!THEMES.includes(theme)) theme = "auto";
+
+function applyTheme() {
+  const eff = theme === "auto" ? (sysLight.matches ? "light" : "dark") : theme;
+  document.documentElement.dataset.theme = eff;
+  /* a meta theme-color sai do próprio token: o CSS é a fonte única das cores */
+  const bg = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
+  if (bg) $("meta-theme").setAttribute("content", bg);
+  const [icon, label] = THEME_UI[theme];
+  $("theme-btn").textContent = icon;
+  $("theme-btn").title = `tema: ${label} — toque p/ trocar`;
+}
+
+function cycleTheme() {
+  theme = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length];
+  if (theme === "auto") localStorage.removeItem("fm_theme");
+  else localStorage.setItem("fm_theme", theme);
+  applyTheme();
+}
+
+function initTheme() {
+  $("theme-btn").addEventListener("click", cycleTheme);
+  sysLight.addEventListener("change", () => { if (theme === "auto") applyTheme(); });
+  applyTheme();
+}
+
+/* ---------- gate ---------- */
+async function tryToken(t) {
+  const r = await fetch(`/api/ping?token=${encodeURIComponent(t)}`);
+  return r.ok;
+}
+
+function showGate(msg = "") {
+  $("gate").classList.add("show");
+  $("gate-err").textContent = msg;
+  $("tabbar").hidden = true;      /* sem token não há app: some a barra de abas */
+}
+
+$("gate-go").addEventListener("click", async () => {
+  const t = $("gate-token").value.trim();
+  if (!t) return;
+  if (await tryToken(t)) {
+    token = t;
+    localStorage.setItem("app_token", t);
+    $("gate").classList.remove("show");
+    await start();
+  } else {
+    $("gate-err").textContent = "Token recusado.";
+  }
+});
+
+/* ---------- websocket ---------- */
+function setConn(cls, txt) {
+  const el = $("conn");
+  el.className = "conn " + cls;
+  $("conn-txt").textContent = txt;
+}
+
+function connect() {
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  const acc = accId ? `&account=${encodeURIComponent(accId)}` : "";
+  ws = new WebSocket(`${proto}://${location.host}/ws?token=${encodeURIComponent(token)}${acc}`);
+  setConn("", "conectando…");
+
+  ws.onopen = () => { retryMs = 1000; setConn("ok", "ao vivo"); };
+  ws.onmessage = (ev) => {
+    last = JSON.parse(ev.data);
+    scheduleRender();   // coalesce: no máx. 1 render/s (o WS chega ~1-3x/s)
+  };
+  ws.onclose = (ev) => {
+    if (ev.code === 4401) { showGate("Sessão expirada — cole o token de novo."); return; }
+    setConn("err", "reconectando…");
+    setTimeout(connect, retryMs);
+    retryMs = Math.min(retryMs * 1.7, 15000);
+  };
+  ws.onerror = () => ws.close();
+}
+
+/* ---------- helpers ---------- */
+const fmt = (v, d = 2) => (v == null ? "—" : Number(v).toLocaleString("pt-BR", { minimumFractionDigits: d, maximumFractionDigits: d }));
+const signed = (v, d = 2) => (v > 0 ? "+" : "") + fmt(v, d);
+const cls = (v) => (v > 0 ? "up" : v < 0 ? "dn" : "");
+/* P&L em dinheiro: ganho continua verde; LOSS vira NEUTRO (cinza), não vermelho */
+const clsPnl = (v) => (v > 0 ? "up" : v < 0 ? "loss" : "");
+/* Fuso de CUIABÁ (UTC-4, sem horário de verão). Timestamps do MT5 vêm no
+   horário do servidor/broker; srvShift = ts - ts_local (do próprio payload)
+   converte servidor→Cuiabá sem chutar e à prova do DST do broker.
+   dSrv: timestamp do MT5 → Cuiabá | dReal: epoch real (backend) → Cuiabá. */
+const CUIABA_OFF = -4 * 3600;
+let srvShift = 7 * 3600;
+const p2 = (v) => String(v).padStart(2, "0");
+const dSrv = (ts) => new Date((ts - srvShift) * 1000);
+// dia OPERACIONAL = data crua do servidor/broker (onde o candle D1 vira e o
+// mercado fecha/abre) — usado nos separadores do gráfico, como no MT5.
+const dOp = (ts) => new Date(ts * 1000);
+const dReal = (ts) => new Date((ts + CUIABA_OFF) * 1000);
+const hmSrv = (ts) => `${p2(dSrv(ts).getUTCHours())}:${p2(dSrv(ts).getUTCMinutes())}`;
+const hmReal = (ts) => `${p2(dReal(ts).getUTCHours())}:${p2(dReal(ts).getUTCMinutes())}`;
+
+function metaLine(src, label) {
+  if (!src || !src.ok) return `<span class="stale">${label}: sem dados</span>`;
+  const age = src.age_s == null ? "" : ` · ${Math.round(src.age_s)}s atrás`;
+  return src.stale
+    ? `<span class="stale">${label}: DESATUALIZADO${age}</span>`
+    : `${label} ao vivo${age}`;
+}
+
+function tfTabs(el, tfs, current, onPick) {
+  el.innerHTML = "";
+  tfs.forEach((tf) => {
+    const b = document.createElement("button");
+    b.textContent = tf;
+    if (tf === current) b.classList.add("on");
+    b.onclick = () => onPick(tf);
+    el.appendChild(b);
+  });
+}
+
+/* ---------- API ---------- */
+async function api(path, body) {
+  const acc = accId ? `&account=${encodeURIComponent(accId)}` : "";
+  const r = await fetch(`${path}?token=${encodeURIComponent(token)}${acc}`, body ? {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ account: accId, ...body }),
+  } : undefined);
+  return r.json();
+}
+
+/* ---------- seletor de conta (multi-conta) ---------- */
+async function initAccounts() {
+  try {
+    accounts = (await api("/api/accounts")).accounts || [];
+  } catch (e) { accounts = []; }
+  const sel = $("acc-select");
+  if (accounts.length <= 1) {
+    sel.hidden = true;
+    accId = accounts[0] ? accounts[0].id : "";
+    return;
+  }
+  if (!accounts.some((a) => a.id === accId)) accId = accounts[0].id;
+  localStorage.setItem("acc_id", accId);
+  sel.innerHTML = "";
+  for (const a of accounts) {
+    const o = document.createElement("option");
+    o.value = a.id; o.textContent = a.label; if (a.id === accId) o.selected = true;
+    sel.appendChild(o);
+  }
+  sel.hidden = false;
+  sel.onchange = () => switchAccount(sel.value);
+}
+
+function switchAccount(id) {
+  if (id === accId) return;
+  accId = id;
+  localStorage.setItem("acc_id", id);
+  last = null;
+  /* conta nova = nada do que está na tela vale: cada página joga fora o
+     cache de sig dela e refaz o que for próprio (o plano de cesta, o status
+     de execução). Antes isso era um `rendered = {}` solto aqui dentro. */
+  for (const p of Object.values(PAGES)) if (p.reset) p.reset();
+  if (ws) { ws.onclose = null; try { ws.close(); } catch (e) {} }
+  connect();
+}
+
+/* ---------- roteador de abas ----------
+   Hash e não History API: o backend serve o front com StaticFiles(html=true),
+   então um refresh em /analise seria 404 sem rota catch-all no FastAPI. Hash
+   não pede nada do servidor e continua funcionando offline pelo sw.js.
+
+   Uma página se registra assim (o "framework" inteiro é isto):
+
+     PAGES.trade = {
+       label: "Trade", icon: "<svg…>",
+       mount() {},          // uma vez, no boot: liga os handlers do DOM
+       update(payload) {},  // frame do WS — SÓ na aba ativa
+       reset() {},          // troca de conta: limpa o que era da conta velha
+       enter() {}, leave() {},   // opcionais
+     };
+
+   O ganho não é organizacional: antes o render() redesenhava CSS+IFM+ATR a
+   cada tick mesmo com o painel de conta na tela. Agora só a aba viva desenha. */
+const PAGES = {};
+let activePage = "";
+let mounted = false;
+
+const pageNames = () => Object.keys(PAGES);
+
+function pageFromHash() {
+  const h = (location.hash || "").replace(/^#\/?/, "");
+  if (PAGES[h]) return h;
+  const saved = localStorage.getItem("fm_page");
+  return PAGES[saved] ? saved : pageNames()[0];
+}
+
+function buildTabs() {
+  const bar = $("tabbar");
+  bar.innerHTML = "";
+  for (const name of pageNames()) {
+    const p = PAGES[name];
+    const b = document.createElement("button");
+    b.dataset.page = name;
+    b.type = "button";
+    b.innerHTML = `${p.icon || ""}<span>${p.label || name}</span>`;
+    b.onclick = () => goTo(name);
+    bar.appendChild(b);
+  }
+}
+
+function goTo(name) {
+  if (!PAGES[name] || name === activePage) return;
+  const prev = PAGES[activePage];
+  if (prev && prev.leave) prev.leave();
+
+  activePage = name;
+  localStorage.setItem("fm_page", name);
+  document.querySelectorAll("main > .page").forEach((el) => {
+    el.hidden = el.dataset.page !== name;
+  });
+  $("tabbar").querySelectorAll("button").forEach((b) => {
+    b.classList.toggle("on", b.dataset.page === name);
+  });
+  if (location.hash !== `#/${name}`) location.hash = `#/${name}`;
+
+  const p = PAGES[name];
+  if (p.enter) p.enter();
+  /* a aba estava congelada (não recebia update): desenha o payload atual.
+     A ordem importa — o `hidden` já saiu acima, senão clientWidth seria 0 e
+     o gráfico do CSS sairia com largura zero. */
+  if (last) render(last);
+}
+
+function initRouter() {
+  buildTabs();
+  window.addEventListener("hashchange", () => goTo(pageFromHash()));
+  const first = pageFromHash();
+  activePage = "";           // força o goTo a rodar de verdade
+  goTo(first);
+}
+
+/* ---------- render raiz ----------
+   Só resolve o fuso e entrega o payload pra aba ativa. O diffing por painel
+   (o `sig`) mora em cada página, junto de quem sabe o que é "mudou". */
+function syncSrvShift(payload) {
+  const s = (payload.state && payload.state.sources) || {};
+  for (const k of ["css", "ifm", "atr"]) {
+    const d = s[k] && s[k].data;
+    if (d && d.ts && d.ts_local) { srvShift = d.ts - d.ts_local; break; }
+  }
+}
+
+// throttle: agrupa as mensagens do WS num render por segundo (calmo, mas fresco)
+let renderTimer = null, lastRenderMs = 0;
+const RENDER_MIN_MS = 1000;
+function scheduleRender() {
+  if (renderTimer) return;
+  const wait = Math.max(0, RENDER_MIN_MS - (performance.now() - lastRenderMs));
+  renderTimer = setTimeout(() => {
+    renderTimer = null;
+    lastRenderMs = performance.now();
+    render(last);
+  }, wait);
+}
+
+function render(payload) {
+  if (!payload) return;
+  syncSrvShift(payload);
+  const p = PAGES[activePage];
+  if (p && p.update) p.update(payload);
+}
+
+/* ---------- boot ---------- */
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+// redimensionar a janela muda a largura da coluna: o `sig` do CSS já carrega
+// essa largura, então basta pedir um render (throttled) pra o gráfico refazer
+window.addEventListener("resize", scheduleRender);
+
+async function start() {
+  await initAccounts();
+  if (!mounted) {
+    mounted = true;
+    for (const p of Object.values(PAGES)) if (p.mount) p.mount();
+  }
+  $("tabbar").hidden = false;
+  connect();
+}
+
+/* DOMContentLoaded e não execução direta: as páginas se registram na live.js,
+   que só carrega DEPOIS deste arquivo — sem esperar, PAGES estaria vazio e a
+   barra de abas sairia em branco. */
+document.addEventListener("DOMContentLoaded", async () => {
+  initTheme();   // antes do gate: vale também na tela do token
+  initRouter();
+  if (token && (await tryToken(token).catch(() => false))) await start();
+  else showGate();
+});

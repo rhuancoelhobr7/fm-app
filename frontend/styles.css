@@ -89,7 +89,8 @@ body {
   color: var(--text);
   background: var(--bg);
   min-height: 100vh;
-  padding-bottom: max(24px, env(safe-area-inset-bottom));
+  /* espaço da barra de abas fixa, que sai do fluxo e cobriria o último card */
+  padding-bottom: calc(58px + env(safe-area-inset-bottom));
 }
 
 .topbar {
@@ -122,14 +123,45 @@ body {
   padding: 5px 8px; cursor: pointer;
 }
 .theme-btn:active { background: var(--line-2); }
+/* ---- barra de abas ----
+   Celular: fixa embaixo, onde o polegar alcança (e o body ganha o respiro
+   correspondente). Desktop: vira uma linha sob a topbar — ver o @media lá
+   embaixo. Os botões são montados pelo core.js a partir do PAGES. */
+.tabbar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 6;
+  display: flex;
+  background: var(--glass);
+  backdrop-filter: blur(12px);
+  border-top: 1px solid var(--line);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.tabbar button {
+  flex: 1 1 0; min-width: 0;
+  display: flex; flex-direction: column; align-items: center; gap: 3px;
+  padding: 8px 4px 7px;
+  background: none; border: none; cursor: pointer;
+  font-family: var(--sans); font-size: 10.5px; font-weight: 600;
+  color: var(--dim);
+}
+.tabbar button svg {
+  width: 21px; height: 21px;
+  fill: none; stroke: currentColor; stroke-width: 1.7;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.tabbar button.on { color: var(--accent); }
+.tabbar button:active { background: var(--line); }
+
 .conn { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--dim); }
 .conn .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--mut); }
 .conn.ok .dot { background: var(--up); }
 .conn.err .dot { background: var(--dn); }
 
-main { padding: 14px 12px; display: grid; gap: 14px; max-width: 720px; margin: 0 auto; }
+main { padding: 14px 12px; max-width: 720px; margin: 0 auto; }
+/* uma .page por aba; só a ativa fica visível (o roteador põe/tira o `hidden`) */
+.page { display: grid; gap: 14px; }
+.page[hidden] { display: none; }
 /* celular: as colunas não existem — os cards são filhos diretos do grid */
-main > .col { display: contents; }
+.page > .col { display: contents; }
 
 .card {
   background: var(--card);
@@ -460,12 +492,32 @@ tr.met-al-late td { background: var(--met-al-late); }
      navegador no celular/tablet) e o <main> recebe a sobra. */
   html, body { height: 100%; overflow: hidden; }
   body { display: flex; flex-direction: column; height: 100dvh; padding-bottom: 0; }
+  /* a barra sai de baixo e vira uma linha de abas sob a topbar (ela já está
+     nessa posição no HTML; no celular é o `position: fixed` que a joga pro pé) */
+  .tabbar {
+    position: static; z-index: auto;
+    justify-content: center; gap: 2px;
+    background: transparent; backdrop-filter: none;
+    border-top: none; border-bottom: 1px solid var(--line);
+    padding: 0 16px;
+    flex: 0 0 auto;
+  }
+  .tabbar button {
+    flex: 0 0 auto;
+    flex-direction: row; align-items: center; gap: 8px;
+    padding: 10px 20px; font-size: 12.5px;
+  }
+  .tabbar button svg { width: 17px; height: 17px; }
+  .tabbar button.on { box-shadow: inset 0 -2px 0 var(--accent); }
+
   main {
-    display: flex; gap: 16px;
+    display: flex;
     max-width: 1500px; width: 100%; padding: 16px;
     flex: 1 1 auto; min-height: 0;   /* min-height:0 = o flex pode encolher e a coluna rola */
   }
-  main > .col {
+  /* a página ativa é quem vira a linha das duas colunas */
+  .page { display: flex; gap: 16px; flex: 1 1 auto; min-width: 0; min-height: 0; }
+  .page > .col {
     display: flex; flex-direction: column; gap: 16px;
     flex: 1 1 0; min-width: 0;   /* min-width:0 = tabela larga rola DENTRO do card */
     overflow-y: auto;
@@ -474,15 +526,15 @@ tr.met-al-late td { background: var(--met-al-late); }
     scrollbar-width: thin; scrollbar-color: var(--line-2) transparent;
     padding-right: 6px;            /* respiro pra barra de rolagem não colar no card */
   }
-  main > .col > .card { flex: 0 0 auto; }   /* card tem a altura do conteúdo, não estica */
+  .page > .col > .card { flex: 0 0 auto; }   /* card tem a altura do conteúdo, não estica */
   /* barra fina e discreta (WebKit; o Firefox usa o scrollbar-width acima) */
-  main > .col::-webkit-scrollbar { width: 8px; }
-  main > .col::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 4px; }
-  main > .col::-webkit-scrollbar-track { background: transparent; }
+  .page > .col::-webkit-scrollbar { width: 8px; }
+  .page > .col::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 4px; }
+  .page > .col::-webkit-scrollbar-track { background: transparent; }
 }
 /* telas bem largas: a coluna dos gráficos leva a sobra (o CSS ganha barras,
    as MÉTRICAS-Z ganham colunas; conta/execução não melhoram esticando) */
 @media (min-width: 1600px) {
   main { max-width: 1800px; }
-  main > .col:first-child { flex: 0 0 620px; }
+  .page > .col:first-child { flex: 0 0 620px; }
 }
