@@ -16,6 +16,16 @@ let cfData = null;
 let cfLoading = false;
 let cfErr = "";
 
+/* Versão do shell que ESTE aparelho carregou. Vem do nome do cache do
+   service worker — é o único lugar onde a versão do front existe de fato. */
+let cfCache = "";
+if ("caches" in window) {
+  caches.keys().then((ks) => {
+    const c = ks.find((k) => k.startsWith("fmapp-shell-"));
+    if (c) { cfCache = c.replace("fmapp-shell-", ""); cfRender(); }
+  }).catch(() => {});
+}
+
 /* ---------- busca ---------- */
 async function cfLoad(force = false) {
   if (cfLoading) return;
@@ -116,6 +126,16 @@ function cfRender() {
   root.innerHTML = `
     ${cfData.mock ? `<div class="rp-warn dim">Backend em <b>MOCK=1</b>: todos os
       números vêm de <code>backend/mock/</code>, nada é real.</div>` : ""}
+
+    <h3 class="rp-h">Versão</h3>
+    <div class="rp-block">
+      ${cfLinha("Backend", cfData.version || "?", "", "commit rodando no servidor")}
+      ${cfLinha("Este aparelho", cfCache || "?", "", "cache do app instalado")}
+      <p class="rp-note">Se o backend está num commit novo e o aparelho não,
+        o app instalado ficou preso no cache. Ele agora procura versão nova ao
+        abrir e a cada volta pro primeiro plano; forçar dá para fazer fechando
+        e reabrindo o app.</p>
+    </div>
 
     <h3 class="rp-h">Aparência</h3>
     <div class="rp-block">

@@ -37,6 +37,27 @@ from . import exec_bridge
 _EQ_SAMPLE_S = 30.0
 
 
+def _versao() -> str:
+    """Commit que este backend está rodando.
+
+    Existe para responder "atualizou?" sem SSH: o Config mostra este número ao
+    lado do que o app carregou. Se o backend está novo e a tela está velha, o
+    problema é o cache do PWA, não o deploy — que foi exatamente a dúvida que
+    motivou isto.
+    """
+    try:
+        import subprocess
+        raiz = Path(__file__).resolve().parent.parent.parent
+        out = subprocess.run(["git", "-C", str(raiz), "rev-parse", "--short", "HEAD"],
+                             capture_output=True, text=True, timeout=3)
+        return out.stdout.strip() or "?"
+    except Exception:
+        return "?"
+
+
+_VERSAO = _versao()
+
+
 async def _equity_sampler() -> None:
     """Amostra o equity de TODAS as contas (curva intraday contínua, por conta)."""
     while True:
@@ -315,6 +336,7 @@ async def api_diag(request: Request):
         })
     return {
         "mock": settings.mock,
+        "version": _VERSAO,
         "stale_limits": {"css": settings.stale_css, "ifm": settings.stale_ifm,
                          "atr": settings.stale_atr, "account": settings.stale_account},
         "exec_enabled": settings.exec_enabled,
