@@ -23,21 +23,31 @@
 </head>
 <body>
 
-<header class="topbar">
-  <div class="brand">FM<span>APP</span></div>
-  <div class="top-right">
-    <button class="theme-btn" id="theme-btn" title="tema"></button>
-    <button class="cfg-btn" id="cfg-btn" title="config" hidden>⚙</button>
-    <select class="acc-select" id="acc-select" hidden></select>
-    <div class="conn" id="conn"><span class="dot"></span><span id="conn-txt">conectando…</span></div>
+<!-- SHELL: a cromagem (marca, controles, navegação) e o conteúdo.
+     A MESMA marcação vira duas coisas conforme a largura, só por CSS:
+       celular  -> `.side` é a barra de cima (sticky) e a `.tabbar` é fixa no
+                   pé da tela, onde o polegar alcança;
+       ≥ 860px  -> `.shell` vira uma linha e a `.side` é a BARRA LATERAL, com
+                   marca, controles e navegação empilhados na esquerda.
+     Por isso a `.tabbar` mora DENTRO da `.side`: no celular ela sai do fluxo
+     (`position: fixed`) e a `.side` fica só com a linha de cima. -->
+<div class="shell">
+<aside class="side" id="side">
+  <div class="side-top">
+    <div class="brand">FM<span>APP</span></div>
+    <div class="top-right">
+      <button class="theme-btn" id="theme-btn" title="tema"></button>
+      <button class="cfg-btn" id="cfg-btn" title="config" hidden>⚙</button>
+      <select class="acc-select" id="acc-select" hidden></select>
+      <div class="conn" id="conn"><span class="dot"></span><span id="conn-txt">conectando…</span></div>
+    </div>
   </div>
-</header>
 
-<!-- Barra de abas. O conteúdo é montado pelo core.js a partir do que as
-     páginas registram em PAGES — não repita os nomes aqui. Fica escondida
-     enquanto o gate do token está na tela. No celular ela é fixa embaixo
-     (polegar); no desktop vira uma linha sob a topbar. -->
-<nav class="tabbar" id="tabbar" hidden></nav>
+  <!-- Navegação. O conteúdo é montado pelo core.js a partir do que as páginas
+       registram em PAGES — não repita os nomes aqui. Fica escondida enquanto o
+       gate do token está na tela. -->
+  <nav class="tabbar" id="tabbar" hidden></nav>
+</aside>
 
 <!-- Uma seção .page por aba, e dentro dela as duas .col de sempre:
      no desktop viram colunas independentes com rolagem própria; no celular
@@ -79,7 +89,9 @@
       <h2>Execução <em>CESTA</em></h2>
       <button class="kill" id="kill-btn">KILL</button>
     </div>
-    <div class="exec-row" id="exec-ccy"></div>
+    <!-- resumo do que está selecionado, numa linha só (montado no live.js) -->
+    <div class="exec-resumo" id="exec-resumo"></div>
+    <div class="exec-row stack" id="exec-ccy"></div>
     <div class="exec-row" id="exec-dir"></div>
     <div class="exec-row" id="exec-tp"></div>
     <div class="exec-row" id="exec-tp-pips" hidden></div>
@@ -220,6 +232,7 @@
  </section>
 
 </main>
+</div><!-- /.shell -->
 
 <div class="gate" id="gate">
   <div class="gate-box">

@@ -230,12 +230,21 @@ body::after {
 }
 @keyframes fm-blink { 0%, 100% { opacity: 1; } 50% { opacity: .5; } }
 
-/* ============================ TOPBAR ==================================== */
+/* ============================ CROMAGEM (marca + controles) ==============
+   `.side` é o mesmo elemento nas duas formas: barra de CIMA no celular,
+   barra LATERAL a partir de 860px (o @media do fim do arquivo faz a virada).
+   Aqui mora a forma de celular. */
 
-.topbar {
-  position: sticky; top: 0; z-index: 5;
-  display: flex; justify-content: space-between; align-items: center;
-  gap: 10px;
+/* No celular a `.side` é só um invólucro POSICIONADO — o vidro mora na
+   `.side-top`. Não é preciosismo: `backdrop-filter` cria bloco de contenção
+   para descendente `position: fixed`, e a `.tabbar` mora aqui dentro. Com o
+   blur na `.side`, a barra de abas deixava de se ancorar na janela e ia parar
+   colada embaixo do cabeçalho, por cima do conteúdo. No desktop o blur pode
+   subir pra `.side` (lá a `.tabbar` é estática) — ver o @media de 860px. */
+.side { position: sticky; top: 0; z-index: 5; }
+.side-top {
+  position: relative;
+  display: flex; justify-content: space-between; align-items: center; gap: 10px;
   padding: calc(9px + env(safe-area-inset-top)) 16px 9px;
   background: var(--glass);
   backdrop-filter: blur(18px) saturate(160%);
@@ -243,13 +252,13 @@ body::after {
   border-bottom: 1px solid var(--line);
 }
 /* faixa sob a status bar (só existe em PWA instalada, onde o inset > 0) */
-.topbar::before {
+.side-top::before {
   content: ""; position: absolute; left: 0; right: 0; top: 0;
   height: env(safe-area-inset-top); background: var(--statusbar);
   pointer-events: none;
 }
 /* fio de luz na base: separa a cromagem do conteúdo sem uma linha dura */
-.topbar::after {
+.side-top::after {
   content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px;
   background: linear-gradient(90deg, transparent, var(--accent), transparent);
   opacity: .35; pointer-events: none;
@@ -272,7 +281,7 @@ body::after {
 .brand.big { font-size: 22px; margin-bottom: 16px; }
 .brand.big::before { width: 26px; height: 26px; border-radius: 9px; }
 
-.top-right { display: flex; align-items: center; gap: 8px; }
+.top-right { display: flex; align-items: center; gap: 8px; min-width: 0; }
 
 .acc-select {
   font-family: var(--mono); font-size: 12px; color: var(--text);
@@ -284,7 +293,7 @@ body::after {
 .acc-select:focus { border-color: var(--accent); box-shadow: var(--glow); }
 
 .theme-btn, .cfg-btn {
-  font-size: 13px; line-height: 1; color: var(--dim);
+  font-size: 13px; line-height: 1; color: var(--dim); flex: none;
   background: var(--ctrl); border: 1px solid var(--line); border-radius: var(--r1);
   padding: 6px 9px; cursor: pointer;
   transition: transform var(--t1) var(--e), background var(--t1) var(--e), color var(--t1) var(--e), border-color var(--t1) var(--e);
@@ -292,16 +301,17 @@ body::after {
 .theme-btn:hover, .cfg-btn:hover { background: var(--ctrl-2); border-color: var(--line-2); }
 .theme-btn:active, .cfg-btn:active { transform: scale(.92); }
 /* a engrenagem acende quando a página dela está ativa (é o único "você está
-   aqui" que o Config tem, já que fica fora da barra de abas) */
+   aqui" que o Config tem, já que fica fora da navegação) */
 .cfg-btn.on { color: var(--accent); border-color: var(--accent); background: var(--tint-accent); }
 
 .conn {
-  display: flex; align-items: center; gap: 7px;
+  display: flex; align-items: center; gap: 7px; min-width: 0;
   font-size: 11.5px; color: var(--dim);
   background: var(--ctrl); border: 1px solid var(--line);
   border-radius: 999px; padding: 4px 10px 4px 8px;
   transition: color var(--t2) var(--e), border-color var(--t2) var(--e);
 }
+.conn #conn-txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .conn .dot {
   width: 7px; height: 7px; border-radius: 50%; background: var(--mut); flex: none;
   transition: background var(--t2) var(--e);
@@ -311,10 +321,11 @@ body::after {
 .conn.err { color: var(--dn); border-color: color-mix(in srgb, var(--dn) 40%, transparent); }
 .conn.err .dot { background: var(--dn); color: var(--tint-dn); animation: fm-blink 1.1s linear infinite; }
 
-/* ============================ BARRA DE ABAS =============================
+/* ============================ NAVEGAÇÃO =================================
    Celular: fixa embaixo, onde o polegar alcança (e o body ganha o respiro
-   correspondente). Desktop: vira uma linha sob a topbar — ver o @media lá
-   embaixo. Os botões são montados pelo core.js a partir do PAGES. */
+   correspondente). A partir de 860px ela empilha dentro da barra lateral —
+   ver o @media lá embaixo. Os botões são montados pelo core.js a partir do
+   PAGES. */
 .tabbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 6;
   display: flex;
@@ -345,7 +356,7 @@ body::after {
 }
 .tabbar button > * { position: relative; }
 .tabbar button svg {
-  width: 21px; height: 21px;
+  width: 21px; height: 21px; flex: none;
   fill: none; stroke: currentColor; stroke-width: 1.7;
   stroke-linecap: round; stroke-linejoin: round;
   transition: transform var(--t2) var(--e);
@@ -362,7 +373,7 @@ body::after {
 
 main { padding: 14px 12px 4px; max-width: 840px; margin: 0 auto; position: relative; }
 /* uma .page por aba; só a ativa fica visível (o roteador põe/tira o `hidden`) */
-.page { display: grid; gap: 14px; align-items: start; }
+.page { display: grid; gap: 14px; }
 .page[hidden] { display: none; }
 /* celular: as colunas não existem — os cards são filhos diretos do grid */
 .page > .col { display: contents; }
@@ -759,33 +770,203 @@ main { padding: 14px 12px 4px; max-width: 840px; margin: 0 auto; position: relat
   animation: fm-blink 1.6s var(--e) infinite;
 }
 
-.exec-row { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; padding: 4px 0; }
+/* ---- faixa de resumo ----
+   O painel tem nove linhas de seletor; esta faixa repete em UMA linha o que
+   está escolhido, para conferir antes de montar a cesta sem varrer o card. */
+.exec-resumo {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  padding: 9px 11px; margin-bottom: 12px;
+  background: var(--tile); border: 1px solid var(--tile-brd); border-radius: var(--r2);
+  font-family: var(--mono); font-size: 11.5px; color: var(--dim);
+}
+.exec-resumo > span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.exec-resumo svg { width: 13px; height: 13px; flex: none; }
+.exec-resumo .xr-i::before { content: "·"; color: var(--line-2); margin-right: 3px; }
+.exec-resumo .xr-ccy {
+  font-weight: 700; color: var(--text); font-size: 12.5px;
+  background: color-mix(in srgb, var(--cc) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--cc) 45%, transparent);
+  border-radius: 999px; padding: 2px 9px;
+}
+.exec-resumo .xr-ccy i {
+  width: 7px; height: 7px; border-radius: 50%; background: var(--cc);
+  box-shadow: 0 0 7px -1px var(--cc);
+}
+.exec-resumo .xr-dir { font-weight: 700; }
+.exec-resumo .up { color: var(--up); }
+.exec-resumo .dn { color: var(--dn); }
+
+/* ---- linhas de seletor ---- */
+.exec-row { display: flex; align-items: flex-start; gap: 8px; padding: 4px 0; }
 .exec-row[hidden] { display: none; }   /* [hidden] sozinho perde pro display:flex */
+/* `stack` = o rótulo fica na linha de cima e as opções ocupam a largura toda
+   (é o caso da moeda: oito chips não cabem ao lado do rótulo) */
+.exec-row.stack { display: block; }
+.exec-row.stack > label { width: auto; margin-bottom: 6px; padding-top: 0; }
 .exec-row > label {
+  display: inline-flex; align-items: center; gap: 5px;
   font-size: 9.5px; text-transform: uppercase; letter-spacing: .07em;
-  color: var(--mut); width: 54px; flex: none;
+  color: var(--mut); width: 70px; flex: none; padding-top: 8px;
 }
+/* as opções da linha: é este contêiner que quebra, e a segunda fileira nasce
+   alinhada com a primeira em vez de voltar pra baixo do rótulo */
+.exec-row .picks {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  flex: 1 1 auto; min-width: 0;
+}
+.exec-row .picks .ccy-pick-grid { width: 100%; }
+.exec-row > label svg { width: 13px; height: 13px; flex: none; opacity: .8; }
+
+/* ícone dentro do botão: mesmo traço da navegação, herda a cor do estado */
+.pick-i {
+  width: 14px; height: 14px; flex: none;
+  fill: none; stroke: currentColor; stroke-width: 1.7;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.exec-row > label svg, .exec-resumo svg {
+  fill: none; stroke: currentColor; stroke-width: 1.7;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+
 .exec-row .pick {
-  font-family: var(--mono); font-size: 11px; color: var(--dim);
+  display: inline-flex; align-items: center; gap: 6px;
+  font-family: var(--mono); font-size: 11.5px; color: var(--dim);
   background: var(--ctrl); border: 1px solid var(--line); border-radius: 999px;
-  padding: 5px 10px; cursor: pointer;
+  padding: 6px 12px; cursor: pointer;
   transition: background var(--t1) var(--e), color var(--t1) var(--e),
-              border-color var(--t1) var(--e), transform var(--t1) var(--e);
+              border-color var(--t1) var(--e), transform var(--t1) var(--e),
+              box-shadow var(--t2) var(--e);
 }
-@media (hover: hover) { .exec-row .pick:hover { background: var(--ctrl-2); color: var(--text); } }
+@media (hover: hover) {
+  .exec-row .pick:hover { background: var(--ctrl-2); color: var(--text); border-color: var(--line-2); }
+}
 .exec-row .pick:active { transform: scale(.93); }
 .exec-row .pick.on {
   color: var(--on-accent); background: var(--grad); border-color: transparent;
-  font-weight: 700; box-shadow: 0 2px 10px -3px var(--accent);
+  font-weight: 700; box-shadow: 0 2px 12px -3px var(--accent);
 }
+/* o LIGADO pinta pela semântica quando ela existe: comprar é verde, vender e
+   "sem SL" são vermelhos. Num painel que manda ordem, a cor do selecionado é
+   informação — o azul do app diria só "escolhido". */
+.exec-row .pick.tone-up.on {
+  background: linear-gradient(135deg, var(--up), color-mix(in srgb, var(--up) 62%, var(--accent-3)));
+  color: var(--on-accent); box-shadow: 0 2px 12px -3px var(--up);
+}
+.exec-row .pick.tone-dn.on {
+  background: linear-gradient(135deg, var(--dn), color-mix(in srgb, var(--dn) 62%, var(--accent-2)));
+  color: #fff; box-shadow: 0 2px 12px -3px var(--dn);
+}
+
+/* ---- moeda da cesta: grade de oito chips ----
+   `auto-fit` com piso de 62px: quatro por linha no telefone, oito numa linha
+   só quando o card tem largura. A bolinha usa a MESMA cor da moeda no gráfico
+   do CSS e no IFM, então o chip se reconhece antes de ler a sigla. */
+.ccy-pick-grid {
+  display: grid; gap: 6px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+/* oito numa linha só quando o card tem largura. `auto-fit` não servia: em card
+   largo ele acertava SETE colunas e deixava a oitava moeda órfã embaixo. */
+@container (min-width: 500px) {
+  .ccy-pick-grid { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+}
+.ccy-pick {
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+  font-family: var(--mono); font-size: 12px; font-weight: 700; color: var(--dim);
+  background: var(--ctrl); border: 1px solid var(--line); border-radius: var(--r2);
+  padding: 8px 6px; cursor: pointer; min-width: 0;
+  transition: background var(--t1) var(--e), color var(--t1) var(--e),
+              border-color var(--t1) var(--e), transform var(--t1) var(--e),
+              box-shadow var(--t2) var(--e);
+}
+.ccy-pick i {
+  width: 8px; height: 8px; border-radius: 50%; background: var(--cc); flex: none;
+  transition: box-shadow var(--t2) var(--e), transform var(--t2) var(--e);
+}
+@media (hover: hover) {
+  .ccy-pick:hover { background: var(--ctrl-2); color: var(--text); border-color: var(--line-2); }
+  .ccy-pick:hover i { transform: scale(1.25); }
+}
+.ccy-pick:active { transform: scale(.94); }
+.ccy-pick.on {
+  color: var(--text);
+  background: color-mix(in srgb, var(--cc) 14%, transparent);
+  border-color: color-mix(in srgb, var(--cc) 60%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--cc) 30%, transparent),
+              0 6px 18px -10px var(--cc);
+}
+.ccy-pick.on i { box-shadow: 0 0 9px -1px var(--cc); transform: scale(1.15); }
 .exec-row .num {
-  font-family: var(--mono); font-size: 12px; color: var(--text); width: 72px;
+  font-family: var(--mono); font-size: 12px; color: var(--text); width: 84px;
   background: var(--ctrl); border: 1px solid var(--line); border-radius: var(--r1);
-  padding: 5px 8px; outline: none;
+  padding: 6px 9px; outline: none; font-variant-numeric: tabular-nums;
   transition: border-color var(--t1) var(--e), box-shadow var(--t1) var(--e);
 }
+/* fora as setinhas do <input type=number>: elas comem ~15px da caixa (e
+   "1000000" saía cortado) para oferecer um passo de 1 que ninguém usa — quem
+   varre a faixa agora é o slider, e quem crava o número é o teclado. */
+.exec-row .num::-webkit-outer-spin-button,
+.exec-row .num::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.exec-row .num { -moz-appearance: textfield; appearance: textfield; }
 .exec-row .num:focus { border-color: var(--accent); box-shadow: var(--glow); }
 .exec-row .unit { font-family: var(--mono); font-size: 10px; color: var(--mut); margin-right: 4px; }
+
+/* ---- slider ----
+   `flex-basis: 100%` = ele sempre ganha uma linha inteira dentro do `.picks`,
+   abaixo do campo e dos atalhos. Dividir a linha com eles daria uma barra de
+   arrasto curta demais justo no aparelho onde o dedo precisa de curso.
+
+   O trilho é pintado por `background-size: var(--fill)`: o preenchido é a
+   IMAGEM (o gradiente do app) e o vazio é a cor de fundo, então basta o JS
+   mexer numa custom property a cada arrasto — sem recriar nada. */
+.rng-wrap {
+  display: flex; align-items: center; gap: 9px;
+  flex: 1 0 100%; width: 100%; margin-top: 2px;
+}
+.rng-lim {
+  font-family: var(--mono); font-size: 9.5px; color: var(--mut); flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.rng {
+  flex: 1 1 auto; min-width: 0; height: 22px; padding: 0; margin: 0;
+  background: none; cursor: pointer; touch-action: pan-y;
+  -webkit-appearance: none; appearance: none;
+  --fill: 0%;
+}
+.rng:focus { outline: none; }
+
+/* trilho (WebKit/Blink) */
+.rng::-webkit-slider-runnable-track {
+  height: 6px; border-radius: 999px;
+  background-color: var(--ctrl);
+  background-image: var(--grad);
+  background-repeat: no-repeat;
+  background-size: var(--fill) 100%;
+  border: 1px solid var(--line);
+}
+.rng::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 18px; height: 18px; margin-top: -7px; border-radius: 50%;
+  background: var(--card); border: 2px solid var(--accent);
+  box-shadow: 0 2px 8px -2px var(--accent), 0 0 0 4px transparent;
+  transition: transform var(--t1) var(--e), box-shadow var(--t2) var(--e);
+}
+@media (hover: hover) { .rng:hover::-webkit-slider-thumb { transform: scale(1.1); } }
+.rng:active::-webkit-slider-thumb { transform: scale(1.18); }
+.rng:focus-visible::-webkit-slider-thumb { box-shadow: var(--glow); }
+
+/* trilho (Firefox): aqui o preenchido tem elemento próprio */
+.rng::-moz-range-track {
+  height: 6px; border-radius: 999px; background: var(--ctrl); border: 1px solid var(--line);
+}
+.rng::-moz-range-progress { height: 6px; border-radius: 999px; background: var(--grad); }
+.rng::-moz-range-thumb {
+  width: 16px; height: 16px; border-radius: 50%;
+  background: var(--card); border: 2px solid var(--accent);
+  box-shadow: 0 2px 8px -2px var(--accent);
+  transition: transform var(--t1) var(--e);
+}
+.rng:active::-moz-range-thumb { transform: scale(1.18); }
 .badge-nosl {
   font-family: var(--mono); font-size: 10px; font-weight: 700; letter-spacing: .06em;
   color: var(--on-dn); background: var(--dn); border-radius: 5px; padding: 2px 6px;
@@ -1366,48 +1547,120 @@ tr.met-al-late td { background: var(--met-al-late); }
   .cf-sub { grid-column: 2; }
 }
 
-/* ---- desktop: duas colunas lado a lado ----
-   No telefone o app é uma coluna só (e continua sendo). Numa tela larga isso
-   virava uma tira estreita no meio com margem dos dois lados, então a partir
-   de ~900px (onde cada coluna ainda fica mais larga que um telefone) as duas .col do index.html deixam de ser `display: contents` e
-   viram colunas de verdade: conta/dia/execução à esquerda, CSS/IFM/ATR à
-   direita. São flex independentes de propósito — num grid de 2 colunas a
-   altura de uma linha é a do card mais alto, e os painéis (que crescem e
-   encolhem a cada render) abririam buracos. `align-items: flex-start` impede
-   as colunas de esticarem uma pela outra. */
-@media (min-width: 900px) {
-  /* a PÁGINA não rola: quem rola é cada coluna, sozinha. Assim a roda do mouse
-     sobre os indicadores move só os indicadores (a coluna da conta/execução
-     fica onde está, e vice-versa) e o cabeçalho nunca sai da tela. Pra isso o
-     body vira uma coluna flex de altura fixa (100dvh acompanha a barra do
-     navegador no celular/tablet) e o <main> recebe a sobra. */
+/* ---- ≥860px: a navegação vira BARRA LATERAL ----
+   Duas viradas independentes, e de propósito:
+
+   860px  a cromagem sai de cima e vai pra esquerda. O `.shell` vira uma linha,
+          a `.side` ganha largura fixa e altura de tela, e quem rola é o
+          `<main>`. A página em si não rola (o `body` fica `overflow: hidden`),
+          senão a barra lateral subiria junto com o conteúdo.
+   1180px só então o conteúdo se parte em DUAS colunas com rolagem própria.
+          Antes disso não há largura: 900px menos a lateral deixaria cada
+          coluna mais estreita que um telefone. */
+@media (min-width: 860px) {
   html, body { height: 100%; overflow: hidden; }
-  body { display: flex; flex-direction: column; height: 100dvh; padding-bottom: 0; }
-  /* a barra sai de baixo e vira uma linha de abas sob a topbar (ela já está
-     nessa posição no HTML; no celular é o `position: fixed` que a joga pro pé) */
+  body { padding-bottom: 0; }
+
+  .shell { display: flex; height: 100dvh; align-items: stretch; }
+
+  /* aqui a `.tabbar` é ESTÁTICA, então o vidro pode voltar pra `.side` sem
+     prender ninguém (ver a nota lá em cima) */
+  .side {
+    position: relative; flex: 0 0 232px; z-index: auto;
+    display: flex; flex-direction: column; min-height: 0;
+    padding: 0 12px calc(12px + env(safe-area-inset-bottom));
+    background: var(--glass);
+    backdrop-filter: blur(18px) saturate(160%);
+    -webkit-backdrop-filter: blur(18px) saturate(160%);
+    border-right: 1px solid var(--line);
+  }
+  /* o fio de luz acompanha: sai da base do cabeçalho e vira a borda direita */
+  .side::after {
+    content: ""; position: absolute; right: -1px; top: 0; bottom: 0; width: 1px;
+    background: linear-gradient(180deg, transparent, var(--accent), transparent);
+    opacity: .35; pointer-events: none;
+  }
+  .side-top {
+    flex: none; flex-direction: column; align-items: stretch; gap: 12px;
+    padding: calc(16px + env(safe-area-inset-top)) 4px 14px;
+    background: none; backdrop-filter: none; -webkit-backdrop-filter: none;
+    border-bottom: 1px solid var(--line);
+  }
+  .side-top::after { display: none; }
+  .brand { font-size: 16px; }
+  /* os controles empilham e ficam do tamanho da coluna: no topo eles eram
+     uma fileira apertada disputando espaço com a marca */
+  .top-right { flex-wrap: wrap; gap: 7px; }
+  .acc-select { max-width: none; width: 100%; order: 3; }
+  .conn { order: 4; width: 100%; justify-content: center; }
+  .theme-btn, .cfg-btn { flex: 1 1 auto; text-align: center; }
+
   .tabbar {
     position: static; z-index: auto;
-    justify-content: center; gap: 4px;
+    flex-direction: column; gap: 3px;
     background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none;
-    border-top: none; border-bottom: 1px solid var(--line);
-    padding: 8px 16px;
-    flex: 0 0 auto;
+    border-top: none;
+    padding: 14px 0 0;
+    min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+    scrollbar-width: none;
   }
+  .tabbar::-webkit-scrollbar { display: none; }
   .tabbar button {
-    flex: 0 0 auto;
-    flex-direction: row; align-items: center; gap: 8px;
-    padding: 9px 18px; font-size: 12.5px;
+    flex: none;
+    flex-direction: row; align-items: center; justify-content: flex-start; gap: 11px;
+    padding: 10px 12px 10px 17px; font-size: 13px; letter-spacing: .01em;
+    border-radius: var(--r2);
   }
-  .tabbar button svg { width: 17px; height: 17px; }
+  .tabbar button svg { width: 18px; height: 18px; }
   .tabbar button.on svg { transform: scale(1.06); }
-
-  main {
-    display: flex;
-    max-width: 1500px; width: 100%; padding: 16px;
-    flex: 1 1 auto; min-height: 0;   /* min-height:0 = o flex pode encolher e a coluna rola */
+  .tabbar button:active { transform: scale(.97); }
+  /* marca do item ativo na lateral: um traço em gradiente na borda esquerda,
+     que é onde o olho procura "você está aqui" numa lista vertical */
+  .tabbar button.on::after {
+    content: ""; position: absolute; left: 5px; top: 50%; transform: translateY(-50%);
+    width: 3px; height: 18px; border-radius: 2px; background: var(--grad);
   }
-  /* a página ativa é quem vira a linha das duas colunas */
-  .page { display: flex; gap: 16px; flex: 1 1 auto; min-width: 0; min-height: 0; }
+
+  /* quem rola é o main; a lateral fica parada */
+  main {
+    flex: 1 1 auto; min-width: 0; min-height: 0;
+    max-width: none; margin: 0;
+    padding: 18px 20px calc(18px + env(safe-area-inset-bottom));
+    overflow-y: auto; overscroll-behavior: contain;
+    scrollbar-width: thin; scrollbar-color: var(--line-2) transparent;
+  }
+  main::-webkit-scrollbar { width: 9px; }
+  main::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 5px; }
+  main::-webkit-scrollbar-track { background: transparent; }
+  /* o conteúdo não encosta nas bordas de um monitor largo */
+  .page { max-width: 1500px; margin: 0 auto; width: 100%; }
+}
+
+/* ---- ≥1180px: o conteúdo se parte em duas colunas ----
+   No telefone o app é uma coluna só (e continua sendo). Aqui as duas `.col`
+   do index.html deixam de ser `display: contents` e viram colunas de verdade:
+   conta/dia à esquerda, execução à direita (Análise: CSS | IFM+ATR). São flex
+   independentes de propósito — num grid de 2 colunas a altura de uma linha é
+   a do card mais alto, e os painéis (que crescem e encolhem a cada render)
+   abririam buracos. */
+@media (min-width: 1180px) {
+  /* agora quem rola é CADA COLUNA, sozinha: a roda do mouse sobre os
+     indicadores move só os indicadores, e a coluna da conta fica onde está.
+     O `main` para de rolar e vira só a moldura. */
+  main { overflow: hidden; display: flex; padding-bottom: 18px; }
+
+  /* a página ativa é quem vira a linha das duas colunas.
+
+     `align-items: stretch` está aqui EXPLÍCITO e não por herança do default:
+     é ele que dá altura às `.col`. Sem stretch a coluna passa a ter a altura
+     do conteúdo, o `overflow-y: auto` abaixo nunca chega a cortar nada — e
+     como o body está `overflow: hidden`, o que passa da dobra fica
+     inalcançável: o app inteiro para de rolar. Já quebrou uma vez por um
+     `align-items: start` deixado na regra base da `.page`. Não tire. */
+  .page {
+    display: flex; align-items: stretch; gap: 16px;
+    flex: 1 1 auto; min-width: 0; min-height: 0;
+  }
   .page > .col {
     display: flex; flex-direction: column; gap: 16px;
     flex: 1 1 0; min-width: 0;   /* min-width:0 = tabela larga rola DENTRO do card */
@@ -1422,21 +1675,19 @@ tr.met-al-late td { background: var(--met-al-late); }
   .page > .col::-webkit-scrollbar { width: 8px; }
   .page > .col::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 4px; }
   .page > .col::-webkit-scrollbar-track { background: transparent; }
-}
 
-/* Reports é coluna única: no desktop a .col ocuparia a largura inteira e as
-   tabelas ficariam esparramadas. 1180px é o teto de leitura confortável; o
-   `margin: 0 auto` centraliza em vez de encostar o conteúdo à esquerda. */
-@media (min-width: 900px) {
+  /* Reports/Metas/Diário são coluna única: numa tela larga a `.col` ocuparia
+     tudo e as tabelas ficariam esparramadas. 1180px é o teto de leitura
+     confortável; o `margin: 0 auto` centraliza em vez de encostar à esquerda. */
   .page.one > .col { max-width: 1180px; margin: 0 auto; }
 }
 
 /* telas bem largas: a coluna dos gráficos leva a sobra (o CSS ganha barras,
    as MÉTRICAS-Z ganham colunas; conta/execução não melhoram esticando) */
 @media (min-width: 1600px) {
-  main { max-width: 1800px; }
+  .page { max-width: 1800px; }
   /* `.one` = página de coluna única (Reports): ela QUER a largura toda, e
-     fixar 620px aqui a deixaria como uma tira no canto esquerdo */
+     fixar 640px aqui a deixaria como uma tira no canto esquerdo */
   .page:not(.one) > .col:first-child { flex: 0 0 640px; }
 }
 

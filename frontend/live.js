@@ -714,17 +714,96 @@ const ex = {
   sizeMode: "risk",     // risk = lote pelo risco% | money = lote pelo ganho alvo em $
   money: 300,           // ganho alvo da cesta (só com sizeMode="money"); risco = alvo/RR
   useSl: true,          // false = ordens SEM stop loss (perda ilimitada)
+  maxRisk: 2,           // teto de risco% da conta; o /api/exec/status manda o real
   plan: null, kill: false, enabled: false,
 };
 
-function pickerRow(el, label, opts, get, set, fmtOpt = (o) => o) {
-  const html = `<label>${label}</label>` + opts.map((o) =>
-    `<button class="pick ${String(o) === String(get()) ? "on" : ""}" data-v="${o}">${fmtOpt(o)}</button>`).join("");
-  el.innerHTML = html;
+/* ---- vocabulário visual do painel de execução ----
+   Ícone é SVG inline com traço em `currentColor`, como os da navegação: segue
+   o tema e a cor do estado do botão sem uma segunda folha de regras. `tone`
+   pinta o botão LIGADO pela semântica (comprar=verde, vender/sem-SL=vermelho)
+   em vez do azul do app — num painel que manda ordem, a cor do que está
+   selecionado é informação, não enfeite. */
+const exIcon = (d) => `<svg class="pick-i" viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+
+const EXI = {
+  globo: exIcon(`<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17"/><path d="M12 3.5a14 14 0 010 17a14 14 0 010-17"/>`),
+  sobe: exIcon(`<path d="M12 19V5"/><path d="M5 12l7-7 7 7"/>`),
+  desce: exIcon(`<path d="M12 5v14"/><path d="M19 12l-7 7-7-7"/>`),
+  alvo: exIcon(`<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.5"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3"/>`),
+  regua: exIcon(`<rect x="2.5" y="8" width="19" height="8" rx="1.5"/><path d="M7 8v3.5M11 8v5M15 8v3.5M19 8v5"/>`),
+  escudo: exIcon(`<path d="M12 3l7.5 3v6c0 4.2-3.2 7.4-7.5 8.4C7.7 19.4 4.5 16.2 4.5 12V6z"/><path d="M9 12l2 2 4-4"/>`),
+  escudoOff: exIcon(`<path d="M12 3l7.5 3v6c0 4.2-3.2 7.4-7.5 8.4C7.7 19.4 4.5 16.2 4.5 12V6z"/><path d="M4 4l16 16"/>`),
+  balanca: exIcon(`<path d="M12 4v16M7 20h10"/><path d="M4 9h16"/><path d="M4 9l-2.5 5h5zM20 9l-2.5 5h5z"/>`),
+  setas: exIcon(`<path d="M7 20V4M7 4L4 7M7 4l3 3"/><path d="M17 4v16M17 20l-3-3M17 20l3-3"/>`),
+  lote: exIcon(`<path d="M12 3l8.5 4.5L12 12 3.5 7.5z"/><path d="M3.5 12.5L12 17l8.5-4.5"/><path d="M3.5 16.5L12 21l8.5-4.5"/>`),
+  pct: exIcon(`<path d="M19 5L5 19"/><circle cx="7.5" cy="7.5" r="2.6"/><circle cx="16.5" cy="16.5" r="2.6"/>`),
+  cifra: exIcon(`<path d="M12 3v18"/><path d="M16.5 7.5c0-2-2-3.2-4.5-3.2S7.5 5.5 7.5 7.6s2 2.9 4.5 3.4 4.5 1.3 4.5 3.4-2 3.3-4.5 3.3-4.5-1.2-4.5-3.2"/>`),
+  relogio: exIcon(`<circle cx="12" cy="12" r="8.5"/><path d="M12 6.5V12l3.5 2"/>`),
+};
+
+/* opts pode ser ["a","b"] ou [{v, txt, icon, tone}] — a forma curta continua
+   valendo pra quem não precisa de ícone. */
+function pickerRow(el, label, labelIcon, opts, get, set) {
+  const cur = String(get());
+  const botoes = opts.map((o) => {
+    const v = typeof o === "object" ? o.v : o;
+    const txt = typeof o === "object" ? o.txt : o;
+    const ic = typeof o === "object" && o.icon ? o.icon : "";
+    const tone = typeof o === "object" && o.tone ? ` tone-${o.tone}` : "";
+    const on = String(v) === cur ? " on" : "";
+    return `<button class="pick${tone}${on}" data-v="${v}">${ic}<span>${txt}</span></button>`;
+  }).join("");
+  /* os botões vão num contêiner próprio: soltos no flex da linha, ao quebrar
+     eles voltavam pra coluna zero e passavam POR BAIXO do rótulo */
+  el.innerHTML = `<label>${labelIcon || ""}${label}</label><div class="picks">${botoes}</div>`;
   el.querySelectorAll("button").forEach((b) => b.onclick = () => { set(b.dataset.v); renderExecPickers(); });
 }
 
-/* linha "input numérico + atalhos" (alvo manual em pips, % do orçamento).
+/* A moeda da cesta ganha linha própria: são oito opções, e espremidas na
+   mesma linha do rótulo elas quebravam em duas fileiras desalinhadas. Cada
+   chip leva a BOLINHA da moeda — a mesma cor que a moeda tem no gráfico do
+   CSS e no IFM (`--c-USD`…), então o olho já associa sem ler. */
+function ccyPicker(el, get, set) {
+  const cur = get();
+  el.innerHTML = `<label>${EXI.globo}Moeda</label>` +
+    `<div class="picks"><div class="ccy-pick-grid">` + CCY_ORDER.map((c) =>
+      `<button class="ccy-pick${c === cur ? " on" : ""}" data-v="${c}" style="--cc:var(--c-${c})">
+         <i></i><span>${c}</span>
+       </button>`).join("") + `</div></div>`;
+  el.querySelectorAll("button").forEach((b) => b.onclick = () => { set(b.dataset.v); renderExecPickers(); });
+}
+
+/* ---- slider ----
+   `<input type="range">` e não um arrastar feito à mão: ele já vem com toque,
+   teclado e leitor de tela de graça, e num PWA de iPhone isso importa.
+
+   Escala LINEAR quando a faixa é curta (1–100% do orçamento, 0,05–2% de
+   risco). Para o ganho em dinheiro, que vai de 1 a 1.000.000, linear não
+   serve: os valores que se usa de verdade (100, 300, 1000) caberiam nos
+   primeiros pixels da barra. Aí a régua é LOGARÍTMICA — cada pedaço da barra
+   vale a mesma PROPORÇÃO, não a mesma quantia — e o valor é arredondado para
+   um passo bonito, senão arrastar devolveria 317,4. */
+const SLIDER_POS = 1000;   // resolução do <input> na escala log
+const clampN = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+/* passo que acompanha a ordem de grandeza: 5 em 5 perto de 100, 500 em 500
+   perto de 100 mil. Sem isso o número do log sai com casas decimais aleatórias. */
+function passoBonito(v) {
+  const passo = v < 10 ? 1 : v < 100 ? 5 : v < 1000 ? 10 : v < 10000 ? 50 : v < 100000 ? 500 : 5000;
+  return Math.round(v / passo) * passo;
+}
+
+function escalaLog(sl) {
+  const l0 = Math.log(sl.min), l1 = Math.log(sl.max);
+  return {
+    toPos: (v) => Math.round(SLIDER_POS * (Math.log(clampN(v, sl.min, sl.max)) - l0) / (l1 - l0)),
+    toVal: (p) => clampN(passoBonito(Math.exp(l0 + (p / SLIDER_POS) * (l1 - l0))), sl.min, sl.max),
+  };
+}
+
+/* linha "slider + input numérico + atalhos" (alvo manual em pips, % do
+   orçamento, risco, ganho alvo).
    O conteúdo é montado UMA vez: os pickers reescrevem o innerHTML das outras
    linhas a cada re-render e isso faria o input perder o foco enquanto digita. */
 function markPresets(row, get) {
@@ -732,60 +811,151 @@ function markPresets(row, get) {
     b.classList.toggle("on", parseFloat(b.dataset.v) === get()));
 }
 
-function numRow(id, label, presets, get, set, min, max, unit = "", hint = null) {
+function numRow(id, label, labelIcon, presets, get, set, min, max, unit = "", hint = null, sl = null) {
   const row = $(id);
-  // `hint()` é reavaliado a cada tecla (ex.: "risco ≈ 150" ao lado do ganho alvo)
+  const log = sl && sl.log ? escalaLog(sl) : null;
+  const fmtLim = (v) => (sl && sl.fmtLim ? sl.fmtLim(v) : `${v}${unit}`);
+
+  // `hint()` é reavaliado a cada tecla/arrasto (ex.: "risco ≈ 150" no ganho alvo)
   const paint = () => {
     markPresets(row, get);
     const h = row.querySelector(".hint");
     if (h) h.textContent = hint ? hint() : "";
+    const rng = row.querySelector(".rng");
+    if (!rng) return;
+    /* a faixa é reaplicada a cada pintura de propósito: o teto de risco chega
+       do /api/exec/status DEPOIS do primeiro render, e a linha já foi montada */
+    if (log) { rng.min = 0; rng.max = SLIDER_POS; rng.step = 1; }
+    else { rng.min = sl.min; rng.max = sl.max; rng.step = sl.step; }
+    row.querySelectorAll(".rng-lim")[0].textContent = fmtLim(sl.min);
+    row.querySelectorAll(".rng-lim")[1].textContent = fmtLim(sl.max);
+    const pos = log ? log.toPos(get()) : clampN(get() || sl.min, sl.min, sl.max);
+    if (document.activeElement !== rng) rng.value = pos;
+    const frac = (pos - Number(rng.min)) / (Number(rng.max) - Number(rng.min) || 1);
+    // o preenchido do trilho é pintado por background-size (ver styles.css)
+    rng.style.setProperty("--fill", `${(frac * 100).toFixed(1)}%`);
   };
+
   if (!row.dataset.built) {
-    row.innerHTML = `<label>${label}</label>` +
-      `<input class="num" type="number" inputmode="numeric" min="${min}" max="${max}" step="1">` +
+    row.innerHTML = `<label>${labelIcon || ""}${label}</label><div class="picks">` +
+      `<input class="num" type="number" inputmode="decimal" min="${min}" max="${max}" step="${sl && sl.step ? sl.step : 1}">` +
       presets.map((v) => `<button class="pick" data-v="${v}">${v}${unit}</button>`).join("") +
-      (hint ? '<span class="unit hint"></span>' : "");
+      (hint ? '<span class="unit hint"></span>' : "") +
+      (sl ? `<div class="rng-wrap">
+               <span class="rng-lim"></span>
+               <input class="rng" type="range" aria-label="${label}">
+               <span class="rng-lim"></span>
+             </div>` : "") + `</div>`;
     row.dataset.built = "1";
-    const inp = row.querySelector("input");
+    const inp = row.querySelector(".num");
     inp.oninput = () => { set(parseFloat(inp.value)); paint(); };
-    row.querySelectorAll("button").forEach((b) => b.onclick = () => {
+    row.querySelectorAll(".pick").forEach((b) => b.onclick = () => {
       set(parseFloat(b.dataset.v)); inp.value = get(); paint();
     });
+    const rng = row.querySelector(".rng");
+    if (rng) rng.oninput = () => {
+      set(log ? log.toVal(Number(rng.value)) : parseFloat(rng.value));
+      inp.value = get();
+      paint();
+    };
   }
-  const inp = row.querySelector("input");
+  const inp = row.querySelector(".num");
   if (document.activeElement !== inp) inp.value = get();
   paint();
 }
 
 function renderExecPickers() {
-  pickerRow($("exec-ccy"), "Moeda", CCY_ORDER, () => ex.ccy, (v) => ex.ccy = v);
-  pickerRow($("exec-dir"), "Lado", ["sell", "buy"], () => ex.dir, (v) => ex.dir = v,
-    (o) => o === "sell" ? "▼ Vender" : "▲ Comprar");
-  pickerRow($("exec-tp"), "Alvo", ["atr", "manual"], () => ex.tpMode, (v) => ex.tpMode = v,
-    (o) => o === "atr" ? "Orçamento" : "Manual");
+  ccyPicker($("exec-ccy"), () => ex.ccy, (v) => ex.ccy = v);
+
+  pickerRow($("exec-dir"), "Lado", EXI.setas, [
+    { v: "sell", txt: "Vender", icon: EXI.desce, tone: "dn" },
+    { v: "buy", txt: "Comprar", icon: EXI.sobe, tone: "up" },
+  ], () => ex.dir, (v) => ex.dir = v);
+
+  pickerRow($("exec-tp"), "Alvo", EXI.alvo, [
+    { v: "atr", txt: "Orçamento", icon: EXI.alvo },
+    { v: "manual", txt: "Manual", icon: EXI.regua },
+  ], () => ex.tpMode, (v) => ex.tpMode = v);
+
   $("exec-tp-pips").hidden = ex.tpMode !== "manual";
-  numRow("exec-tp-pips", "Pips", [20, 30, 50, 100], () => ex.tpPips,
-    (v) => ex.tpPips = v, 1, 20000);
+  numRow("exec-tp-pips", "Pips", EXI.regua, [20, 30, 50, 100], () => ex.tpPips,
+    (v) => ex.tpPips = v, 1, 20000, "", null,
+    // a barra cobre a faixa que se usa de verdade; o campo continua aceitando
+    // até 20000 (o limite do backend) para o caso raro
+    { min: 5, max: 500, step: 5, fmtLim: (v) => `${v}p` });
+
   // fatia do orçamento a buscar: alvo mais curto, MESMO risco (SL=alvo/RR, lote sobe)
   $("exec-tp-pct").hidden = ex.tpMode !== "atr";
-  numRow("exec-tp-pct", "% orç.", [25, 50, 75, 100], () => ex.tpPct,
-    (v) => ex.tpPct = v, 1, 100, "%");
-  pickerRow($("exec-sl"), "Stop", ["on", "off"], () => ex.useSl ? "on" : "off",
-    (v) => ex.useSl = v === "on", (o) => o === "on" ? "SL alvo/RR" : "SEM SL");
+  numRow("exec-tp-pct", "% orç.", EXI.alvo, [25, 50, 75, 100], () => ex.tpPct,
+    (v) => ex.tpPct = v, 1, 100, "%", null,
+    { min: 1, max: 100, step: 1, fmtLim: (v) => `${v}%` });
+
+  pickerRow($("exec-sl"), "Stop", EXI.escudo, [
+    { v: "on", txt: "SL alvo/RR", icon: EXI.escudo, tone: "up" },
+    { v: "off", txt: "SEM SL", icon: EXI.escudoOff, tone: "dn" },
+  ], () => (ex.useSl ? "on" : "off"), (v) => ex.useSl = v === "on");
   // sem SL o RR/risco só dimensionam o lote (distância de referência)
-  if (!ex.useSl) $("exec-sl").insertAdjacentHTML("beforeend", '<span class="unit">RR/risco só dão o lote</span>');
-  pickerRow($("exec-rr"), "RR", [1, 1.5, 2, 3], () => ex.rr, (v) => ex.rr = parseFloat(v), (o) => `${o}:1`);
+  if (!ex.useSl) {
+    $("exec-sl").querySelector(".picks")
+      .insertAdjacentHTML("beforeend", '<span class="unit">RR/risco só dão o lote</span>');
+  }
+
+  pickerRow($("exec-rr"), "RR", EXI.balanca,
+    [1, 1.5, 2, 3].map((o) => ({ v: o, txt: `${o}:1` })),
+    () => ex.rr, (v) => ex.rr = parseFloat(v));
+
   // lote pelo risco% da conta OU pelo ganho que se quer buscar (risco = alvo/RR)
-  pickerRow($("exec-size"), "Lote", ["risk", "money"], () => ex.sizeMode, (v) => ex.sizeMode = v,
-    (o) => o === "risk" ? "por risco %" : "por ganho $");
+  pickerRow($("exec-size"), "Lote", EXI.lote, [
+    { v: "risk", txt: "por risco", icon: EXI.pct },
+    { v: "money", txt: "por ganho", icon: EXI.cifra },
+  ], () => ex.sizeMode, (v) => ex.sizeMode = v);
+
   $("exec-risk").hidden = ex.sizeMode !== "risk";
-  pickerRow($("exec-risk"), "Risco", [0.25, 0.5, 1, 2], () => ex.risk, (v) => ex.risk = parseFloat(v), (o) => `${o}%`);
+  /* o teto é o do backend (`max_risk_pct`), não um número chutado aqui: ele
+     clampa em silêncio, e uma barra que passasse do teto mentiria. Atalho
+     acima do teto some pelo mesmo motivo. */
+  const teto = ex.maxRisk;
+  numRow("exec-risk", "Risco", EXI.pct,
+    [0.25, 0.5, 1, 2].filter((v) => v <= teto),
+    () => ex.risk, (v) => ex.risk = clampN(v, 0.05, teto), 0.05, teto, "%", null,
+    { min: 0.05, max: teto, step: 0.05, fmtLim: (v) => `${fmt(v, 2)}%` });
+
   $("exec-money").hidden = ex.sizeMode !== "money";
-  numRow("exec-money", "Ganho $", [100, 300, 500, 1000], () => ex.money,
+  numRow("exec-money", "Ganho", EXI.cifra, [100, 300, 500, 1000], () => ex.money,
     (v) => ex.money = v, 1, 1000000, "",
-    () => (ex.money > 0 ? `risco ≈ ${fmt(ex.money / ex.rr, 0)}` : ""));
+    () => (ex.money > 0 ? `risco ≈ ${fmt(ex.money / ex.rr, 0)}` : ""),
+    // log: numa régua linear os valores que se usa de verdade (100, 300, 1000)
+    // ficariam todos no primeiro pixel da barra. E o teto da BARRA é 100 mil,
+    // não o 1.000.000 que o backend aceita: com o limite lá em cima, metade do
+    // curso caía numa faixa que ninguém arrasta. Assim o meio da barra é 1000,
+    // que é o miolo do uso — e quem precisar de mais digita no campo.
+    { min: 10, max: 100000, log: true, fmtLim: (v) => fmt(v, 0) });
+
   $("exec-tf").hidden = ex.tpMode !== "atr";        // sem orçamento, o TF não é usado
-  pickerRow($("exec-tf"), "TF orç.", ["D1", "W1"], () => ex.tf, (v) => ex.tf = v);
+  pickerRow($("exec-tf"), "TF orç.", EXI.relogio, ["D1", "W1"],
+    () => ex.tf, (v) => ex.tf = v);
+
+  renderExecResumo();
+}
+
+/* Faixa de resumo no topo do card: repete em UMA linha o que os seletores
+   dizem espalhados em nove. É só o que o usuário escolheu — nada de número
+   calculado, que só existe depois do dry-run (e aí quem manda é o `renderPlan`). */
+function renderExecResumo() {
+  const el = $("exec-resumo");
+  if (!el) return;
+  const compra = ex.dir === "buy";
+  const alvo = ex.tpMode === "manual"
+    ? `${fmt(ex.tpPips, 0)} pips`
+    : `orç. ${ex.tf}${ex.tpPct < 100 ? ` · ${fmt(ex.tpPct, 0)}%` : ""}`;
+  const lote = ex.sizeMode === "risk" ? `risco ${ex.risk}%` : `ganho ${fmt(ex.money, 0)}`;
+  el.innerHTML = `
+    <span class="xr-ccy" style="--cc:var(--c-${ex.ccy})"><i></i>${ex.ccy}</span>
+    <span class="xr-dir ${compra ? "up" : "dn"}">${compra ? EXI.sobe : EXI.desce}${compra ? "Comprar" : "Vender"}</span>
+    <span class="xr-i">${EXI.alvo}${alvo}</span>
+    <span class="xr-i">${EXI.balanca}RR ${ex.rr}:1</span>
+    <span class="xr-i">${EXI.lote}${lote}</span>
+    <span class="xr-i ${ex.useSl ? "" : "dn"}">${ex.useSl ? EXI.escudo : EXI.escudoOff}${ex.useSl ? "com SL" : "SEM SL"}</span>`;
 }
 
 function execMsg(txt, bad = false) {
@@ -855,6 +1025,12 @@ async function doPlan() {
   }
   if (ex.sizeMode === "money" && !(ex.money >= 1 && ex.money <= 1000000)) {
     execMsg("ganho alvo: informe de 1 a 1000000.", true);
+    return;
+  }
+  // o risco deixou de ser uma pastilha fixa e virou campo livre (slider ou
+  // digitado): agora ele também precisa ser conferido antes de sair daqui
+  if (ex.sizeMode === "risk" && !(ex.risk > 0 && ex.risk <= ex.maxRisk)) {
+    execMsg(`risco: informe de 0,05 a ${fmt(ex.maxRisk, 2)}%.`, true);
     return;
   }
   execMsg("montando cesta (dry-run)…");
@@ -932,6 +1108,11 @@ async function initExec() {
   try {
     const st = await api("/api/exec/status");
     ex.kill = st.kill; ex.enabled = st.exec_enabled;
+    if (st.max_risk_pct > 0) {
+      ex.maxRisk = st.max_risk_pct;
+      ex.risk = clampN(ex.risk, 0.05, ex.maxRisk);
+      renderExecPickers();      // a faixa do slider de risco mudou
+    }
     renderKill();
     if (!st.exec_enabled) execMsg("modo dry-run: execução real desligada (EXEC_ENABLED=0).");
   } catch (e) { /* backend antigo */ }

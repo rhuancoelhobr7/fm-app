@@ -6,6 +6,61 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
 ## [Não lançado]
 
 ### Alterado
+- **Slider nos campos numéricos da execução** (% do orçamento, risco, ganho
+  alvo e o alvo manual em pips): dá pra segurar e arrastar em vez de digitar
+  ou caçar a pastilha certa. É `<input type="range">`, não um arrastar feito à
+  mão — vem com toque, teclado e leitor de tela de graça, o que num PWA de
+  iPhone é o que interessa. O campo e os atalhos continuam onde estavam.
+  - O **risco** deixou de ser quatro pastilhas fixas e virou faixa contínua, e
+    o teto dela é o **`max_risk_pct` do backend**, não um número chutado no
+    front: o backend clampa em silêncio, e uma barra que passasse do teto
+    mentiria. Atalho acima do teto some pelo mesmo motivo. Como o campo agora
+    é livre, ele passou a ser validado antes de sair para o `/api/exec/plan`.
+  - O **ganho em dinheiro** usa escala **logarítmica**: numa régua linear os
+    valores que se usa de verdade (100, 300, 1000) ficariam todos no primeiro
+    pixel da barra. O meio da barra é 1000. O teto da BARRA é 100 mil (o campo
+    aceita até 1.000.000, o limite do backend) — com o limite lá em cima,
+    metade do curso caía numa faixa que ninguém arrasta.
+  - O valor arrastado é arredondado num passo que acompanha a ordem de
+    grandeza (5 em 5 perto de 100, 500 em 500 perto de 100 mil), senão o log
+    devolveria 317,4.
+- As setinhas do `<input type=number>` saíram: comiam ~15px da caixa (e
+  "1000000" saía cortado) para oferecer um passo de 1 que ninguém usa.
+
+### Corrigido
+- **O app tinha parado de rolar na tela larga.** Um `align-items: start` que
+  sobrou na regra base da `.page` (de um experimento de grade que foi
+  removido) vazava para o layout de colunas: sem `stretch`, a `.col` passava a
+  ter a altura do CONTEÚDO, o `overflow-y: auto` dela nunca chegava a cortar
+  nada e — com o `body` em `overflow: hidden` — tudo que passava da dobra
+  ficava inalcançável. O `stretch` agora está explícito e comentado na regra,
+  e os três regimes de rolagem foram conferidos um a um.
+- **A barra de abas ia parar embaixo do cabeçalho** depois que ela passou a
+  morar dentro da `.side`: `backdrop-filter` cria bloco de contenção para
+  descendente `position: fixed`, então a barra deixava de se ancorar na
+  janela. No celular o vidro passou para a `.side-top`; no desktop ele fica na
+  `.side` mesmo (lá a barra é estática).
+
+### Alterado
+- **A navegação virou BARRA LATERAL** a partir de 860px: marca, controles
+  (tema, config, conta, conexão) e as cinco seções empilhados à esquerda, com
+  traço em gradiente marcando onde você está. No celular nada muda — barra de
+  cima e abas no pé, onde o polegar alcança. É a mesma marcação nos dois
+  casos, virada só por CSS, e os itens continuam saindo do `PAGES`.
+- Duas viradas de largura agora, no lugar de uma: **860px** a cromagem vai
+  para a lateral e quem rola é o `main`; **1180px** o conteúdo se parte em
+  duas colunas com rolagem própria (antes as colunas entravam junto com a
+  lateral e cada uma ficava mais estreita que um telefone).
+- **Painel de execução repaginado**: cada linha ganhou ícone, a moeda virou
+  uma grade de oito chips com a bolinha na cor que ela já tem no CSS e no IFM,
+  e o botão LIGADO passou a ser pintado pela semântica — comprar em verde,
+  vender e SEM SL em vermelho — em vez do azul do app. Num painel que manda
+  ordem, a cor do que está selecionado é informação. Entrou também uma faixa
+  de resumo no topo do card, repetindo em uma linha o que os nove seletores
+  dizem espalhados. **O fluxo não mudou**: dry-run → confirmação → execute, e
+  as quatro travas da regra 3 seguem onde estavam.
+
+### Alterado
 - **UI nova em todo o app** — vidro, gradiente e movimento, sem trocar uma
   linha de estrutura: o `styles.css` foi reescrito mantendo cada nome de
   classe, então o HTML e os `render*` do front continuam os mesmos. O que
