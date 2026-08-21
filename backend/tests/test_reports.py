@@ -3,8 +3,11 @@
 Foco dos casos: as bordas que produzem número errado com cara de certo —
 sem perdas, sem trades, trade zerado, custo que come o lucro bruto.
 """
+from datetime import datetime, timezone
+
 import pytest
 
+from app import reports
 from app.reports import build, by_basket, by_day, by_duration, by_hour, equity_curve, kpis
 
 DIA = 86400
@@ -239,3 +242,67 @@ def test_api_reports_mock(monkeypatch):
     assert j["reconcile"]["ok"] is True
     assert round(sum(d["net"] for d in j["days"]), 2) == j["kpi"]["net_total"]
     assert j["equity"][-1][1] == j["balance"]
+
+
+# ---------------- o dia é da MESA, não do broker ----------------
+
+class TestFusoDoDia:
+    """O timestamp do deal vem no relógio do SERVIDOR MT5 (UTC+2/+3), não em
+    UTC. Tratar um como o outro fatia o dia no calendário do broker — e foi
+    isso que fazia sumir um dia válido da contagem.
+    """
+
+    UTC3 = 3 * 3600
+
+    def _trade(self, ts, net):
+        return {"position": ts, "symbol": "EURUSD", "type": "buy", "volume": 0.1,
+                "open_time": ts - 600, "close_time": ts, "duration_s": 600,
+                "open_price": 1.0, "close_price": 1.0, "gross": net,
+                "commission": 0.0, "swap": 0.0, "fee": 0.0, "cost": 0.0,
+                "net": net, "pips": None, "open": False}
+
+    def test_trade_do_fim_do_dia_utc_nao_escorrega_pro_dia_seguinte(self):
+        """22:30 UTC de 17/08 marca 01:30 do servidor de 18/08. Sem corrigir,
+        o lucro cai no dia errado e os DOIS dias ficam abaixo da régua."""
+        # 2026-08-17 22:30 UTC == 2026-08-18 01:30 no servidor UTC+3
+        utc_2230 = int(datetime(2026, 8, 17, 22, 30, tzinfo=timezone.utc).timestamp())
+        ts_servidor = utc_2230 + self.UTC3
+
+        # sem correção: cai em 18/08 (calendário do broker)
+        assert reports.day_key(ts_servidor, 0) == "2026-08-18"
+        # com a correção que o main.py aplica (tz da mesa − offset do servidor)
+        assert reports.day_key(ts_servidor, 0 - self.UTC3) == "2026-08-17"
+
+    def test_dia_partido_pelo_broker_volta_a_ser_um_so(self):
+        """O caso real: 3 trades do mesmo dia UTC, um deles depois das 21h.
+        No calendário do broker viram 2 dias; no da mesa, 1."""
+        d17 = datetime(2026, 8, 17, tzinfo=timezone.utc)
+        trades = [
+            self._trade(int((d17.replace(hour=10)).timestamp()) + self.UTC3, 120.0),
+            self._trade(int((d17.replace(hour=15)).timestamp()) + self.UTC3, 80.0),
+            self._trade(int((d17.replace(hour=22)).timestamp()) + self.UTC3, 60.0),
+        ]
+        broker = reports.by_day(trades, [], 0)
+        mesa = reports.by_day(trades, [], 0 - self.UTC3)
+
+        assert len(broker) == 2                       # partido
+        assert [d["date"] for d in mesa] == ["2026-08-17"]
+        assert mesa[0]["net"] == 260.0                # inteiro de novo
+
+    def test_o_dia_partido_reprovava_a_regua_de_dia_valido(self):
+        """Régua de 250: inteiro passa, partido reprova nas duas metades. É
+        literalmente "tenho 3 dias válidos e o app conta 2"."""
+        from app import goals
+        d17 = datetime(2026, 8, 17, tzinfo=timezone.utc)
+        trades = [
+            self._trade(int((d17.replace(hour=15)).timestamp()) + self.UTC3, 200.0),
+            self._trade(int((d17.replace(hour=22)).timestamp()) + self.UTC3, 90.0),
+        ]
+        ch = {"id": "x", "start_balance": 50000,
+              "rules": {"min_trading_days": 5, "min_day_profit_pct": 0.5}}  # 250
+
+        partido = goals.state(ch, reports.by_day(trades, [], 0))
+        inteiro = goals.state(ch, reports.by_day(trades, [], 0 - self.UTC3))
+
+        assert partido["totals"]["valid_days"] == 0     # 200 e 90, nenhum chega
+        assert inteiro["totals"]["valid_days"] == 1     # 290 passa

@@ -148,9 +148,10 @@ async def api_history(request: Request):
 async def api_reports(request: Request):
     """Estatística do período, pronta para desenhar.
 
-    `tz` (horas) desloca o corte do dia. O padrão 0 deixa a data como o MT5
-    mostra — o timestamp do deal já vem no horário do servidor, e é nesse
-    calendário que o candle D1 vira. Metas passará o fuso da mesa.
+    `tz` (horas) é o fuso em que se quer contar o dia; 0 = UTC. O timestamp do
+    deal vem no horário do SERVIDOR MT5 (UTC+2/+3), então o corte real é
+    `tz − offset do servidor` — sem isso o dia seria o do broker, e um trade
+    das 22h UTC apareceria no dia seguinte.
     """
     _check_token(_token_from(request))
     acc = _acc_from(request)
@@ -166,8 +167,10 @@ async def api_reports(request: Request):
     except ValueError:
         tz_offset = 0
 
-    out = reports.build(hist, since=since, tz_offset=tz_offset, balance=balance)
+    srv = int(account.get("server_utc_offset") or 0)
+    out = reports.build(hist, since=since, tz_offset=tz_offset - srv, balance=balance)
     return {**out, "account_id": acc_id, "range": rng, "balance": balance,
+            "tz": tz_offset, "server_utc_offset": srv,
             "reconcile": reconcile(hist, balance)}
 
 
@@ -184,12 +187,19 @@ def _goal_state(ch: dict, request: Request) -> dict:
     acc_id = acc.id if acc else "main"
     hist = read_history(acc.trade if acc else None, acc_id)
     account = read_account(acc.trade if acc else None, acc_id)
-    tz = int(float(ch.get("tz_offset_h") or 0) * 3600)
-    dias = reports.by_day(hist.get("trades") or [], hist.get("loose") or [], tz)
-    hoje = reports.day_key(time.time(), tz)
+    # DOIS relógios diferentes, e confundi-los era o bug:
+    #   - o timestamp do deal vem no horário do SERVIDOR MT5 (UTC+2/+3);
+    #   - `time.time()` é UTC de verdade.
+    # `tz_offset_h` do desafio é o fuso em que a MESA conta o dia (0 = UTC).
+    # Para o trade, converte servidor→UTC→mesa; para "hoje", só UTC→mesa.
+    tz_mesa = int(float(ch.get("tz_offset_h") or 0) * 3600)
+    tz_trade = tz_mesa - int(account.get("server_utc_offset") or 0)
+    dias = reports.by_day(hist.get("trades") or [], hist.get("loose") or [], tz_trade)
+    hoje = reports.day_key(time.time(), tz_mesa)
     out = goals.state(ch, dias, account, hoje)
     out["account_id"] = acc_id
     out["history_ok"] = bool(hist.get("ok"))
+    out["server_utc_offset"] = account.get("server_utc_offset")
     out["reconcile"] = reconcile(hist, (account.get("account") or {}).get("balance"))
     return out
 
@@ -248,7 +258,8 @@ async def api_journal(request: Request):
         trades = [t for t in trades if (t["close_time"] or t["open_time"] or 0) >= floor]
         loose = [x for x in loose if (x["time"] or 0) >= floor]
 
-    dias = reports.by_day(trades, loose, 0)
+    account = read_account(acc.trade if acc else None, acc_id)
+    dias = reports.by_day(trades, loose, -int(account.get("server_utc_offset") or 0))
     diario = journal.load(acc_id)
     return {"account_id": acc_id, "range": rng,
             "days": journal.merge_days(dias, diario),
@@ -294,6 +305,9 @@ async def api_diag(request: Request):
             "connected": bool(conta.get("connected")),
             "login": acc.get("login"), "server": acc.get("server"),
             "sources": fontes,
+            # o offset do servidor é a causa mais provável de "meu dia não
+            # bateu": ver o número na tela evita adivinhação
+            "server_utc_offset": conta.get("server_utc_offset"),
             "history": {"ok": hist.get("ok"), "age_s": hist.get("age_s"),
                         "complete": hist.get("complete"),
                         "deals_total": hist.get("deals_total")},

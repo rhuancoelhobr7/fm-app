@@ -45,6 +45,9 @@ def _mock_account(account_id: str | None = None) -> dict[str, Any]:
     return {
         "connected": True,
         "mock": True,
+        # servidor fictício em UTC+3 (o mais comum): assim o caminho de
+        # conversão é exercitado em dev, e não só em produção
+        "server_utc_offset": 3 * 3600,
         "account": {
             "login": 22222222 if b else 12345678,
             "server": "BrokerB-Demo" if b else "BrokerA-Demo",
@@ -70,6 +73,37 @@ def _mock_account(account_id: str | None = None) -> dict[str, Any]:
     }
 
 
+# offsets de corretora são múltiplos de 30min na prática (UTC+2, UTC+3…)
+_OFFSET_PASSO = 1800
+
+
+def server_utc_offset(data: dict[str, Any], mtime: float | None) -> int | None:
+    """Quantos segundos o relógio do servidor MT5 está à frente do UTC.
+
+    Sem isto o app fatia o dia no calendário do BROKER e não no da mesa. Com
+    um servidor UTC+3, tudo que fecha entre 21h e 24h UTC cai no dia seguinte
+    do broker — e um dia válido some da conta porque foi partido em dois.
+
+    Duas fontes, nessa ordem:
+
+    1. `ts_gmt` do exporter (TimeGMT): exato.
+    2. A idade do arquivo. O `account_state.json` é reescrito a cada 1s, então
+       `ts` (hora do servidor na escrita) menos o mtime (hora real na escrita)
+       É o offset. Arredondado ao passo de 30min, o erro de escrita some.
+
+    A opção 2 existe para o conserto valer sem recompilar o MQL.
+    """
+    ts = data.get("ts")
+    if not ts:
+        return None
+    gmt = data.get("ts_gmt")
+    if gmt:
+        return int(round((ts - gmt) / _OFFSET_PASSO)) * _OFFSET_PASSO
+    if mtime is None:
+        return None
+    return int(round((ts - mtime) / _OFFSET_PASSO)) * _OFFSET_PASSO
+
+
 def _read_account_file(files_dir: str | None) -> dict[str, Any] | None:
     """account_state.json do serviço MQL5 AccountExport (mesma pasta app_state)."""
     files_dir = files_dir or settings.mt5_files_dir
@@ -77,7 +111,8 @@ def _read_account_file(files_dir: str | None) -> dict[str, Any] | None:
         return None
     path = Path(files_dir) / "account_state.json"
     try:
-        age = time.time() - path.stat().st_mtime
+        mtime = path.stat().st_mtime
+        age = time.time() - mtime
         data = json.loads(path.read_text(encoding="utf-8", errors="replace"))
     except (OSError, json.JSONDecodeError):
         return None
@@ -89,6 +124,11 @@ def _read_account_file(files_dir: str | None) -> dict[str, Any] | None:
         "account": data.get("account"),
         "positions": data.get("positions") or [],
         "closed_today": data.get("closed_today"),
+        # estava faltando: o conserto do custo avulso (fase B) chegava até aqui
+        # e morria, porque a chave não era repassada. Em MOCK funcionava, no
+        # caminho real o dia continuava otimista.
+        "costs_today": data.get("costs_today"),
+        "server_utc_offset": server_utc_offset(data, mtime),
     }
 
 
@@ -127,6 +167,7 @@ def read_account(files_dir: str | None = None, account_id: str | None = None) ->
     return {
         "connected": True,
         "mock": False,
+        "server_utc_offset": None,
         "account": {
             "login": info.login, "server": info.server, "currency": info.currency,
             "balance": info.balance, "equity": info.equity, "margin": info.margin,

@@ -212,12 +212,22 @@ function mtDays(st) {
       <td class="${clsPnl(d.net)}">${signed(d.net)}</td>
       <td>${d.valid ? `<span class="mt-pill up">válido</span>`
         : d.net < 0 ? `<span class="mt-pill dn">negativo</span>`
-        : `<span class="mt-pill">não conta</span>`}</td>
+        /* o motivo no title: "não conta" sozinho deixa você adivinhar entre
+           faltou lucro, foi negativo, e a régua nem existe */
+        : `<span class="mt-pill" title="${d.why || ""}">não conta</span>`}</td>
       <td class="dim">${signed(d.cum)}</td>
       <td class="dim">${d.share_pct == null ? "—" : fmt(d.share_pct, 1) + "%"}</td>
     </tr>`).join("");
 
+  /* Os dias que não contaram, com o porquê em texto. No celular o `title`
+     do selo não aparece (não há hover), e é justamente onde a dúvida bate. */
+  const fora = st.days.filter((d) => !d.valid && d.why).slice(-4).reverse();
+  const porques = fora.length ? `<div class="mt-why">${fora.map((d) =>
+    `<span><b>${d.date.slice(8, 10)}/${d.date.slice(5, 7)}</b> ${d.why}</span>`
+  ).join("")}</div>` : "";
+
   return `<div class="rp-scroll">${bars}</div>
+    ${porques}
     <div class="rp-tbl">
       <table>
         <thead><tr><th>dia</th><th>líquido</th><th>conta?</th>

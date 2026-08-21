@@ -19,6 +19,33 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
   avisa no log do serviço (uma vez por erro, que `get_accounts()` roda a cada
   request).
 
+### Corrigido
+- **O dia era o do broker, não o da mesa — e isso comia dia válido.** O
+  timestamp do deal vem no relógio do **servidor MT5** (UTC+2/+3), e o app
+  tratava como se fosse UTC. Com servidor UTC+3, tudo que fechava entre 21h e
+  24h UTC caía no dia seguinte: um dia de +290 virava 200 num dia e 90 no
+  outro, e **os dois reprovavam** a régua de 0,5%. Era literalmente "tenho 3
+  dias válidos e o app conta 2".
+  - O backend agora descobre o offset do servidor: exato quando o exporter
+    manda `ts_gmt` (`TimeGMT`, novo no `SE_Head`), estimado por `ts − mtime`
+    do `account_state.json` quando não — o que faz o conserto valer **sem
+    recompilar o MQL**.
+  - `tz_offset_h` do desafio passa a significar o fuso em que a **mesa** conta
+    o dia (0 = UTC, que é o que o preset da Oracle sempre disse).
+- **`hoje` era calculado em outro relógio** que os trades: `time.time()` (UTC
+  real) contra timestamps de servidor. Agora cada um usa a régua certa.
+- **O custo avulso nunca chegou ao caminho real.** `_read_account_file` não
+  repassava `costs_today`, então o conserto do líquido do dia (fase B)
+  funcionava só em `MOCK=1` — em produção o dia seguia otimista.
+
+### Adicionado
+- **"Por que este dia não contou"**: cada dia reprovado traz o motivo
+  (`líquido X < mínimo Y`, `dia negativo`, `sem régua no desafio`), listado
+  abaixo do gráfico. "NÃO CONTA" sozinho fazia adivinhar entre três causas com
+  conserto diferente.
+- **Fuso do servidor no Config**, ao lado das outras linhas de diagnóstico —
+  é a causa mais provável de divergência com o painel da mesa.
+
 ### Adicionado
 - **Toda meta virou medidor.** O checklist de texto da aba Metas deu lugar a
   uma grade de anéis — um por regra, com o número embaixo. **Dias válidos usa

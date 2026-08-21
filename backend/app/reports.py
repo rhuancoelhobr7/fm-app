@@ -38,9 +38,14 @@ _DUR_BUCKETS = [
 def _dt(ts: float, tz_offset: int) -> datetime:
     """Timestamp -> data/hora no fuso pedido.
 
-    `tz_offset=0` (padrão) deixa a data como o MT5 mostra: o timestamp do deal
-    já vem no horário do servidor/broker, e é nesse calendário que o candle D1
-    vira. Metas passa o offset da mesa quando a mesa contar em outro fuso.
+    `tz_offset` já vem RESOLVIDO por quem chama: é o fuso desejado menos o
+    offset do servidor MT5 (ver `mt5_client.server_utc_offset`). Fazer essa
+    conta aqui dentro exigiria passar a conta junto em toda chamada; deixá-la
+    com o chamador mantém estas funções puras e testáveis com um número só.
+
+    O timestamp do deal NÃO é epoch UTC: é epoch no relógio do servidor. Tratar
+    um como o outro fatia o dia no calendário do broker — que foi exatamente o
+    bug que fazia um dia válido sumir da contagem.
     """
     return datetime.fromtimestamp(ts + tz_offset, tz=timezone.utc)
 
