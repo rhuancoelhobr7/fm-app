@@ -160,6 +160,23 @@ function mtChecks(st) {
 /* ---------- projeção ---------- */
 function mtProjection(st) {
   const t = st.targets;
+  /* Dia que existe no histórico e não entrou na conta por ser anterior ao
+     início do desafio. Antes isso sumia calado — e um dia válido a menos sem
+     explicação parece bug do app, não configuração. */
+  const fora = st.excluded_before;
+  if (fora) {
+    return `<div class="mt-banner warn">
+      <b>${fora.days} dia(s) do histórico estão fora da conta</b> por serem
+      anteriores ao início do desafio (${fora.date.slice(8, 10)}/${fora.date.slice(5, 7)}).
+      São ${signed(fora.net)} desde ${fora.first.slice(8, 10)}/${fora.first.slice(5, 7)}.
+      Se o desafio começou antes disso, corrija a data de início — ou deixe-a
+      vazia para contar o histórico inteiro.</div>` + mtProjection2(st);
+  }
+  return mtProjection2(st);
+}
+
+function mtProjection2(st) {
+  const t = st.targets;
   const cfg = st.checks.find((c) => c.id === "config");
   if (cfg) {
     return `<div class="mt-banner warn">
@@ -311,7 +328,8 @@ function mtFormHtml() {
       <label class="mt-f"><span>Saldo inicial</span>
         <input type="number" step="any" data-f="start_balance" value="${f.start_balance}"></label>
       <label class="mt-f"><span>Início</span>
-        <input type="date" data-f="start_date" value="${f.start_date}"></label>
+        <input type="date" data-f="start_date" value="${f.start_date}">
+        <em>vazio = desde o começo do histórico</em></label>
       <label class="mt-f"><span>Conta MT5</span>
         <select data-f="account_id"><option value="">— a conta ativa —</option>${contas}</select></label>
       <label class="mt-f"><span>Objetivo</span>
@@ -357,7 +375,11 @@ function mtNovo() {
     _novo: true, id: "d" + Date.now().toString(36),
     label: "Novo desafio", firm: "", account_id: accId || "",
     goal: "payout", start_balance: 10000,
-    start_date: new Date().toISOString().slice(0, 10), tz_offset_h: 0,
+    /* VAZIO, não hoje. Cadastrar um desafio que já está em andamento é o
+       caso normal, e "hoje" descartava em silêncio todos os dias anteriores —
+       inclusive dias válidos já conquistados. Vazio = conta o histórico
+       inteiro; quem quiser cortar põe a data. */
+    start_date: "", tz_offset_h: 0,
     rules: { drawdown_basis: "static" }, plan: { daily_target: 0, rr: 2 },
     manual_days: [],
   };

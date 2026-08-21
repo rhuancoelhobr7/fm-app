@@ -595,6 +595,10 @@ def state(ch: dict[str, Any], dias_report: list[dict[str, Any]],
 
     O recorte por `start_date` é aqui: o desafio começou numa data, e trade
     anterior a ela pertence a outra conta ou a outro ciclo.
+
+    O que este recorte deixa de fora é **relatado**, não descartado em
+    silêncio. Um dia sumir da contagem sem explicação é indistinguível de bug,
+    e mandou a gente caçar fuso quando a causa era a data de início.
     """
     ch = normalize(ch)
     ini = ch["start_date"]
@@ -608,4 +612,15 @@ def state(ch: dict[str, Any], dias_report: list[dict[str, Any]],
             continue
         dias.append({"date": data, "net": float(m.get("net") or 0.0),
                      "trades": 0, "manual": True})
-    return evaluate(ch, dias, account, hoje)
+
+    out = evaluate(ch, dias, account, hoje)
+
+    # dias que existem no histórico mas caíram fora do recorte
+    fora = [d for d in dias_report if ini and d["date"] < ini and d.get("trades")]
+    out["excluded_before"] = {
+        "date": ini,
+        "days": len(fora),
+        "net": round(sum(d["net"] for d in fora), 2),
+        "first": min(d["date"] for d in fora),
+    } if fora else None
+    return out

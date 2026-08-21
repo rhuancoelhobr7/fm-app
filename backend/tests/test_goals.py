@@ -711,3 +711,54 @@ def test_trava_estourada_continua_vermelha():
                         {"account": {"equity": 9500.0, "balance": 9500.0, "profit": 0.0}},
                         "2026-08-17")
     assert _check(st, "max_daily_loss")["tone"] == "dn"
+
+
+# ---------------- o recorte por data de início ----------------
+
+
+def test_dia_anterior_ao_inicio_e_relatado_e_nao_sumido():
+    """Era o caso real: 3 dias válidos no histórico, 2 na contagem. A causa
+    não era fuso — era o `start_date` cortando um deles em silêncio. Um dia
+    sumir sem explicação é indistinguível de bug."""
+    ch = {"id": "x", "start_balance": 10000, "start_date": "2026-08-18",
+          "rules": {"min_trading_days": 5, "min_day_profit_pct": 0.5}}
+    dias = [{"date": "2026-08-17", "net": 80.0, "trades": 3},   # fora do recorte
+            {"date": "2026-08-18", "net": 90.0, "trades": 3},
+            {"date": "2026-08-19", "net": 70.0, "trades": 2}]
+    st = goals.state(ch, dias)
+    assert st["totals"]["valid_days"] == 2          # o recorte vale
+    fora = st["excluded_before"]                    # mas ele SE ANUNCIA
+    assert fora["days"] == 1
+    assert fora["net"] == 80.0
+    assert fora["first"] == "2026-08-17"
+    assert fora["date"] == "2026-08-18"
+
+
+def test_sem_data_de_inicio_conta_o_historico_inteiro():
+    """Vazio = sem corte. É o default do formulário justamente para nada ser
+    descartado sem o usuário ter pedido."""
+    ch = {"id": "x", "start_balance": 10000, "start_date": "",
+          "rules": {"min_trading_days": 5, "min_day_profit_pct": 0.5}}
+    dias = [{"date": "2026-08-17", "net": 80.0, "trades": 3},
+            {"date": "2026-08-18", "net": 90.0, "trades": 3},
+            {"date": "2026-08-19", "net": 70.0, "trades": 2}]
+    st = goals.state(ch, dias)
+    assert st["totals"]["valid_days"] == 3
+    assert st["excluded_before"] is None
+
+
+def test_nada_cortado_nao_gera_aviso():
+    ch = {"id": "x", "start_balance": 10000, "start_date": "2026-08-01",
+          "rules": {"min_trading_days": 5, "min_day_profit_pct": 0.5}}
+    st = goals.state(ch, [{"date": "2026-08-17", "net": 80.0, "trades": 3}])
+    assert st["excluded_before"] is None
+
+
+def test_dia_sem_trade_antes_do_inicio_nao_vira_aviso():
+    """Só dia com operação conta como "ficou de fora"; linha vazia não é
+    informação que o usuário precise conferir."""
+    ch = {"id": "x", "start_balance": 10000, "start_date": "2026-08-18",
+          "rules": {"min_trading_days": 5, "min_day_profit_pct": 0.5}}
+    dias = [{"date": "2026-08-17", "net": 0.0, "trades": 0},
+            {"date": "2026-08-18", "net": 90.0, "trades": 3}]
+    assert goals.state(ch, dias)["excluded_before"] is None

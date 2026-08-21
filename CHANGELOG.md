@@ -20,6 +20,17 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
   request).
 
 ### Corrigido
+- **A data de início do desafio descartava dias em silêncio.** O formulário
+  vinha com **hoje** preenchido, e cadastrar um desafio que já está em
+  andamento — o caso normal — jogava fora todos os dias anteriores, dias
+  válidos já conquistados inclusive. O campo agora nasce **vazio** (= conta o
+  histórico inteiro) e quem quiser cortar põe a data.
+- **E o corte, quando existe, se anuncia.** Um dia sumir da contagem sem
+  explicação é indistinguível de bug — mandou caçar fuso quando a causa era a
+  data de início. A tela agora diz quantos dias ficaram fora, quanto somam e
+  desde quando, com o caminho para corrigir.
+
+### Corrigido
 - **O app instalado podia nunca pegar a versão nova.** O deploy roda no
   servidor a cada 2 min, mas num PWA instalado o service worker guarda o
   shell e o navegador só procura versão nova quando **navega** — e abrir pelo
