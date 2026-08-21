@@ -112,10 +112,13 @@ function rpEquity(d) {
 
 function rpDays(days) {
   if (!days.length) return `<div class="empty">Nenhum dia operado no período.</div>`;
+  /* a largura do container entra no gráfico: o barChart não mede DOM, e sem
+     isso poucas barras deixavam metade do bloco em branco (ver charts.js) */
+  const larg = ($("rp-body") || {}).clientWidth || 0;
   const bars = barChart(days.map((d) => ({
     label: rpDia(d.date), value: d.net,
     hint: `${d.date} · ${d.trades} trade(s) · ${signed(d.net)}`,
-  })), { H: 130 });
+  })), { H: 130, w: larg });
 
   const linhas = days.slice().reverse().map((d) => `
     <tr>

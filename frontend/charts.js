@@ -12,6 +12,30 @@
 /* normaliza um valor pra 0..1 dentro da faixa (lo, hi). */
 const chScale = (v, lo, hi) => (hi - lo < 1e-12 ? 0.5 : (v - lo) / (hi - lo));
 
+/* ---------- degradês (fase UI) ----------
+   Área de curva e barra deixam de ser cor chapada com opacidade e passam a
+   degradê. `<defs>` exige id ÚNICO no documento: dois gráficos na mesma tela
+   com o mesmo id fazem o segundo herdar o preenchimento do primeiro — daí o
+   contador. Nada de hex aqui: a parada é `stop-color` num token, então a
+   troca de tema repinta sem re-render, como o resto do arquivo. */
+let chGradN = 0;
+const chGradId = (pfx) => `${pfx}-${++chGradN}`;
+
+/* degradê VERTICAL pra área sob a linha: forte encostado na curva, some no eixo */
+const chAreaGrad = (id, col, top = 0.34) =>
+  `<linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1">
+     <stop offset="0%" stop-color="${col}" stop-opacity="${top}"/>
+     <stop offset="70%" stop-color="${col}" stop-opacity=".06"/>
+     <stop offset="100%" stop-color="${col}" stop-opacity="0"/>
+   </linearGradient>`;
+
+/* degradê da barra: o topo (onde o olho pousa) é a cor cheia */
+const chBarGrad = (id, col, dir = "up") =>
+  `<linearGradient id="${id}" x1="0" y1="${dir === "up" ? 0 : 1}" x2="0" y2="${dir === "up" ? 1 : 0}">
+     <stop offset="0%" stop-color="${col}" stop-opacity="1"/>
+     <stop offset="100%" stop-color="${col}" stop-opacity=".42"/>
+   </linearGradient>`;
+
 /* ---------- linha (curva de saldo) ----------
    opts: {H}. Desenha a área, a linha, o ponto final e um tracejado no valor
    INICIAL — que é o que responde "o período está no azul?" de um olhar. */
@@ -37,11 +61,14 @@ function lineChart(pts, opts = {}) {
   const base = `<line x1="${x(t0)}" y1="${y(first)}" x2="${x(t1)}" y2="${y(first)}"
       stroke="var(--line-2)" stroke-width="1" stroke-dasharray="3 3"/>`;
 
+  const g = chGradId("ln");
   return `<svg class="ch-line" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
-      <polygon points="${x(t0)},${H - PB} ${line} ${x(t1)},${H - PB}" fill="${col}" opacity=".09"/>
+      <defs>${chAreaGrad(g, col)}</defs>
+      <polygon points="${x(t0)},${H - PB} ${line} ${x(t1)},${H - PB}" fill="url(#${g})"/>
       ${base}
       <polyline points="${line}" fill="none" stroke="${col}" stroke-width="1.8"
-        vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
+        vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+      <circle cx="${x(t1)}" cy="${y(lastV)}" r="6" fill="${col}" opacity=".2"/>
       <circle cx="${x(t1)}" cy="${y(lastV)}" r="3" fill="${col}"/>
     </svg>`;
 }
@@ -51,8 +78,22 @@ function lineChart(pts, opts = {}) {
    pra cima ou pra baixo dela — que é como se lê resultado. */
 function barChart(rows, opts = {}) {
   if (!rows || !rows.length) return "";
-  const H = opts.H || 130, BW = opts.bw || 26, GAP = 6, PB = 15;
-  const W = Math.max(rows.length * (BW + GAP) + GAP, 240);
+  const n = rows.length, H = opts.H || 130, GAP = 6, PB = 15, BWmin = opts.bw || 26;
+
+  /* `opts.w` = largura útil do card. Sem ela, um período de 4 dias desenhava
+     4 barrinhas de 26px encostadas à esquerda e deixava o resto do bloco em
+     branco. Com ela o gráfico ocupa a largura toda: cada item ganha uma FATIA
+     igual e a barra é centrada dentro dela — engorda até 72px e, passando
+     disso, o que cresce é o respiro entre elas. Muitos dias: o W volta a ser
+     ditado pelo conteúdo e o .rp-scroll rola, como antes. */
+  const W = Math.max(opts.w || 0, n * (BWmin + GAP) + GAP, 240);
+  /* teto na fatia: sem ele, 4 dias num card de 1500px viravam 4 barras
+     separadas por 300px de nada — "preencher" não é espalhar. Com o teto o
+     grupo tem densidade de gráfico e fica CENTRADO na largura que sobrou. */
+  const fatia = Math.min(W / n, 160);
+  const BW = Math.max(BWmin, Math.min(72, fatia - GAP));
+  const x0 = (W - n * fatia) / 2;
+
   const vals = rows.map((r) => r.value);
   /* O zero fica onde os dados pedem: a faixa útil é dividida entre o maior
      ganho e a maior perda na proporção deles. Um split fixo (metade pra cada
@@ -64,18 +105,20 @@ function barChart(rows, opts = {}) {
   const span = alto + baixo || 1;
   const zeroY = alto ? util * (alto / span) : 0;
 
+  const gUp = chGradId("bu"), gDn = chGradId("bd");
   const barras = rows.map((r, i) => {
-    const bx = GAP + i * (BW + GAP);
+    const bx = x0 + i * fatia + (fatia - BW) / 2;
     const escala = r.value >= 0 ? zeroY / (alto || 1) : (util - zeroY) / (baixo || 1);
     const h = Math.max(1, Math.abs(r.value) * escala);
     const by = r.value >= 0 ? zeroY - h : zeroY;
-    const col = r.value > 0 ? "var(--up)" : r.value < 0 ? "var(--dn)" : "var(--mut)";
-    return `<rect x="${bx}" y="${by.toFixed(1)}" width="${BW}" height="${h.toFixed(1)}"
-        rx="2" fill="${col}" opacity=".85"><title>${r.hint || r.label}</title></rect>
-      <text class="ch-lab" x="${bx + BW / 2}" y="${H - 4}" text-anchor="middle">${r.label}</text>`;
+    const fill = r.value > 0 ? `url(#${gUp})` : r.value < 0 ? `url(#${gDn})` : "var(--mut)";
+    return `<rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${BW.toFixed(1)}" height="${h.toFixed(1)}"
+        rx="3" fill="${fill}"><title>${r.hint || r.label}</title></rect>
+      <text class="ch-lab" x="${(bx + BW / 2).toFixed(1)}" y="${H - 4}" text-anchor="middle">${r.label}</text>`;
   }).join("");
 
   return `<svg class="ch-bars" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">
+      <defs>${chBarGrad(gUp, "var(--up)", "up")}${chBarGrad(gDn, "var(--dn)", "dn")}</defs>
       <line x1="0" y1="${zeroY}" x2="${W}" y2="${zeroY}" stroke="var(--line-2)" stroke-width="1"/>
       ${barras}
     </svg>`;
@@ -90,7 +133,7 @@ function hbars(rows) {
     const pct = (Math.abs(r.value) / mx) * 100;
     const cl = r.value > 0 ? "up" : r.value < 0 ? "dn" : "";
     return `<div class="hbar">
-        <span class="hb-lab">${r.label}</span>
+        <span class="hb-lab" title="${r.label}">${r.label}</span>
         <span class="hb-track"><i class="${cl}" style="width:${pct.toFixed(1)}%"></i></span>
         <span class="hb-val ${cl}">${r.text}</span>
       </div>`;

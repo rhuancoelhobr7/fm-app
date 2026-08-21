@@ -57,10 +57,16 @@ function eqSvg(pts) {
   const line = pts.map((p) => `${x(p[0])},${y(p[1])}`).join(" ");
   const first = vs[0], lastV = vs[vs.length - 1];
   const col = lastV >= first ? "var(--up)" : "var(--dn)";
+  /* área em degradê (chAreaGrad, charts.js): id único por render, senão dois
+     gráficos na mesma tela dividiriam o mesmo <defs> */
+  const g = chGradId("eq");
   return `
     <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
-      <polygon points="${x(t0)},${H - P} ${line} ${x(t1)},${H - P}" fill="${col}" opacity=".08"/>
-      <polyline points="${line}" fill="none" stroke="${col}" stroke-width="2"/>
+      <defs>${chAreaGrad(g, col, 0.3)}</defs>
+      <polygon points="${x(t0)},${H - P} ${line} ${x(t1)},${H - P}" fill="url(#${g})"/>
+      <polyline points="${line}" fill="none" stroke="${col}" stroke-width="2"
+        stroke-linejoin="round" stroke-linecap="round"/>
+      <circle cx="${x(t1)}" cy="${y(lastV)}" r="6" fill="${col}" opacity=".22"/>
       <circle cx="${x(t1)}" cy="${y(lastV)}" r="3" fill="${col}"/>
     </svg>
     <div class="eq-legend">

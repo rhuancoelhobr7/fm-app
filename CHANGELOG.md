@@ -5,6 +5,51 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
 
 ## [Não lançado]
 
+### Alterado
+- **UI nova em todo o app** — vidro, gradiente e movimento, sem trocar uma
+  linha de estrutura: o `styles.css` foi reescrito mantendo cada nome de
+  classe, então o HTML e os `render*` do front continuam os mesmos. O que
+  mudou de verdade:
+  - **Fundo vivo**: duas auroras em `body::before/::after` que derivam por
+    `transform` (composto pela GPU, não repinta nada por cima).
+  - **Vidro onde ele é barato**: `backdrop-filter` só na cromagem FIXA
+    (topbar, barra de abas, tela cheia, leitura do cursor, gate). Os cards
+    simulam o efeito com fundo translúcido em gradiente + fio de luz na borda
+    (máscara de 1px) + sombra — blur de verdade num painel que repinta a cada
+    tick do WebSocket custaria caro no iPhone e não leria melhor.
+  - **Gradiente com função**: marca, aba ativa, pastilha de TF ligada, botão
+    primário e a barrinha antes de cada título. O botão que MANDA ORDEM
+    continua sendo o único vermelho cheio.
+  - **Animação contida**: entrada escalonada dos cards na troca de aba, pulso
+    no "ao vivo", piscada no DESATUALIZADO, `:active` nos botões. Nada que
+    redesenha a cada tick anima na entrada (reiniciaria a cada segundo), e um
+    `prefers-reduced-motion` no fim do arquivo desliga tudo, aurora inclusive.
+  - Gráficos ganharam degradê (área da curva, barras) por `<defs>` com id
+    único e `stop-color` em token — repinta na troca de tema como antes.
+
+### Corrigido
+- **Espaço vazio sobrando na tela larga**, em quatro frentes:
+  - As duas colunas de verdade começam em **900px** (era 1040): entre os dois
+    o app era uma tira de 720px no meio de uma janela de mil e pouco.
+  - Grades de tile (`.rp-tiles`, `.mt-cards`, `.mt-gauges`) viraram
+    **flex-wrap**: no `grid auto-fit` a última linha ficava pela metade — 3
+    tiles e um vão do tamanho de 4 —, no flex quem sobrou estica e fecha.
+  - `barChart` passou a aceitar a largura do container: quatro dias no período
+    desenhavam quatro barrinhas de 26px encostadas à esquerda. Agora a barra
+    engorda (teto de 72px) e o grupo fica centrado.
+  - Heatmap dia×hora estica para a largura do card em vez de virar uma
+    tirinha no canto.
+- **Rótulo cortado e linha quebrada em coluna estreita**: os tiles da conta
+  passaram a decidir 2×2 ou 4×1 por **container query** (a largura do CARD,
+  não a da janela) — "Margem livre" não vira mais reticências; a linha de
+  posição deixa os PREÇOS encolherem antes do símbolo (par de JPY empurrava o
+  volume pra segunda linha); o seletor de TF quebra pra linha própria quando
+  não cabe ao lado do título (antes o título quebrava em três linhas e as
+  últimas abas saíam do card); e a barra horizontal do Diário não deixa mais a
+  etiqueta longa passar por baixo da barra.
+- **Na tela cheia do gráfico**, a legenda flutuante caía em cima dos rótulos
+  do eixo: cada trecho ganhou pastilha de fundo.
+
 ### Corrigido
 - **`accounts.json` fora do formato canônico**: além da lista de objetos, agora
   valem `{"accounts": [...]}`, uma conta solta `{"id": ...}` e o mapa
