@@ -192,6 +192,40 @@ def _proximo_dia_util(d: date, n: int) -> date:
     return d
 
 
+def _uteis_entre(d1: date, d2: date) -> int:
+    """Dias de pregão de d1 a d2, inclusive. Zero se a ordem estiver invertida."""
+    if d2 < d1:
+        return 0
+    n = 0
+    d = d1
+    while d <= d2:
+        if d.weekday() < 5:
+            n += 1
+        d += timedelta(days=1)
+    return n
+
+
+def _ritmo(validos: int, desde: str, ate: date | None = None) -> float | None:
+    """Dias válidos por dia de pregão — o ritmo REAL, medido do histórico.
+
+    Dia válido não precisa ser consecutivo: a regra da mesa conta quantos
+    dias bateram a régua, não se eles vieram em sequência. Projetar o saque
+    como se cada pregão fosse render um dia válido é o erro que faz o app
+    prometer uma data que não vai acontecer.
+    """
+    if not desde or validos <= 0:
+        return None
+    try:
+        ini = datetime.strptime(desde, "%Y-%m-%d").date()
+    except ValueError:
+        return None
+    uteis = _uteis_entre(ini, ate or date.today())
+    if uteis <= 0:
+        return None
+    # o ritmo não passa de 1 (não dá para ter 2 dias válidos num pregão só)
+    return min(1.0, validos / uteis)
+
+
 # ---------------- avaliação ----------------
 
 
@@ -206,11 +240,47 @@ def _br(v: float) -> str:
 
 
 def _check(cid: str, label: str, ok: bool, current: Any, need: Any,
-           note: str = "", unit: str = "money") -> dict:
-    """`unit` diz à tela COMO formatar: dinheiro tem centavos, contagem de dias
-    não. "2,00 / 5,00 dias válidos" é número certo escrito errado."""
+           note: str = "", unit: str = "money", *, frac: float | None = None,
+           kind: str = "progresso", slots: int = 0, tone: str = "") -> dict:
+    """Uma linha do checklist, já com o que a tela precisa para DESENHAR.
+
+    `unit` diz COMO formatar: dinheiro tem centavos, contagem de dias não —
+    "2,00 / 5,00 dias válidos" é número certo escrito errado.
+
+    O resto é o medidor. A fração vem daqui e não do front porque cada regra
+    normaliza de um jeito, e duas regras são o INVERSO uma da outra:
+
+    - `kind="progresso"` — encher é bom (lucro, dias válidos).
+    - `kind="consumo"`   — encher é ruim: é quanto da folga já foi gasto
+                           (drawdown, consistência, prazo). Cheio = estourou.
+
+    `slots > 0` pede um anel SEGMENTADO em vez de contínuo. É o caso dos dias
+    válidos: são unidades contáveis, e um arco liso esconderia "faltam 3".
+    """
+    if frac is not None:
+        frac = min(1.0, max(0.0, frac))
+    if not tone:
+        if ok:
+            # consumo perto do teto avisa ANTES de quebrar
+            tone = ("warn" if kind == "consumo" and frac is not None and frac >= 0.75
+                    else "up")
+        elif kind == "progresso":
+            # meta que ainda não fechou NÃO é violação. Pintar de vermelho
+            # "2 de 5 dias válidos" diz "você quebrou" onde o certo é "ainda
+            # não terminou" — e é justamente o estado normal do desafio.
+            tone = "accent"
+        else:
+            tone = "dn"
     return {"id": cid, "label": label, "ok": ok, "current": current,
-            "need": need, "note": note, "unit": unit}
+            "need": need, "note": note, "unit": unit,
+            "frac": frac, "kind": kind, "slots": slots, "tone": tone}
+
+
+def _frac(usado: float, total: float) -> float | None:
+    """Quanto de `total` já foi usado. Sem limite definido não há medidor."""
+    if not total:
+        return None
+    return usado / total
 
 
 def evaluate(ch: dict[str, Any], dias: list[dict[str, Any]],
@@ -279,24 +349,28 @@ def evaluate(ch: dict[str, Any], dias: list[dict[str, Any]],
         checks.append(_check(
             "profit_target", f"Alvo de lucro ({r['profit_target_pct']}%)",
             total >= alvo_lucro, round(total, 2), round(alvo_lucro, 2),
-            "" if total >= alvo_lucro else f"faltam {_br(alvo_lucro - total)}"))
+            "" if total >= alvo_lucro else f"faltam {_br(alvo_lucro - total)}",
+            frac=_frac(total, alvo_lucro)))
     if min_total:
         checks.append(_check(
             "min_total", f"Lucro mínimo ({r['min_total_profit_pct']}%)",
             total >= min_total, round(total, 2), round(min_total, 2),
-            "" if total >= min_total else f"faltam {_br(min_total - total)}"))
+            "" if total >= min_total else f"faltam {_br(min_total - total)}",
+            frac=_frac(total, min_total)))
     if need_days:
         checks.append(_check(
             "min_days", f"{need_days} dias válidos", validos >= need_days,
             validos, need_days,
             "" if validos >= need_days
-            else f"faltam {need_days - validos} dia(s) com ≥ {_br(min_dia)}", "count"))
+            else f"faltam {need_days - validos} dia(s) com ≥ {_br(min_dia)}", "count",
+            frac=_frac(validos, need_days), slots=need_days))
     if limite_cons:
         ok_c = best_pct is not None and best_pct < r["consistency_max_day_pct"] - 1e-9
         checks.append(_check(
             "consistency", f"Melhor dia < {r['consistency_max_day_pct']}% do total",
             bool(ok_c), best_pct, r["consistency_max_day_pct"],
-            "" if ok_c else f"melhor dia {_br(best)}", "pct"))
+            "" if ok_c else f"melhor dia {_br(best)}", "pct",
+            frac=_frac(best_pct or 0.0, r["consistency_max_day_pct"]), kind="consumo"))
 
     # ---- drawdown ----
     # o piso muda com a base: estático nasce do saldo inicial e não se move;
@@ -318,10 +392,14 @@ def evaluate(ch: dict[str, Any], dias: list[dict[str, Any]],
     folga_total = round(ref_eq - piso, 2) if piso is not None else None
     # perda de hoje já inclui o flutuante das posições abertas: a mesa mede a
     # equity, não espera eu fechar
-    perdido_hoje = -min(0.0, net_hoje + flutuante)
+    # `-min(0.0, x)` devolve -0.0 quando o dia está positivo, e isso chega na
+    # tela como "-0,00". max() em vez de negar mata o zero negativo.
+    perdido_hoje = max(0.0, -(net_hoje + flutuante))
     folga_hoje = round(lim_diario - perdido_hoje, 2) if lim_diario else None
 
     if lim_total:
+        # `ok` continua vindo da FOLGA (é ela que diz se estourou); só o que
+        # aparece no medidor mudou para consumo
         ok_dd = folga_total is not None and folga_total > 0
         # No trailing, o piso sobe com o PICO DE EQUITY — e o app não vê o pico
         # intradiário de dias já fechados (só o saldo no fim do dia e a equity
@@ -332,23 +410,46 @@ def evaluate(ch: dict[str, Any], dias: list[dict[str, Any]],
         nota = "" if ok_dd else "limite estourado"
         if ok_dd and base in ("trailing", "eod_trailing"):
             nota = "piso estimado — o pico intradiário de dias passados não é visível"
+        # o medidor mostra o CONSUMO (quanto da trava já foi gasto), não a
+        # folga: assim toda regra de consumo se lê igual — "X de Y" — e a
+        # folga, que é o número de operar, fica na faixa "hoje" logo acima.
+        usado_total = round(lim_total - (folga_total or 0.0), 2)
+        if nota:
+            nota = f"folga {_br(folga_total or 0.0)} · {nota}"
+        else:
+            nota = f"folga {_br(folga_total or 0.0)}"
         checks.append(_check("max_total_loss",
                              f"Perda máx. total ({r['max_total_loss_pct']}%, {base})",
-                             ok_dd, folga_total, 0, nota))
+                             ok_dd, usado_total, round(lim_total, 2), nota,
+                             frac=_frac(usado_total, lim_total), kind="consumo"))
     if lim_diario:
         ok_dd = folga_hoje is not None and folga_hoje > 0
         checks.append(_check("max_daily_loss",
                              f"Perda máx. do dia ({r['max_daily_loss_pct']}%)",
-                             ok_dd, folga_hoje, 0,
-                             "" if ok_dd else "limite do dia estourado"))
+                             ok_dd, round(perdido_hoje, 2), round(lim_diario, 2),
+                             f"folga {_br(folga_hoje or 0.0)}" if ok_dd
+                             else "limite do dia estourado",
+                             frac=_frac(perdido_hoje, lim_diario), kind="consumo"))
     if lim_trade:
         # quebra dura em várias mesas: não é "folga", é um trade que já
         # aconteceu. Sem trade no período ainda não há o que reprovar.
         ok_t = pior_trade is None or pior_trade > -lim_trade
+        # magnitude no medidor ("41,28 de 200,00"): o rótulo já diz que é
+        # perda, e "−41,28 de −200,00" faz o olho comparar sinais em vez de
+        # tamanhos. O valor com sinal fica na nota, que é onde ele informa.
+        perda = abs(min(0.0, pior_trade or 0.0))
+        # o número que quebrou a regra é o que mais interessa quando ela
+        # quebra — esconder ele justamente aí seria o pior momento
+        if pior_trade is None:
+            nota_t = "nenhum trade no período"
+        elif ok_t:
+            nota_t = f"pior trade {_br(pior_trade)}"
+        else:
+            nota_t = f"pior trade {_br(pior_trade)} — passou sozinho do limite"
         checks.append(_check("max_trade_loss",
                              f"Perda máx. por trade ({r['max_trade_loss_pct']}%)",
-                             ok_t, pior_trade, round(-lim_trade, 2),
-                             "" if ok_t else "um trade sozinho passou do limite"))
+                             ok_t, round(perda, 2), round(lim_trade, 2), nota_t,
+                             frac=_frac(perda, lim_trade), kind="consumo"))
 
     # ---- saldo inicial descasado da conta ----
     # Um preset traz `start_balance` já preenchido (50k, no caso da Oracle). Se
@@ -363,7 +464,8 @@ def evaluate(ch: dict[str, Any], dias: list[dict[str, Any]],
         checks.append(_check(
             "config", "Saldo inicial confere com a conta", False,
             round(sb, 2), implicito,
-            f"a conta sugere {_br(implicito)} — corrija o desafio ou a conta ligada"))
+            f"a conta sugere {_br(implicito)} — corrija o desafio ou a conta ligada",
+            tone="warn"))
 
     # ---- prazo ----
     prazo_restante = None
@@ -372,9 +474,12 @@ def evaluate(ch: dict[str, Any], dias: list[dict[str, Any]],
             fim = datetime.strptime(ch["start_date"], "%Y-%m-%d").date() + \
                 timedelta(days=int(r["deadline_days"]))
             prazo_restante = (fim - date.today()).days
+            decorrido = int(r["deadline_days"]) - max(0, prazo_restante)
             checks.append(_check("deadline", f"Prazo ({r['deadline_days']} dias)",
                                  prazo_restante > 0, prazo_restante, 0,
-                                 f"até {fim.isoformat()}", "count"))
+                                 f"até {fim.isoformat()}", "count",
+                                 frac=_frac(decorrido, int(r["deadline_days"])),
+                                 kind="consumo"))
         except ValueError:
             pass
 
@@ -394,9 +499,15 @@ def evaluate(ch: dict[str, Any], dias: list[dict[str, Any]],
         cands = [v for v in (meta or None, folga_hoje) if v is not None and v > 0]
         stop = -round(min(cands), 2) if cands else None
 
+    # Projeção pelo ritmo REAL de dias válidos, não por pregões seguidos.
+    # Se você faz 3 dias válidos a cada 5 de pregão, faltando 5 dias a data
+    # não é daqui a 5 pregões — é daqui a ~9.
     eta = None
+    ritmo = _ritmo(validos, ch["start_date"])
+    eta_uteis = None
     if k is not None and k > 0:
-        eta = _proximo_dia_util(date.today(), k).isoformat()
+        eta_uteis = math.ceil(k / ritmo) if ritmo else k
+        eta = _proximo_dia_util(date.today(), eta_uteis).isoformat()
 
     # ---- status ----
     QUEBRAS = ("max_total_loss", "max_daily_loss", "max_trade_loss")
@@ -450,6 +561,9 @@ def evaluate(ch: dict[str, Any], dias: list[dict[str, Any]],
             "day_stop": stop,
             "days_left": k,
             "eta_date": eta,
+            # o que a data assume, para a tela poder dizer em vez de esconder
+            "eta_days": eta_uteis,
+            "pace": round(ritmo, 3) if ritmo else None,
             "deadline_left": prazo_restante,
             "dd_room_today": folga_hoje,
             "dd_room_total": folga_total,

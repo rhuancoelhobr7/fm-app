@@ -19,6 +19,39 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
   avisa no log do serviço (uma vez por erro, que `get_accounts()` roda a cada
   request).
 
+### Adicionado
+- **Toda meta virou medidor.** O checklist de texto da aba Metas deu lugar a
+  uma grade de anéis — um por regra, com o número embaixo. **Dias válidos usa
+  anel SEGMENTADO** (5 fatias, as cumpridas preenchidas): são unidades
+  contáveis, e um arco liso diria "40%" onde a pergunta é "faltam 3". As
+  fatias também são *slots*, não linha do tempo — o que casa com a regra real
+  (ver abaixo).
+  - Dois sentidos opostos, e o backend manda qual é: **progresso** (encher é
+    bom — lucro, dias) e **consumo** (encher é ruim — drawdown, consistência,
+    prazo; cheio = estourou). Adivinhar pelo id no front quebraria na primeira
+    regra nova.
+  - Cor nunca sozinha: todo medidor traz ✓/○, rótulo e valor.
+
+### Corrigido
+- **Dia válido não precisa ser consecutivo — a projeção assumia que sim.** A
+  contagem sempre esteve certa, mas a data de saque saía de `hoje + k dias de
+  pregão seguidos`, como se cada pregão fosse render um dia válido. Agora ela
+  usa o **ritmo real** medido do histórico: 2 dias válidos em 10 de pregão
+  faltando 3 não dá 3 pregões, dá ~15. A tela mostra qual ritmo está sendo
+  usado, e diz quando ainda não há histórico para medir.
+- **Meta em andamento aparecia como violação.** "2 de 5 dias válidos" saía
+  vermelho, que lê como "você quebrou" onde o certo é "ainda não terminou" — e
+  esse é o estado normal do desafio. Vermelho agora é só trava estourada.
+- **Medidores de drawdown mostravam folga contra um alvo de "0,00".** Número
+  certo, leitura sem sentido. Passaram a mostrar consumo (`161,55 de 500,00`),
+  igual às outras regras de consumo; a folga, que é o número de operar,
+  continua na faixa "hoje".
+- **`-0,00` de perda** num dia que fechou no azul (zero negativo do Python), e
+  limite de perda por trade exibido como `−41,28 de −200,00` — comparar sinais
+  em vez de tamanhos. Vira magnitude, com o valor com sinal na nota.
+- **A nota escondia o número que quebrava a regra** justamente quando ela
+  quebrava: "um trade sozinho passou do limite" sem dizer qual.
+
 ### Corrigido
 - **Preset da Upcomers Oracle estava com o drawdown errado.** Eu tinha posto
   8% estático; a mesa usa **5% trailing** (o "Dynamic Risk Shield": o piso
