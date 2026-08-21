@@ -327,7 +327,36 @@ function render(payload) {
 }
 
 /* ---------- boot ---------- */
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+/* ---------- atualização do app instalado ----------
+   O deploy no servidor não bastava: num PWA instalado, o service worker
+   guarda o shell e o navegador só procura versão nova quando NAVEGA. Abrir o
+   app pelo ícone é retomar, não navegar — então dava para ficar preso na
+   versão antiga indefinidamente enquanto o backend já estava atualizado.
+
+   Aqui: pergunta por versão nova ao abrir e a cada volta pro primeiro plano
+   (com trava de 1 min pra não pedir a cada troca de aba). O sw.js já chama
+   skipWaiting/claim, então assim que a nova instala ela assume — e o
+   `controllerchange` recarrega a tela uma vez. */
+if ("serviceWorker" in navigator) {
+  let recarregando = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (recarregando) return;      // sem laço de reload
+    recarregando = true;
+    location.reload();
+  });
+
+  navigator.serviceWorker.register("sw.js").then((reg) => {
+    let ultima = 0;
+    const checar = () => {
+      if (document.visibilityState !== "visible") return;
+      if (Date.now() - ultima < 60000) return;
+      ultima = Date.now();
+      reg.update().catch(() => {});   // offline: tenta de novo depois
+    };
+    checar();
+    document.addEventListener("visibilitychange", checar);
+  }).catch(() => {});
+}
 // redimensionar a janela muda a largura da coluna: o `sig` do CSS já carrega
 // essa largura, então basta pedir um render (throttled) pra o gráfico refazer
 window.addEventListener("resize", scheduleRender);

@@ -20,6 +20,21 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
   request).
 
 ### Corrigido
+- **O app instalado podia nunca pegar a versão nova.** O deploy roda no
+  servidor a cada 2 min, mas num PWA instalado o service worker guarda o
+  shell e o navegador só procura versão nova quando **navega** — e abrir pelo
+  ícone é retomar, não navegar. Dava para o backend estar atualizado e a tela
+  seguir na versão antiga por tempo indefinido. Agora o app pergunta por
+  versão nova ao abrir e a cada volta pro primeiro plano (trava de 1 min para
+  não pedir a cada troca de aba), e recarrega sozinho quando a nova assume.
+
+### Adicionado
+- **Versão no Config**: o commit que o backend está rodando e o cache que
+  ESTE aparelho carregou, lado a lado. Se o backend está novo e o aparelho
+  não, o problema é o cache do PWA e não o deploy — que era exatamente a
+  dúvida sem resposta antes.
+
+### Corrigido
 - **O dia era o do broker, não o da mesa — e isso comia dia válido.** O
   timestamp do deal vem no relógio do **servidor MT5** (UTC+2/+3), e o app
   tratava como se fosse UTC. Com servidor UTC+3, tudo que fechava entre 21h e
