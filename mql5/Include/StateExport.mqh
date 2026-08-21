@@ -70,10 +70,16 @@ bool SE_WriteJson(const string name, const string json)
 }
 
 //--- cabecalho comum: timestamp do servidor + local
+//    ts_gmt existe para o backend saber EXATAMENTE quanto o relogio do
+//    servidor esta a frente do UTC. Sem ele o app fatia o dia no calendario
+//    do broker (UTC+2/+3) em vez do da mesa, e um dia valido some da conta
+//    por ter sido partido em dois. O backend tem estimativa de reserva, mas
+//    so este campo e exato.
 string SE_Head()
 {
    return "\"ts\":" + IntegerToString((long)TimeCurrent()) +
-          ",\"ts_local\":" + IntegerToString((long)TimeLocal());
+          ",\"ts_local\":" + IntegerToString((long)TimeLocal()) +
+          ",\"ts_gmt\":" + IntegerToString((long)TimeGMT());
 }
 
 #endif // __STATE_EXPORT_MQH__

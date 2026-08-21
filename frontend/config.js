@@ -65,6 +65,15 @@ function cfConta(a, limites) {
     : cfLinha("Histórico", `${h.deals_total} deals · ${cfIdade(h.age_s)}`, "up",
         h.complete ? "completo — dá para conferir com o saldo" : "recortado");
 
+  /* O offset do servidor é a causa mais provável de "meu dia não bateu": o
+     deal do MT5 vem no relógio do broker (UTC+2/+3) e a mesa conta em UTC.
+     Ver o número aqui transforma adivinhação em conferência. */
+  const off = a.server_utc_offset;
+  const fuso = cfLinha("Fuso do servidor",
+    off == null ? "não detectado" : `UTC${off >= 0 ? "+" : "−"}${Math.abs(off / 3600)}`,
+    off == null ? "warn" : "up",
+    off == null ? "o dia sai no calendário do broker" : "usado p/ cortar o dia da mesa");
+
   const ex = a.exec || {};
   return `<div class="cf-card">
     <div class="cf-c-head">
@@ -75,6 +84,7 @@ function cfConta(a, limites) {
 
     ${fontes}
     ${hist}
+    ${fuso}
     ${cfLinha("Execução", ex.exec_enabled ? "habilitada" : "só dry-run",
         ex.exec_enabled ? "warn" : "", `risco máx. ${cfData.max_risk_pct}%`)}
     ${cfLinha("Kill switch", ex.kill ? "LIGADO" : "desligado", ex.kill ? "dn" : "up",

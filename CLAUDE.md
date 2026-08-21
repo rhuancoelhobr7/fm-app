@@ -128,7 +128,12 @@ Mapa detalhado (arquivo→funções, tarefa→onde mexer): `docs/ARCHITECTURE.md
   (M5..D1, mesmos números do RenderMetrics; NaN vira null).
 - `atr_state.json`: `{ts, tf, windows, warn_pct, danger_pct,
   rows:[{sym, ok, orc, andou, saldo, net, pips, uso, status}]}`.
-- `account_state.json` (serviço AccountExport): `{ts, ts_local, connected,
+- **Cabeçalho comum** (`SE_Head`): `{ts, ts_local, ts_gmt}` — `ts` é o relógio
+  do SERVIDOR MT5 (UTC+2/+3 na prática), **não é epoch UTC**. `ts_gmt`
+  (TimeGMT) existe para o backend saber o offset exato: sem ele o app fatia o
+  dia no calendário do broker e um dia válido some da contagem da mesa. Se o
+  campo faltar (exporter antigo), o backend estima por `ts − mtime`.
+- `account_state.json` (serviço AccountExport): `{ts, ts_local, ts_gmt, connected,
   account:{login, server, currency, balance, equity, margin, margin_free,
   profit, leverage}, positions:[{ticket, symbol, type, volume, price_open,
   price_current, sl, tp, profit, time}], closed_today:[{ticket, symbol,

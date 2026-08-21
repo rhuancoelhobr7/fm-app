@@ -325,11 +325,22 @@ def evaluate(ch: dict[str, Any], dias: list[dict[str, Any]],
         valido = bool(min_dia) and net >= min_dia
         if valido:
             validos += 1
+        # por que este dia não contou: sem isso a tabela diz "NÃO CONTA" e
+        # deixa você adivinhar entre "faltou lucro", "foi negativo" e "a régua
+        # nem existe" — três causas com conserto diferente
+        if valido:
+            motivo = ""
+        elif not min_dia:
+            motivo = "sem régua de dia válido no desafio"
+        elif net < 0:
+            motivo = "dia negativo"
+        else:
+            motivo = f"líquido {_br(net)} < mínimo {_br(min_dia)}"
         linhas.append({
             "date": d["date"], "net": net, "trades": d.get("trades", 0),
             "manual": bool(d.get("manual")), "valid": valido, "cum": total,
             "share_pct": round(net / total * 100, 1) if total > 0 and net > 0 else None,
-            "worst": d.get("worst"),
+            "worst": d.get("worst"), "why": motivo,
         })
 
     # pior trade ISOLADO do período: a régua de "perda máx. por trade" é por

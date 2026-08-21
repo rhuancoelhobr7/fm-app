@@ -900,3 +900,9 @@ tr.met-al-late td { background: var(--met-al-late); }
   .cf-row { grid-template-columns: 78px 1fr; }
   .cf-sub { grid-column: 2; }
 }
+
+/* Por que um dia não contou — no celular não há hover, então o motivo vira
+   texto em vez de `title`. */
+.mt-why { display: flex; flex-direction: column; gap: 3px; margin: 8px 0 2px; }
+.mt-why span { font-size: 10.5px; line-height: 1.45; color: var(--mut); }
+.mt-why b { font-family: var(--mono); color: var(--dim); font-weight: 500; }
