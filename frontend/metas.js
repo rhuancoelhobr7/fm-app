@@ -215,7 +215,7 @@ function mtDays(st) {
     label: d.date.slice(8, 10) + "/" + d.date.slice(5, 7),
     value: d.net,
     hint: `${d.date} · ${signed(d.net)}${d.valid ? " · dia válido" : ""}`,
-  })), { H: 120 });
+  })), { H: 120, w: (($("mt-body") || {}).clientWidth) || 0 });
 
   /* Ordem pensada para o celular: a tabela é mais larga que a tela e rola.
      "conta?" vem logo depois do resultado porque é a régua do desafio — deixá-la
