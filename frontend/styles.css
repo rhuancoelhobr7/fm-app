@@ -897,13 +897,76 @@ main { padding: 14px 12px 4px; max-width: 840px; margin: 0 auto; position: relat
 }
 .ccy-pick.on i { box-shadow: 0 0 9px -1px var(--cc); transform: scale(1.15); }
 .exec-row .num {
-  font-family: var(--mono); font-size: 12px; color: var(--text); width: 72px;
+  font-family: var(--mono); font-size: 12px; color: var(--text); width: 84px;
   background: var(--ctrl); border: 1px solid var(--line); border-radius: var(--r1);
-  padding: 5px 8px; outline: none;
+  padding: 6px 9px; outline: none; font-variant-numeric: tabular-nums;
   transition: border-color var(--t1) var(--e), box-shadow var(--t1) var(--e);
 }
+/* fora as setinhas do <input type=number>: elas comem ~15px da caixa (e
+   "1000000" saía cortado) para oferecer um passo de 1 que ninguém usa — quem
+   varre a faixa agora é o slider, e quem crava o número é o teclado. */
+.exec-row .num::-webkit-outer-spin-button,
+.exec-row .num::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.exec-row .num { -moz-appearance: textfield; appearance: textfield; }
 .exec-row .num:focus { border-color: var(--accent); box-shadow: var(--glow); }
 .exec-row .unit { font-family: var(--mono); font-size: 10px; color: var(--mut); margin-right: 4px; }
+
+/* ---- slider ----
+   `flex-basis: 100%` = ele sempre ganha uma linha inteira dentro do `.picks`,
+   abaixo do campo e dos atalhos. Dividir a linha com eles daria uma barra de
+   arrasto curta demais justo no aparelho onde o dedo precisa de curso.
+
+   O trilho é pintado por `background-size: var(--fill)`: o preenchido é a
+   IMAGEM (o gradiente do app) e o vazio é a cor de fundo, então basta o JS
+   mexer numa custom property a cada arrasto — sem recriar nada. */
+.rng-wrap {
+  display: flex; align-items: center; gap: 9px;
+  flex: 1 0 100%; width: 100%; margin-top: 2px;
+}
+.rng-lim {
+  font-family: var(--mono); font-size: 9.5px; color: var(--mut); flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.rng {
+  flex: 1 1 auto; min-width: 0; height: 22px; padding: 0; margin: 0;
+  background: none; cursor: pointer; touch-action: pan-y;
+  -webkit-appearance: none; appearance: none;
+  --fill: 0%;
+}
+.rng:focus { outline: none; }
+
+/* trilho (WebKit/Blink) */
+.rng::-webkit-slider-runnable-track {
+  height: 6px; border-radius: 999px;
+  background-color: var(--ctrl);
+  background-image: var(--grad);
+  background-repeat: no-repeat;
+  background-size: var(--fill) 100%;
+  border: 1px solid var(--line);
+}
+.rng::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 18px; height: 18px; margin-top: -7px; border-radius: 50%;
+  background: var(--card); border: 2px solid var(--accent);
+  box-shadow: 0 2px 8px -2px var(--accent), 0 0 0 4px transparent;
+  transition: transform var(--t1) var(--e), box-shadow var(--t2) var(--e);
+}
+@media (hover: hover) { .rng:hover::-webkit-slider-thumb { transform: scale(1.1); } }
+.rng:active::-webkit-slider-thumb { transform: scale(1.18); }
+.rng:focus-visible::-webkit-slider-thumb { box-shadow: var(--glow); }
+
+/* trilho (Firefox): aqui o preenchido tem elemento próprio */
+.rng::-moz-range-track {
+  height: 6px; border-radius: 999px; background: var(--ctrl); border: 1px solid var(--line);
+}
+.rng::-moz-range-progress { height: 6px; border-radius: 999px; background: var(--grad); }
+.rng::-moz-range-thumb {
+  width: 16px; height: 16px; border-radius: 50%;
+  background: var(--card); border: 2px solid var(--accent);
+  box-shadow: 0 2px 8px -2px var(--accent);
+  transition: transform var(--t1) var(--e);
+}
+.rng:active::-moz-range-thumb { transform: scale(1.18); }
 .badge-nosl {
   font-family: var(--mono); font-size: 10px; font-weight: 700; letter-spacing: .06em;
   color: var(--on-dn); background: var(--dn); border-radius: 5px; padding: 2px 6px;

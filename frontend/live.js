@@ -714,6 +714,7 @@ const ex = {
   sizeMode: "risk",     // risk = lote pelo risco% | money = lote pelo ganho alvo em $
   money: 300,           // ganho alvo da cesta (só com sizeMode="money"); risco = alvo/RR
   useSl: true,          // false = ordens SEM stop loss (perda ilimitada)
+  maxRisk: 2,           // teto de risco% da conta; o /api/exec/status manda o real
   plan: null, kill: false, enabled: false,
 };
 
@@ -773,7 +774,36 @@ function ccyPicker(el, get, set) {
   el.querySelectorAll("button").forEach((b) => b.onclick = () => { set(b.dataset.v); renderExecPickers(); });
 }
 
-/* linha "input numérico + atalhos" (alvo manual em pips, % do orçamento).
+/* ---- slider ----
+   `<input type="range">` e não um arrastar feito à mão: ele já vem com toque,
+   teclado e leitor de tela de graça, e num PWA de iPhone isso importa.
+
+   Escala LINEAR quando a faixa é curta (1–100% do orçamento, 0,05–2% de
+   risco). Para o ganho em dinheiro, que vai de 1 a 1.000.000, linear não
+   serve: os valores que se usa de verdade (100, 300, 1000) caberiam nos
+   primeiros pixels da barra. Aí a régua é LOGARÍTMICA — cada pedaço da barra
+   vale a mesma PROPORÇÃO, não a mesma quantia — e o valor é arredondado para
+   um passo bonito, senão arrastar devolveria 317,4. */
+const SLIDER_POS = 1000;   // resolução do <input> na escala log
+const clampN = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+/* passo que acompanha a ordem de grandeza: 5 em 5 perto de 100, 500 em 500
+   perto de 100 mil. Sem isso o número do log sai com casas decimais aleatórias. */
+function passoBonito(v) {
+  const passo = v < 10 ? 1 : v < 100 ? 5 : v < 1000 ? 10 : v < 10000 ? 50 : v < 100000 ? 500 : 5000;
+  return Math.round(v / passo) * passo;
+}
+
+function escalaLog(sl) {
+  const l0 = Math.log(sl.min), l1 = Math.log(sl.max);
+  return {
+    toPos: (v) => Math.round(SLIDER_POS * (Math.log(clampN(v, sl.min, sl.max)) - l0) / (l1 - l0)),
+    toVal: (p) => clampN(passoBonito(Math.exp(l0 + (p / SLIDER_POS) * (l1 - l0))), sl.min, sl.max),
+  };
+}
+
+/* linha "slider + input numérico + atalhos" (alvo manual em pips, % do
+   orçamento, risco, ganho alvo).
    O conteúdo é montado UMA vez: os pickers reescrevem o innerHTML das outras
    linhas a cada re-render e isso faria o input perder o foco enquanto digita. */
 function markPresets(row, get) {
@@ -781,27 +811,55 @@ function markPresets(row, get) {
     b.classList.toggle("on", parseFloat(b.dataset.v) === get()));
 }
 
-function numRow(id, label, labelIcon, presets, get, set, min, max, unit = "", hint = null) {
+function numRow(id, label, labelIcon, presets, get, set, min, max, unit = "", hint = null, sl = null) {
   const row = $(id);
-  // `hint()` é reavaliado a cada tecla (ex.: "risco ≈ 150" ao lado do ganho alvo)
+  const log = sl && sl.log ? escalaLog(sl) : null;
+  const fmtLim = (v) => (sl && sl.fmtLim ? sl.fmtLim(v) : `${v}${unit}`);
+
+  // `hint()` é reavaliado a cada tecla/arrasto (ex.: "risco ≈ 150" no ganho alvo)
   const paint = () => {
     markPresets(row, get);
     const h = row.querySelector(".hint");
     if (h) h.textContent = hint ? hint() : "";
+    const rng = row.querySelector(".rng");
+    if (!rng) return;
+    /* a faixa é reaplicada a cada pintura de propósito: o teto de risco chega
+       do /api/exec/status DEPOIS do primeiro render, e a linha já foi montada */
+    if (log) { rng.min = 0; rng.max = SLIDER_POS; rng.step = 1; }
+    else { rng.min = sl.min; rng.max = sl.max; rng.step = sl.step; }
+    row.querySelectorAll(".rng-lim")[0].textContent = fmtLim(sl.min);
+    row.querySelectorAll(".rng-lim")[1].textContent = fmtLim(sl.max);
+    const pos = log ? log.toPos(get()) : clampN(get() || sl.min, sl.min, sl.max);
+    if (document.activeElement !== rng) rng.value = pos;
+    const frac = (pos - Number(rng.min)) / (Number(rng.max) - Number(rng.min) || 1);
+    // o preenchido do trilho é pintado por background-size (ver styles.css)
+    rng.style.setProperty("--fill", `${(frac * 100).toFixed(1)}%`);
   };
+
   if (!row.dataset.built) {
     row.innerHTML = `<label>${labelIcon || ""}${label}</label><div class="picks">` +
-      `<input class="num" type="number" inputmode="numeric" min="${min}" max="${max}" step="1">` +
+      `<input class="num" type="number" inputmode="decimal" min="${min}" max="${max}" step="${sl && sl.step ? sl.step : 1}">` +
       presets.map((v) => `<button class="pick" data-v="${v}">${v}${unit}</button>`).join("") +
-      (hint ? '<span class="unit hint"></span>' : "") + `</div>`;
+      (hint ? '<span class="unit hint"></span>' : "") +
+      (sl ? `<div class="rng-wrap">
+               <span class="rng-lim"></span>
+               <input class="rng" type="range" aria-label="${label}">
+               <span class="rng-lim"></span>
+             </div>` : "") + `</div>`;
     row.dataset.built = "1";
-    const inp = row.querySelector("input");
+    const inp = row.querySelector(".num");
     inp.oninput = () => { set(parseFloat(inp.value)); paint(); };
-    row.querySelectorAll("button").forEach((b) => b.onclick = () => {
+    row.querySelectorAll(".pick").forEach((b) => b.onclick = () => {
       set(parseFloat(b.dataset.v)); inp.value = get(); paint();
     });
+    const rng = row.querySelector(".rng");
+    if (rng) rng.oninput = () => {
+      set(log ? log.toVal(Number(rng.value)) : parseFloat(rng.value));
+      inp.value = get();
+      paint();
+    };
   }
-  const inp = row.querySelector("input");
+  const inp = row.querySelector(".num");
   if (document.activeElement !== inp) inp.value = get();
   paint();
 }
@@ -821,12 +879,16 @@ function renderExecPickers() {
 
   $("exec-tp-pips").hidden = ex.tpMode !== "manual";
   numRow("exec-tp-pips", "Pips", EXI.regua, [20, 30, 50, 100], () => ex.tpPips,
-    (v) => ex.tpPips = v, 1, 20000);
+    (v) => ex.tpPips = v, 1, 20000, "", null,
+    // a barra cobre a faixa que se usa de verdade; o campo continua aceitando
+    // até 20000 (o limite do backend) para o caso raro
+    { min: 5, max: 500, step: 5, fmtLim: (v) => `${v}p` });
 
   // fatia do orçamento a buscar: alvo mais curto, MESMO risco (SL=alvo/RR, lote sobe)
   $("exec-tp-pct").hidden = ex.tpMode !== "atr";
   numRow("exec-tp-pct", "% orç.", EXI.alvo, [25, 50, 75, 100], () => ex.tpPct,
-    (v) => ex.tpPct = v, 1, 100, "%");
+    (v) => ex.tpPct = v, 1, 100, "%", null,
+    { min: 1, max: 100, step: 1, fmtLim: (v) => `${v}%` });
 
   pickerRow($("exec-sl"), "Stop", EXI.escudo, [
     { v: "on", txt: "SL alvo/RR", icon: EXI.escudo, tone: "up" },
@@ -849,14 +911,25 @@ function renderExecPickers() {
   ], () => ex.sizeMode, (v) => ex.sizeMode = v);
 
   $("exec-risk").hidden = ex.sizeMode !== "risk";
-  pickerRow($("exec-risk"), "Risco", EXI.pct,
-    [0.25, 0.5, 1, 2].map((o) => ({ v: o, txt: `${o}%` })),
-    () => ex.risk, (v) => ex.risk = parseFloat(v));
+  /* o teto é o do backend (`max_risk_pct`), não um número chutado aqui: ele
+     clampa em silêncio, e uma barra que passasse do teto mentiria. Atalho
+     acima do teto some pelo mesmo motivo. */
+  const teto = ex.maxRisk;
+  numRow("exec-risk", "Risco", EXI.pct,
+    [0.25, 0.5, 1, 2].filter((v) => v <= teto),
+    () => ex.risk, (v) => ex.risk = clampN(v, 0.05, teto), 0.05, teto, "%", null,
+    { min: 0.05, max: teto, step: 0.05, fmtLim: (v) => `${fmt(v, 2)}%` });
 
   $("exec-money").hidden = ex.sizeMode !== "money";
   numRow("exec-money", "Ganho", EXI.cifra, [100, 300, 500, 1000], () => ex.money,
     (v) => ex.money = v, 1, 1000000, "",
-    () => (ex.money > 0 ? `risco ≈ ${fmt(ex.money / ex.rr, 0)}` : ""));
+    () => (ex.money > 0 ? `risco ≈ ${fmt(ex.money / ex.rr, 0)}` : ""),
+    // log: numa régua linear os valores que se usa de verdade (100, 300, 1000)
+    // ficariam todos no primeiro pixel da barra. E o teto da BARRA é 100 mil,
+    // não o 1.000.000 que o backend aceita: com o limite lá em cima, metade do
+    // curso caía numa faixa que ninguém arrasta. Assim o meio da barra é 1000,
+    // que é o miolo do uso — e quem precisar de mais digita no campo.
+    { min: 10, max: 100000, log: true, fmtLim: (v) => fmt(v, 0) });
 
   $("exec-tf").hidden = ex.tpMode !== "atr";        // sem orçamento, o TF não é usado
   pickerRow($("exec-tf"), "TF orç.", EXI.relogio, ["D1", "W1"],
@@ -954,6 +1027,12 @@ async function doPlan() {
     execMsg("ganho alvo: informe de 1 a 1000000.", true);
     return;
   }
+  // o risco deixou de ser uma pastilha fixa e virou campo livre (slider ou
+  // digitado): agora ele também precisa ser conferido antes de sair daqui
+  if (ex.sizeMode === "risk" && !(ex.risk > 0 && ex.risk <= ex.maxRisk)) {
+    execMsg(`risco: informe de 0,05 a ${fmt(ex.maxRisk, 2)}%.`, true);
+    return;
+  }
   execMsg("montando cesta (dry-run)…");
   $("exec-plan").innerHTML = "";
   const res = await api("/api/exec/plan", {
@@ -1029,6 +1108,11 @@ async function initExec() {
   try {
     const st = await api("/api/exec/status");
     ex.kill = st.kill; ex.enabled = st.exec_enabled;
+    if (st.max_risk_pct > 0) {
+      ex.maxRisk = st.max_risk_pct;
+      ex.risk = clampN(ex.risk, 0.05, ex.maxRisk);
+      renderExecPickers();      // a faixa do slider de risco mudou
+    }
     renderKill();
     if (!st.exec_enabled) execMsg("modo dry-run: execução real desligada (EXEC_ENABLED=0).");
   } catch (e) { /* backend antigo */ }

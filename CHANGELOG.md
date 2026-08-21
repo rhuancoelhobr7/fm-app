@@ -5,6 +5,28 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
 
 ## [Não lançado]
 
+### Alterado
+- **Slider nos campos numéricos da execução** (% do orçamento, risco, ganho
+  alvo e o alvo manual em pips): dá pra segurar e arrastar em vez de digitar
+  ou caçar a pastilha certa. É `<input type="range">`, não um arrastar feito à
+  mão — vem com toque, teclado e leitor de tela de graça, o que num PWA de
+  iPhone é o que interessa. O campo e os atalhos continuam onde estavam.
+  - O **risco** deixou de ser quatro pastilhas fixas e virou faixa contínua, e
+    o teto dela é o **`max_risk_pct` do backend**, não um número chutado no
+    front: o backend clampa em silêncio, e uma barra que passasse do teto
+    mentiria. Atalho acima do teto some pelo mesmo motivo. Como o campo agora
+    é livre, ele passou a ser validado antes de sair para o `/api/exec/plan`.
+  - O **ganho em dinheiro** usa escala **logarítmica**: numa régua linear os
+    valores que se usa de verdade (100, 300, 1000) ficariam todos no primeiro
+    pixel da barra. O meio da barra é 1000. O teto da BARRA é 100 mil (o campo
+    aceita até 1.000.000, o limite do backend) — com o limite lá em cima,
+    metade do curso caía numa faixa que ninguém arrasta.
+  - O valor arrastado é arredondado num passo que acompanha a ordem de
+    grandeza (5 em 5 perto de 100, 500 em 500 perto de 100 mil), senão o log
+    devolveria 317,4.
+- As setinhas do `<input type=number>` saíram: comiam ~15px da caixa (e
+  "1000000" saía cortado) para oferecer um passo de 1 que ninguém usa.
+
 ### Corrigido
 - **O app tinha parado de rolar na tela larga.** Um `align-items: start` que
   sobrou na regra base da `.page` (de um experimento de grade que foi
