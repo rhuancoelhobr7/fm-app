@@ -123,3 +123,71 @@ function heatmap(cells) {
 
   return `<div class="hm-wrap"><table class="hm">${head}${linhas}</table></div>`;
 }
+
+/* ---------- anéis de meta (fase D+) ----------
+   Duas formas, uma família visual só. A escolha não é estética: contagem e
+   proporção se leem diferente.
+
+   `ringSegments` — unidades CONTÁVEIS (dias válidos). Cinco fatias separadas,
+   as cumpridas preenchidas. Um arco liso diria "40%" onde a pergunta é
+   "faltam 3". E, de propósito, as fatias são SLOTS, não uma linha do tempo:
+   dia válido não precisa ser consecutivo, e um arco contínuo sugeriria
+   sequência.
+
+   `ringArc` — proporção contínua (lucro, drawdown, prazo).
+
+   Cor sai de token, e nunca sozinha: quem chama sempre põe o número e o
+   rótulo do lado, senão a informação seria só a cor. */
+
+const RING_W = 100, RING_R = 40, RING_SW = 9;
+const ringXY = (a) => [50 + RING_R * Math.cos(a), 50 + RING_R * Math.sin(a)];
+
+/* arco de `a0` a `a1` (radianos, 0 = 3h). Começa no topo e anda no sentido
+   horário — é como se lê um relógio, e o olho já sabe onde é "cheio". */
+function ringPath(a0, a1) {
+  const [x0, y0] = ringXY(a0), [x1, y1] = ringXY(a1);
+  const grande = a1 - a0 > Math.PI ? 1 : 0;
+  return `M ${x0.toFixed(2)} ${y0.toFixed(2)} A ${RING_R} ${RING_R} 0 ${grande} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
+}
+
+const TAU = Math.PI * 2, TOPO = -Math.PI / 2;
+
+function ringSvg(inner, centro, sub) {
+  return `<div class="ring">
+    <svg viewBox="0 0 ${RING_W} ${RING_W}" role="img" aria-hidden="true">${inner}</svg>
+    <div class="ring-mid">
+      <b>${centro}</b>
+      ${sub ? `<span>${sub}</span>` : ""}
+    </div>
+  </div>`;
+}
+
+function ringSegments(feitos, total, tone = "up") {
+  const n = Math.max(1, Math.min(24, total | 0));
+  const gap = n > 1 ? Math.min(0.22, 1.2 / n) : 0;   /* respiro entre fatias */
+  const passo = TAU / n;
+  const fatias = [];
+  for (let i = 0; i < n; i++) {
+    const a0 = TOPO + i * passo + gap / 2;
+    const a1 = TOPO + (i + 1) * passo - gap / 2;
+    const on = i < feitos;
+    fatias.push(`<path d="${ringPath(a0, a1)}" fill="none" stroke-linecap="round"
+      stroke-width="${RING_SW}" class="${on ? "ring-on " + tone : "ring-off"}"/>`);
+  }
+  return ringSvg(fatias.join(""), `${feitos}<i>/${n}</i>`);
+}
+
+function ringArc(frac, tone = "accent", centro = "", sub = "") {
+  const f = Math.max(0, Math.min(1, frac || 0));
+  /* trilho inteiro sempre visível: sem ele, 10% e 90% têm a mesma silhueta */
+  const trilho = `<circle cx="50" cy="50" r="${RING_R}" fill="none"
+    stroke-width="${RING_SW}" class="ring-off"/>`;
+  /* 100% não fecha com <path> (o arco degenera): vira círculo */
+  const cheio = f >= 0.999;
+  const arco = f <= 0.001 ? "" : cheio
+    ? `<circle cx="50" cy="50" r="${RING_R}" fill="none" stroke-width="${RING_SW}"
+        class="ring-on ${tone}"/>`
+    : `<path d="${ringPath(TOPO, TOPO + TAU * f)}" fill="none" stroke-linecap="round"
+        stroke-width="${RING_SW}" class="ring-on ${tone}"/>`;
+  return ringSvg(trilho + arco, centro, sub);
+}

@@ -113,18 +113,48 @@ function mtVal(v, unit) {
   return fmt(v);
 }
 
+/* Cada regra vira um medidor. O anel dá a leitura de relance ("estou perto?")
+   e o número embaixo dá a exata — a cor nunca carrega informação sozinha.
+
+   Dois sentidos, e eles são opostos:
+     progresso — encher é BOM (lucro, dias válidos)
+     consumo   — encher é RUIM: é quanto da folga já foi gasta (drawdown,
+                 consistência, prazo). Cheio = estourou.
+   Por isso o backend manda `kind` junto da fração: adivinhar pelo id aqui
+   quebraria na primeira regra nova. */
+function mtGauge(c) {
+  const tone = c.tone || (c.ok ? "up" : "dn");
+  const anel = c.frac == null
+    ? ringArc(c.ok ? 1 : 0, tone, c.ok ? "✓" : "—")
+    : c.slots
+      /* contagem: fatias contáveis, não um arco de 40% */
+      ? ringSegments(Math.round(c.frac * c.slots), c.slots, tone)
+      : ringArc(c.frac, tone, Math.round(c.frac * 100) + "<i>%</i>");
+
+  /* "X de Y" em todo medidor: o rótulo já diz se Y é alvo ou teto
+     ("Alvo de lucro (8%)" vs "Perda máx. do dia (4%)"), então repetir a
+     palavra aqui só somava ruído. */
+  const alvo = c.need != null ? `<em>de ${mtVal(c.need, c.unit)}</em>` : "";
+
+  return `<div class="mt-g ${c.ok ? "ok" : "off"}" title="${c.label}">
+    ${anel}
+    <div class="mt-g-txt">
+      <span class="mt-g-lab">${c.ok ? "✓" : "○"} ${c.label}</span>
+      <span class="mt-g-val ${tone}">${mtVal(c.current, c.unit)} ${alvo}</span>
+      ${c.note ? `<span class="mt-g-note">${c.note}</span>` : ""}
+    </div>
+  </div>`;
+}
+
 function mtChecks(st) {
   if (!st.checks.length) {
     return `<div class="empty">Nenhuma regra configurada — edite o desafio.</div>`;
   }
-  return `<div class="mt-checks">` + st.checks.map((c) => `
-    <div class="mt-check ${c.ok ? "ok" : ""}">
-      <i>${c.ok ? "✓" : "○"}</i>
-      <span class="mt-ck-lab">${c.label}</span>
-      <span class="mt-ck-val">${mtVal(c.current, c.unit)}${
-        c.need ? ` <em>/ ${mtVal(c.need, c.unit)}</em>` : ""}</span>
-      ${c.note ? `<span class="mt-ck-note">${c.note}</span>` : ""}
-    </div>`).join("") + `</div>`;
+  /* as travas de perda vêm depois das metas: são restrição, não objetivo */
+  const TRAVAS = ["max_daily_loss", "max_total_loss", "max_trade_loss"];
+  const ordem = (c) => (c.id === "config" ? 0 : TRAVAS.includes(c.id) ? 2 : 1);
+  const cs = st.checks.slice().sort((a, b) => ordem(a) - ordem(b));
+  return `<div class="mt-gauges">${cs.map(mtGauge).join("")}</div>`;
 }
 
 /* ---------- projeção ---------- */
@@ -148,9 +178,15 @@ function mtProjection(st) {
       solicite o saque — confira no painel da mesa antes.</div>`;
   }
   const falta = st.checks.filter((c) => !c.ok && c.id !== "max_total_loss" && c.id !== "max_daily_loss");
+  /* Dia válido NÃO precisa ser consecutivo — a mesa conta quantos bateram a
+     régua, não se vieram em sequência. Então a data sai do ritmo real, e a
+     tela diz qual ritmo é esse em vez de esconder a premissa. */
+  const ritmo = t.pace == null ? ""
+    : ` (no seu ritmo de ${fmt(t.pace * 5, 1)} dia(s) válido(s) por semana de pregão)`;
   return `<div class="mt-banner">
-    Faltam <b>${t.days_left} dia(s)</b> de ${fmt(t.day_target)}${
-      t.eta_date ? ` — no ritmo atual, ${t.eta_date.slice(8, 10)}/${t.eta_date.slice(5, 7)}` : ""}.
+    Faltam <b>${t.days_left} dia(s) válido(s)</b> de ${fmt(t.day_target)}${
+      t.eta_date ? ` — projeção ${t.eta_date.slice(8, 10)}/${t.eta_date.slice(5, 7)}${ritmo}` : ""}.
+    ${t.pace == null && t.eta_date ? " A projeção assume um dia válido por pregão até haver histórico." : ""}
     ${falta.length ? `Pendente: ${falta.map((c) => c.label.toLowerCase()).join(" · ")}.` : ""}
   </div>`;
 }

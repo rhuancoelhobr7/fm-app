@@ -396,7 +396,8 @@ def test_perda_por_trade_olha_a_perna_e_nao_o_dia():
     st = goals.evaluate(ch, _com_pior([("2026-08-17", -50.0, -260.0)]))
     c = _check(st, "max_trade_loss")
     assert c["ok"] is False
-    assert c["current"] == -260.0 and c["need"] == -200.0
+    # medidor em magnitude ("260,00 de 200,00"): o rótulo já diz que é perda
+    assert c["current"] == 260.0 and c["need"] == 200.0
     assert st["status"] == "violado"
 
 
@@ -421,8 +422,11 @@ def test_pior_trade_e_o_pior_de_TODOS_os_dias():
         ("2026-08-18", 100.0, -240.0),      # o que quebra
         ("2026-08-19", 100.0, -30.0),
     ]))
-    assert _check(st, "max_trade_loss")["current"] == -240.0
+    assert _check(st, "max_trade_loss")["current"] == 240.0
     assert _check(st, "max_trade_loss")["ok"] is False
+    # quando a regra quebra, a nota tem que trazer o número que a quebrou
+    assert "240,00" in _check(st, "max_trade_loss")["note"]
+    assert "passou" in _check(st, "max_trade_loss")["note"]
 
 
 def test_regra_por_trade_ausente_nao_vira_linha():
@@ -437,7 +441,7 @@ def test_dia_manual_sem_pior_trade_nao_atrapalha():
     dias = _com_pior([("2026-08-18", 100.0, -50.0)])
     dias.append({"date": "2026-08-17", "net": 125.87, "trades": 0, "manual": True})
     st = goals.evaluate(ch, dias)
-    assert _check(st, "max_trade_loss")["current"] == -50.0
+    assert _check(st, "max_trade_loss")["current"] == 50.0
     assert _check(st, "max_trade_loss")["ok"] is True
 
 
@@ -541,3 +545,169 @@ def test_notas_do_checklist_em_pt_br():
     st = goals.evaluate(ch, [{"date": "2026-08-17", "net": 250.55, "trades": 1}])
     assert _check(st, "min_total")["note"] == "faltam 4.749,45"
     assert "2.500,00" in _check(st, "min_days")["note"]
+
+
+# ---------------- medidores (o que a tela desenha) ----------------
+
+
+def test_dias_validos_pedem_anel_segmentado():
+    """São unidades CONTÁVEIS: um arco liso diria "40%" onde a pergunta é
+    "faltam 3". `slots` é o que faz a tela desenhar fatias."""
+    ch = {"id": "x", "start_balance": 10000,
+          "rules": {"min_trading_days": 5, "min_day_profit_pct": 0.5}}
+    st = goals.evaluate(ch, [{"date": "2026-08-17", "net": 60.0, "trades": 1},
+                             {"date": "2026-08-18", "net": 80.0, "trades": 1},
+                             {"date": "2026-08-19", "net": 10.0, "trades": 1}])
+    c = _check(st, "min_days")
+    assert c["slots"] == 5
+    assert c["current"] == 2                      # o dia de 10,00 não conta
+    assert c["frac"] == pytest.approx(0.4)
+    assert c["kind"] == "progresso"
+
+
+def test_progresso_e_consumo_sao_opostos():
+    """Encher é BOM no lucro e RUIM no drawdown. Sem `kind`, a tela teria de
+    adivinhar pelo id — e quebraria na primeira regra nova."""
+    ch = {"id": "x", "start_balance": 10000,
+          "rules": {"min_total_profit_pct": 1, "max_daily_loss_pct": 4}}
+    st = goals.evaluate(ch, [{"date": "2026-08-17", "net": 50.0, "trades": 1}],
+                        {"account": {"equity": 10050.0, "balance": 10050.0, "profit": 0.0}},
+                        "2026-08-17")
+    assert _check(st, "min_total")["kind"] == "progresso"
+    assert _check(st, "max_daily_loss")["kind"] == "consumo"
+
+
+def test_medidor_de_drawdown_mostra_consumo_e_nao_folga():
+    """Toda regra de consumo se lê igual, "X de Y". A folga (o número de
+    operar) fica na faixa "hoje", que é onde ela é usada."""
+    ch = {"id": "x", "start_balance": 10000, "rules": {"max_daily_loss_pct": 4}}
+    st = goals.evaluate(ch, [{"date": "2026-08-17", "net": -100.0, "trades": 2}],
+                        {"account": {"equity": 9900.0, "balance": 9900.0, "profit": 0.0}},
+                        "2026-08-17")
+    c = _check(st, "max_daily_loss")
+    assert c["current"] == 100.0 and c["need"] == 400.0      # usado de limite
+    assert c["frac"] == pytest.approx(0.25)
+    assert "folga 300,00" in c["note"]
+    assert st["targets"]["dd_room_today"] == 300.0
+
+
+def test_fracao_e_grampeada_entre_0_e_1():
+    """Lucro do dobro do alvo não pode desenhar duas voltas no anel."""
+    ch = {"id": "x", "start_balance": 10000, "rules": {"min_total_profit_pct": 1}}
+    st = goals.evaluate(ch, [{"date": "2026-08-17", "net": 900.0, "trades": 1}])
+    assert _check(st, "min_total")["frac"] == 1.0
+
+
+def test_regra_sem_medidor_possivel_vem_com_frac_nulo():
+    """Saldo descasado é cadastro, não progresso: não tem barra a encher."""
+    ch = {"id": "x", "start_balance": 50000, "rules": {"max_total_loss_pct": 5}}
+    st = goals.evaluate(ch, [{"date": "2026-08-17", "net": 0.0, "trades": 1}],
+                        {"account": {"equity": 10000.0, "balance": 10000.0, "profit": 0.0}})
+    assert _check(st, "config")["frac"] is None
+
+
+def test_tom_avisa_antes_de_estourar():
+    """Consumo acima de 75% fica amarelo enquanto ainda passa: o medidor tem
+    que avisar ANTES da quebra, não junto com ela."""
+    ch = {"id": "x", "start_balance": 10000, "rules": {"max_daily_loss_pct": 4}}
+    perto = goals.evaluate(ch, [{"date": "2026-08-17", "net": -340.0, "trades": 2}],
+                           {"account": {"equity": 9660.0, "balance": 9660.0, "profit": 0.0}},
+                           "2026-08-17")
+    c = _check(perto, "max_daily_loss")
+    assert c["ok"] is True and c["tone"] == "warn"
+
+    tranquilo = goals.evaluate(ch, [{"date": "2026-08-17", "net": -40.0, "trades": 1}],
+                               {"account": {"equity": 9960.0, "balance": 9960.0, "profit": 0.0}},
+                               "2026-08-17")
+    assert _check(tranquilo, "max_daily_loss")["tone"] == "up"
+
+
+# ---------------- dia válido não precisa ser consecutivo ----------------
+
+
+def test_dias_validos_contam_soltos():
+    """A mesa conta quantos dias bateram a régua, não se vieram em sequência.
+    Três dias válidos espalhados por duas semanas valem três."""
+    ch = {"id": "x", "start_balance": 10000,
+          "rules": {"min_trading_days": 5, "min_day_profit_pct": 0.5}}
+    dias = [{"date": d, "net": n, "trades": 1} for d, n in [
+        ("2026-08-03", 80.0),      # válido
+        ("2026-08-04", -20.0),     # não
+        ("2026-08-07", 90.0),      # válido
+        ("2026-08-12", 10.0),      # não
+        ("2026-08-14", 70.0),      # válido
+    ]]
+    st = goals.evaluate(ch, dias)
+    assert st["totals"]["valid_days"] == 3
+    assert _check(st, "min_days")["current"] == 3
+
+
+def test_projecao_usa_o_ritmo_real_e_nao_pregoes_seguidos():
+    """2 dias válidos em 10 de pregão = ritmo 0,2. Faltando 3, a data não é
+    daqui a 3 pregões — é daqui a ~15. Prometer a data curta é o erro que
+    faz o app dizer que dá para sacar numa semana que não dá."""
+    ch = {"id": "x", "start_balance": 10000, "start_date": "2026-08-03",
+          "rules": {"min_trading_days": 5, "min_day_profit_pct": 0.5},
+          "plan": {"daily_target": 100}}
+    dias = [{"date": "2026-08-03", "net": 80.0, "trades": 1},
+            {"date": "2026-08-13", "net": 80.0, "trades": 1}]
+    st = goals.evaluate(ch, dias, None, "2026-08-14")
+    assert st["totals"]["valid_days"] == 2
+    assert st["targets"]["days_left"] == 3
+    # ritmo medido do início até hoje; a projeção estica na mesma proporção
+    assert st["targets"]["pace"] is not None and st["targets"]["pace"] < 0.5
+    assert st["targets"]["eta_days"] > st["targets"]["days_left"]
+
+
+def test_sem_historico_a_projecao_assume_um_por_pregao_e_avisa():
+    """Conta nova não tem ritmo a medir. O app usa a hipótese otimista e
+    manda `pace: null` para a tela poder dizer que é hipótese."""
+    ch = {"id": "x", "start_balance": 10000, "start_date": "2026-08-17",
+          "rules": {"min_trading_days": 5, "min_day_profit_pct": 0.5},
+          "plan": {"daily_target": 100}}
+    st = goals.evaluate(ch, [])
+    assert st["targets"]["pace"] is None
+    assert st["targets"]["eta_days"] == st["targets"]["days_left"]
+
+
+def test_ritmo_nunca_passa_de_um_por_pregao():
+    """Dias lançados à mão num fim de semana não podem inventar um ritmo
+    impossível e encurtar a projeção."""
+    assert goals._ritmo(9, "2026-08-17", __import__("datetime").date(2026, 8, 18)) == 1.0
+
+
+def test_dia_positivo_nao_gera_zero_negativo():
+    """`-min(0.0, x)` devolvia -0.0 e a tela mostrava "-0,00" de perda num dia
+    que fechou no azul."""
+    ch = {"id": "x", "start_balance": 10000, "rules": {"max_daily_loss_pct": 4}}
+    st = goals.evaluate(ch, [{"date": "2026-08-17", "net": 120.0, "trades": 2}],
+                        {"account": {"equity": 10120.0, "balance": 10120.0, "profit": 0.0}},
+                        "2026-08-17")
+    c = _check(st, "max_daily_loss")
+    assert c["current"] == 0.0
+    assert str(c["current"])[0] != "-"
+    assert c["frac"] == 0.0
+
+
+def test_meta_em_andamento_nao_e_pintada_como_violacao():
+    """"2 de 5 dias válidos" em vermelho diz "você quebrou" onde o certo é
+    "ainda não terminou" — e esse é o estado NORMAL do desafio. Vermelho fica
+    reservado para trava estourada."""
+    ch = {"id": "x", "start_balance": 10000,
+          "rules": {"min_trading_days": 5, "min_day_profit_pct": 0.5,
+                    "min_total_profit_pct": 1, "max_daily_loss_pct": 4}}
+    st = goals.evaluate(ch, [{"date": "2026-08-17", "net": 60.0, "trades": 1}],
+                        {"account": {"equity": 10060.0, "balance": 10060.0, "profit": 0.0}},
+                        "2026-08-17")
+    assert _check(st, "min_days")["ok"] is False
+    assert _check(st, "min_days")["tone"] == "accent"      # em andamento
+    assert _check(st, "min_total")["tone"] == "accent"
+    assert _check(st, "max_daily_loss")["tone"] == "up"    # trava intacta
+
+
+def test_trava_estourada_continua_vermelha():
+    ch = {"id": "x", "start_balance": 10000, "rules": {"max_daily_loss_pct": 4}}
+    st = goals.evaluate(ch, [{"date": "2026-08-17", "net": -500.0, "trades": 3}],
+                        {"account": {"equity": 9500.0, "balance": 9500.0, "profit": 0.0}},
+                        "2026-08-17")
+    assert _check(st, "max_daily_loss")["tone"] == "dn"

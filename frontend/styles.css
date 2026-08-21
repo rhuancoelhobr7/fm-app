@@ -717,22 +717,52 @@ tr.met-al-late td { background: var(--met-al-late); }
 .mt-banner.warn b { color: var(--warn); }
 .mt-banner.dim { color: var(--mut); }
 
-/* Checklist: uma linha por regra, com quanto falta em número. */
-.mt-checks { display: flex; flex-direction: column; gap: 1px; }
-.mt-check {
-  display: grid; grid-template-columns: 18px 1fr auto; gap: 8px; align-items: baseline;
-  padding: 7px 0; border-bottom: 1px solid var(--line);
+/* Medidores das metas: um anel por regra.
+
+   O anel dá a leitura de relance e o número dá a exata — a cor nunca carrega
+   informação sozinha (todo medidor traz ✓/○, rótulo e valor). Duas colunas no
+   celular; no desktop o auto-fit acomoda três ou quatro. */
+.mt-gauges {
+  display: grid; gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(148px, 1fr));
 }
-.mt-check:last-child { border-bottom: none; }
-.mt-check i { font-style: normal; color: var(--mut); font-size: 12px; }
-.mt-check.ok i { color: var(--up); }
-.mt-ck-lab { font-size: 12.5px; color: var(--text); }
-.mt-ck-val {
-  font-family: var(--mono); font-size: 12px; font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+.mt-g {
+  border: 1px solid var(--line); border-radius: 11px; padding: 12px 10px 11px;
+  display: flex; flex-direction: column; align-items: center; gap: 9px; text-align: center;
 }
-.mt-ck-val em { font-style: normal; color: var(--mut); }
-.mt-ck-note { grid-column: 2 / -1; font-size: 11px; color: var(--warn); }
+.mt-g.off { border-color: var(--line-2); }
+
+.ring { position: relative; width: 84px; height: 84px; }
+.ring svg { width: 100%; height: 100%; display: block; }
+.ring-off { stroke: var(--line-2); opacity: .5; }
+.ring-on { stroke: var(--accent); }
+.ring-on.up { stroke: var(--up); }
+.ring-on.warn { stroke: var(--warn); }
+.ring-on.dn { stroke: var(--dn); }
+.ring-on.accent { stroke: var(--accent); }
+.ring-mid {
+  position: absolute; inset: 0; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 1px; pointer-events: none;
+}
+.ring-mid b {
+  font-family: var(--mono); font-size: 19px; line-height: 1;
+  font-variant-numeric: tabular-nums; color: var(--text);
+}
+/* o denominador em peso menor: "2/5" tem que ler como 2, não como 2 e 5 */
+.ring-mid b i { font-style: normal; font-size: 12px; color: var(--mut); }
+.ring-mid span { font-size: 9.5px; color: var(--mut); }
+
+.mt-g-txt { display: flex; flex-direction: column; gap: 3px; width: 100%; }
+.mt-g-lab { font-size: 11.5px; line-height: 1.35; color: var(--dim); }
+.mt-g.ok .mt-g-lab { color: var(--text); }
+.mt-g-val {
+  font-family: var(--mono); font-size: 12.5px; font-variant-numeric: tabular-nums;
+}
+.mt-g-val.up { color: var(--up); }
+.mt-g-val.warn { color: var(--warn); }
+.mt-g-val.dn { color: var(--dn); }
+.mt-g-val em { font-style: normal; font-size: 10.5px; color: var(--mut); }
+.mt-g-note { font-size: 10px; line-height: 1.4; color: var(--mut); }
 .mt-man { font-style: normal; font-size: 9px; color: var(--mut); }
 
 .mt-acts, .mt-f-acts { display: flex; gap: 8px; margin-top: 14px; }
