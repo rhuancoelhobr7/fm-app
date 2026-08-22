@@ -335,3 +335,102 @@ class TestFusoDoDia:
 
         assert partido["totals"]["valid_days"] == 0     # 200 e 90, nenhum chega
         assert inteiro["totals"]["valid_days"] == 1     # 290 passa
+
+
+# ---------------- fronteira do dia: Reports e Metas têm que concordar -------
+
+
+def _cliente_com_desafio(monkeypatch, tmp_path, tz_h):
+    """App em mock, com UM desafio cadastrado no fuso `tz_h`."""
+    import json as _json
+
+    from fastapi.testclient import TestClient
+
+    from app import goals
+    from app.config import settings
+    from app.main import app
+
+    monkeypatch.setattr(settings, "api_token", "tok-teste")
+    monkeypatch.setattr(settings, "mock", True)
+    arq = tmp_path / "challenges.json"
+    arq.write_text(_json.dumps({"challenges": [{
+        "id": "d1", "label": "Mesa", "goal": "payout", "start_balance": 50000,
+        "tz_offset_h": tz_h,
+        "rules": {"min_total_profit_pct": 1.0, "min_trading_days": 5,
+                  "min_day_profit_pct": 0.5, "consistency_max_day_pct": 20},
+    }]}), encoding="utf-8")
+    monkeypatch.setattr(goals, "_FILE", arq)
+    return TestClient(app)
+
+
+def test_a_meia_noite_escolhida_muda_TODAS_as_linhas_menos_o_total():
+    """Por que o fuso do Reports não é detalhe de exibição.
+
+    Dois trades encostados na virada: 22h e 01h UTC. Cortando em UTC eles são
+    dois dias; cortando em UTC−3 são o MESMO dia. O total não muda um centavo
+    — e é exatamente isso que faz o defeito passar despercebido: o cabeçalho
+    fecha, o melhor dia não. Era esta a diferença entre o Reports (que cortava
+    em UTC fixo) e o Metas (que corta no fuso do desafio).
+    """
+    # SEG é 2026-08-17 12:00 UTC — daí os deslocamentos ímpares
+    d1 = SEG + 10 * 3600            # 2026-08-17 22:00 UTC
+    d2 = SEG + 13 * 3600            # 2026-08-18 01:00 UTC
+    ts = [trade(100.0, t=d1, dur=0), trade(40.0, t=d2, dur=0)]
+
+    utc = {d["date"]: d["net"] for d in by_day(ts, [], 0)}
+    menos3 = {d["date"]: d["net"] for d in by_day(ts, [], -3 * 3600)}
+
+    assert len(utc) == 2 and len(menos3) == 1          # a virada mudou de lugar
+    assert max(utc.values()) == 100.0                  # melhor dia: um em cada
+    assert max(menos3.values()) == 140.0
+    # e o dinheiro é o mesmo nos dois cortes — o total nunca acusa o problema
+    assert round(sum(utc.values()), 2) == round(sum(menos3.values()), 2) == 140.0
+
+
+@pytest.mark.parametrize("tz_h", [0, -3, 5.5])
+def test_reports_e_metas_cortam_o_dia_no_mesmo_lugar(monkeypatch, tmp_path, tz_h):
+    """Sem `?tz=`, o Reports segue o desafio da conta — como o Metas já fazia.
+
+    (O que prova que a meia-noite IMPORTA é o teste acima; este prova que as
+    duas telas escolhem a mesma.)
+    """
+    c = _cliente_com_desafio(monkeypatch, tmp_path, tz_h)
+    p = {"token": "tok-teste"}
+
+    rp = c.get("/api/reports", params={**p, "range": "tudo"}).json()
+    st = c.get("/api/goals", params=p).json()["states"][0]
+
+    assert rp["tz"] == int(tz_h * 3600)
+    assert rp["tz_source"] == "challenge"
+
+    dias_rp = {d["date"]: d["net"] for d in rp["days"]}
+    dias_mt = {d["date"]: d["net"] for d in st["days"]}
+    assert dias_rp == dias_mt
+
+    # e o total continua o mesmo, corte onde cortar
+    assert round(sum(dias_rp.values()), 2) == rp["kpi"]["net_total"]
+    assert round(sum(dias_mt.values()), 2) == st["totals"]["profit"]
+
+
+def test_tz_explicito_na_url_ainda_manda(monkeypatch, tmp_path):
+    """O padrão é o desafio, mas quem pedir um fuso continua sendo atendido —
+    é assim que se compara o mesmo período em dois calendários."""
+    c = _cliente_com_desafio(monkeypatch, tmp_path, -3)
+    r = c.get("/api/reports", params={"token": "tok-teste", "range": "tudo", "tz": 2}).json()
+    assert r["tz"] == 7200
+    assert r["tz_source"] == "query"
+
+
+def test_sem_desafio_o_reports_corta_em_utc(monkeypatch, tmp_path):
+    """Quem não cadastrou mesa nenhuma continua vendo o que sempre viu."""
+    from fastapi.testclient import TestClient
+
+    from app import goals
+    from app.config import settings
+    from app.main import app
+
+    monkeypatch.setattr(settings, "api_token", "tok-teste")
+    monkeypatch.setattr(settings, "mock", True)
+    monkeypatch.setattr(goals, "_FILE", tmp_path / "nao-existe.json")
+    r = TestClient(app).get("/api/reports", params={"token": "tok-teste"}).json()
+    assert r["tz"] == 0 and r["tz_source"] == "utc"
