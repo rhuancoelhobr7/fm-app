@@ -111,8 +111,13 @@ def test_comissao_avulsa_vira_loose_e_entra_no_liquido():
                            "amount": -4.20, "time": 5000}]
     t = totals(b["trades"], b["cash"], b["loose"])
     assert t["gross"] == 100.0
-    assert t["cost"] == -4.20
+    # `cost` é o custo das PERNAS (aqui zero) e o avulso tem campo próprio.
+    # A soma dos três é o líquido — é essa identidade que faz dois blocos da
+    # mesma tela mostrarem "custo" com o mesmo sentido.
+    assert t["cost"] == 0.0
+    assert t["loose"] == -4.20
     assert t["net"] == 95.80
+    assert t["net"] == round(t["gross"] + t["cost"] + t["loose"], 2)
 
 
 def test_comissao_com_posicao_vai_pro_trade_mesmo_vindo_antes():

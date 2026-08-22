@@ -35,6 +35,35 @@ def hist(trades, loose=(), cash=(), complete=True):
 # ---------------- KPIs ----------------
 
 
+def test_bruto_mais_custo_mais_avulso_fecha_em_todo_bloco():
+    """A identidade que faz as telas concordarem: `net = gross + cost + loose`.
+
+    O `cost` já somou o avulso escondido dentro dele. Com isso, `gross + cost`
+    dava `net_total` enquanto o campo chamado `net` era OUTRO número — três
+    campos com cara de trio (bruto, custo, líquido) que não fechavam entre si,
+    e a mesma palavra "custo" significando coisas diferentes no cabeçalho e na
+    tabela. Aqui o invariante é conferido no KPI e em cada linha de dia.
+    """
+    ts = [trade(10.0, gross=10.6), trade(-2.0, gross=-1.4)]
+    avulso = [{"ticket": 1, "kind": "commission", "amount": -4.20, "time": SEG},
+              {"ticket": 2, "kind": "swap", "amount": -0.80, "time": SEG + DIA}]
+    k = kpis(ts, avulso, [])
+
+    # o custo é SÓ o das pernas; o avulso tem campo próprio
+    assert k["cost"] == round(sum(t["cost"] for t in ts), 2)
+    assert k["loose"] == -5.0
+    # e os dois totais se explicam, cada um pela sua soma
+    assert k["net"] == round(k["gross"] + k["cost"], 2)
+    assert k["net_total"] == round(k["gross"] + k["cost"] + k["loose"], 2)
+
+    dias = by_day(ts, avulso, 0)
+    for d in dias:
+        assert d["net"] == round(d["gross"] + d["cost"] + d["loose"], 2), d["date"]
+    # e a tabela de dias continua fechando com o número grande do cabeçalho
+    assert round(sum(d["net"] for d in dias), 2) == k["net_total"]
+
+
+
 def test_win_rate_e_no_liquido_nao_no_bruto():
     """Um trade de +0,40 bruto com 0,60 de comissão é PERDEDOR. Contá-lo como
     ganho inflaria o win rate justo nas operações que menos valem a pena."""
