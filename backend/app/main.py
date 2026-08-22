@@ -183,16 +183,52 @@ async def api_reports(request: Request):
 
     rng = (request.query_params.get("range") or "30d").lower()
     since = time.time() - _RANGES[rng] * 86400 if rng in _RANGES else None
-    try:
-        tz_offset = int(float(request.query_params.get("tz") or 0) * 3600)
-    except ValueError:
-        tz_offset = 0
+
+    # ONDE O DIA CORTA. Sem `?tz=` explícito, o padrão é o fuso do DESAFIO
+    # desta conta — não UTC.
+    #
+    # Era aqui que as duas telas discordavam: o Metas fatia o dia no
+    # `tz_offset_h` do desafio (o fuso em que a mesa conta), e o Reports caía
+    # num zero fixo. Mesmo dinheiro, meia-noite em lugar diferente: o total
+    # fechava certinho e nenhuma linha da tabela batia — o melhor dia do
+    # Reports era um, o do Metas era outro, e só o do Metas casava com a mesa.
+    tz_q = request.query_params.get("tz")
+    tz_src = "query"
+    if tz_q is None:
+        tz_h, tz_src = _tz_do_desafio(acc_id)
+    else:
+        try:
+            tz_h = float(tz_q)
+        except ValueError:
+            tz_h, tz_src = 0.0, "invalid"
+    tz_offset = int(tz_h * 3600)
 
     srv = int(account.get("server_utc_offset") or 0)
     out = reports.build(hist, since=since, tz_offset=tz_offset - srv, balance=balance)
     return {**out, "account_id": acc_id, "range": rng, "balance": balance,
-            "tz": tz_offset, "server_utc_offset": srv,
+            "tz": tz_offset, "tz_source": tz_src, "server_utc_offset": srv,
             "reconcile": reconcile(hist, balance)}
+
+
+def _tz_do_desafio(acc_id: str) -> tuple[float, str]:
+    """Fuso em que o dia corta para esta conta, tirado do desafio dela.
+
+    Um desafio amarrado à conta manda; senão, um desafio sem conta amarrada
+    (o caso de quem só tem um). Sem desafio nenhum, UTC — que é o que o app
+    sempre fez. Devolve também DE ONDE veio, porque a tela precisa poder
+    dizer em que calendário aqueles dias foram somados.
+    """
+    try:
+        chs = [c for c in goals.load() if not c.get("archived")]
+    except Exception:                      # config quebrada não derruba o Reports
+        return 0.0, "utc"
+    for c in chs:
+        if (c.get("account_id") or "") == acc_id:
+            return float(c.get("tz_offset_h") or 0.0), "challenge"
+    for c in chs:
+        if not c.get("account_id"):
+            return float(c.get("tz_offset_h") or 0.0), "challenge"
+    return 0.0, "utc"
 
 
 # ---- fase D: metas (desafios de mesa) ----

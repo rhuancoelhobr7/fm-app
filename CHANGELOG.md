@@ -6,6 +6,24 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
 ## [Não lançado]
 
 ### Corrigido
+- **Reports e Metas cortavam o dia em lugares diferentes.** O Metas fatia o
+  dia no `tz_offset_h` do desafio (o fuso em que a MESA conta); o Reports caía
+  num zero fixo, porque o front nunca mandava `?tz=`. Mesmo dinheiro,
+  meia-noite em outro lugar: **o total fechava certinho e nenhuma linha da
+  tabela batia** — melhor dia diferente, contagem de dias diferente, e o
+  Reports discordando da mesa enquanto o Metas concordava.
+  Agora, sem `?tz=` explícito, o Reports segue o desafio da conta. Sem desafio
+  cadastrado, segue UTC, como sempre fez.
+- **A tela passou a dizer em que calendário aqueles dias foram somados**
+  ("o dia corta à meia-noite de UTC−3, o do seu desafio"). Sem isso não havia
+  como perceber o problema olhando: dois números certos, cada um no seu
+  calendário, sem nada explicando a diferença.
+- Coberto por três testes. O que importa mostra POR QUE a meia-noite não é
+  detalhe: dois trades às 22h e 01h UTC viram dois dias (melhor = 100) ou um
+  só (melhor = 140) conforme o corte, com o **mesmo total** nos dois casos —
+  que é justamente o que faz o defeito passar despercebido.
+
+### Corrigido
 - **"Custo" queria dizer duas coisas diferentes na mesma tela.** O `cost` do
   KPI somava o custo das pernas **mais** o lançamento avulso, enquanto `gross`
   e `net` eram só dos trades. Resultado: `bruto + custo` não dava o `net` —

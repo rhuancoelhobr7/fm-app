@@ -206,6 +206,24 @@ function rpDurations(durs) {
 }
 
 /* ---------- render ---------- */
+/* Em que calendário estes dias foram somados.
+
+   Não é detalhe: mudar a meia-noite não muda um centavo do total, mas muda
+   TODAS as linhas — o melhor dia, quantos dias você operou, quais contam para
+   a mesa. Quando o Reports cortava o dia em UTC fixo e o Metas cortava no
+   fuso do desafio, as duas telas mostravam dias diferentes do mesmo dinheiro
+   e não havia nada na tela explicando por quê. Agora o padrão é o fuso do
+   desafio, e a tela diz qual é. */
+function rpFuso(d) {
+  const h = (d.tz || 0) / 3600;
+  const fuso = h === 0 ? "UTC" : `UTC${h > 0 ? "+" : "−"}${fmt(Math.abs(h), Number.isInteger(h) ? 0 : 1)}`;
+  const de = d.tz_source === "challenge" ? " (o do seu desafio)"
+    : d.tz_source === "query" ? " (escolhido na URL)" : "";
+  return `<p class="rp-note">O dia corta à meia-noite de <b>${fuso}</b>${de}.
+    Mudar isso não muda o total do período — muda em qual linha cada trade cai,
+    e com ele o melhor dia e a contagem de dias.</p>`;
+}
+
 function rpRender() {
   const root = $("rp-body");
   if (!root) return;
@@ -246,7 +264,7 @@ function rpRender() {
     <h3 class="rp-h">Saldo</h3>
     <div class="rp-block">${rpEquity(d)}</div>
     <h3 class="rp-h">Por dia</h3>
-    <div class="rp-block">${rpDays(d.days || [])}</div>
+    <div class="rp-block">${rpDays(d.days || [])}${rpFuso(d)}</div>
     <h3 class="rp-h">Por cesta</h3>
     <div class="rp-block">${rpBaskets(d.baskets || [])}</div>
     <h3 class="rp-h">Por par e direção</h3>
