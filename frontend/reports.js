@@ -71,14 +71,27 @@ function rpTiles(k) {
   /* Ordem por importância de leitura: quanto rendeu, com que consistência,
      quanto custou o susto. O grande é o net_total (trades + custo avulso),
      que é o que bate com a soma da tabela de dias mais abaixo. */
+  /* O subtítulo do Líquido tem que EXPLICAR o número grande, e o grande é o
+     net_total. Como `cost` passou a ser só o custo das pernas, o avulso vira
+     uma terceira parcela visível: bruto + custo + avulso = líquido, conferível
+     de cabeça. Antes o avulso vinha escondido dentro do "custo", e quem
+     dividisse o líquido pelo nº de trades não achava o "Por trade" ao lado —
+     porque a expectativa roda no líquido dos TRADES, sem o avulso. */
+  const partes = [`bruto ${signed(k.gross)}`];
+  if (k.cost) partes.push(`custo ${signed(k.cost)}`);
+  if (k.loose) partes.push(`avulso ${signed(k.loose)}`);
   const t = [
     ["Líquido", signed(k.net_total), clsPnl(k.net_total),
-      k.gross === k.net_total ? "" : `bruto ${signed(k.gross)} · custo ${signed(k.cost)}`],
+      partes.length > 1 ? partes.join(" · ") : ""],
     ["Trades", String(k.trades), "", k.abertos ? `${k.abertos} ainda aberto(s)` : ""],
     ["Acerto", rpPct(k.win_rate), "", `${k.wins}G / ${k.losses}P${k.zeros ? ` / ${k.zeros}=` : ""}`],
     ["Profit factor", rpNum(k.profit_factor), "",
       k.profit_factor == null ? "sem perdas no período" : "ganho ÷ perda"],
-    ["Por trade", signed(k.expectancy), clsPnl(k.expectancy), "expectativa"],
+    /* expectativa roda no líquido dos TRADES (sem avulso): custo avulso não
+       tem "acerto" nem se divide por operação. Dizer isso no rótulo evita a
+       conta que não fecha com o Líquido acima. */
+    ["Por trade", signed(k.expectancy), clsPnl(k.expectancy),
+      k.loose ? "expectativa · sem avulso" : "expectativa"],
     ["Média G/P", `${rpNum(k.avg_win)} / ${rpNum(k.avg_loss)}`, "", "ganho · perda"],
     ["Melhor / pior", `${signed(k.best)} / ${signed(k.worst)}`, "", "trade isolado"],
     ["Sequência", `${k.streak_win}G · ${k.streak_loss}P`, "", "maior seguida"],

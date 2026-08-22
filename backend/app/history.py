@@ -111,8 +111,11 @@ def totals(trades: list[dict], cash: list[dict], loose: list[dict]) -> dict[str,
         "commission": round(commission, 2),
         "swap": round(swap, 2),
         "fee": round(fee, 2),
-        # custo do dinheiro operado: o das pernas MAIS o avulso do período
-        "cost": round(commission + swap + fee + loose_sum, 2),
+        # SÓ o custo das pernas — o avulso tem campo próprio logo abaixo.
+        # Identidade: net == gross + cost + loose, a mesma do reports.kpis() e
+        # do reports.by_day(). Quando `cost` às vezes engolia o avulso, dois
+        # blocos da mesma tela mostravam "custo" com sentidos diferentes.
+        "cost": round(commission + swap + fee, 2),
         "loose": round(loose_sum, 2),
         "net": round(gross + commission + swap + fee + loose_sum, 2),
         # caixa fica FORA do líquido de propósito: saque não é prejuízo

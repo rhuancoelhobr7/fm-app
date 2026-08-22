@@ -161,7 +161,12 @@ def kpis(trades: list[dict[str, Any]], loose: list[dict[str, Any]],
         "loose": solto,
         "net_total": net_total,
         "gross": round(sum(t["gross"] for t in fechados), 2),
-        "cost": round(sum(t["cost"] for t in fechados) + solto, 2),
+        # SÓ o custo das pernas. Somar o avulso aqui fazia `gross + cost` dar
+        # `net_total` enquanto `net` era outro número — três campos com cara de
+        # trio (bruto, custo, líquido) que não fechavam entre si. O avulso tem
+        # campo próprio (`loose`), e a identidade agora é a mesma do resto do
+        # backend: net_total = gross + cost + loose.
+        "cost": round(sum(t["cost"] for t in fechados), 2),
         "wins": len(wins),
         "losses": len(losses),
         # zero a zero (raro, mas existe) não é vitória nem derrota: fica fora
@@ -192,7 +197,13 @@ def kpis(trades: list[dict[str, Any]], loose: list[dict[str, Any]],
 
 def by_day(trades: list[dict[str, Any]], loose: list[dict[str, Any]],
            tz_offset: int) -> list[dict[str, Any]]:
-    """Um dia por linha, com o avulso do dia somado no líquido."""
+    """Um dia por linha, com o avulso do dia somado no líquido.
+
+    Identidade da linha: `net == gross + cost + loose` — `cost` é o custo das
+    PERNAS e `loose` é o lançamento sem símbolo. É a mesma identidade do
+    `kpis()` e do `history.totals()`: um `cost` que às vezes engolia o avulso
+    era o que fazia dois blocos da mesma tela discordarem.
+    """
     dias: dict[str, dict[str, Any]] = {}
 
     def bucket(k: str) -> dict[str, Any]:
@@ -224,7 +235,8 @@ def by_day(trades: list[dict[str, Any]], loose: list[dict[str, Any]],
         d = bucket(day_key(x.get("time") or 0, tz_offset))
         d["loose"] += x.get("amount") or 0.0
         d["net"] += x.get("amount") or 0.0
-        d["cost"] += x.get("amount") or 0.0
+        # o avulso NÃO entra em `cost`: lá mora o custo das pernas. Ele já tem
+        # campo próprio, e a linha do dia fecha por `gross + cost + loose`.
 
     saida = []
     acc = 0.0

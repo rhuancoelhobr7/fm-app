@@ -6,6 +6,28 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
 ## [Não lançado]
 
 ### Corrigido
+- **"Custo" queria dizer duas coisas diferentes na mesma tela.** O `cost` do
+  KPI somava o custo das pernas **mais** o lançamento avulso, enquanto `gross`
+  e `net` eram só dos trades. Resultado: `bruto + custo` não dava o `net` —
+  dava o `net_total` — e três campos com cara de trio (bruto, custo, líquido)
+  não fechavam entre si. Na tela isso aparecia assim: o tile "Líquido" dizia
+  `+249,05` com `bruto +261,40 · custo -12,35` (que fecha), mas o tile "Por
+  trade" ao lado saía de OUTRO líquido (253,25, o dos trades, sem o avulso) —
+  quem dividisse 249,05 por 13 não achava os 19,48 mostrados.
+  Agora a identidade é uma só em todo o backend: **`net = gross + cost +
+  loose`**, com `cost` = custo das pernas e `loose` = avulso. Vale para
+  `reports.kpis()`, `reports.by_day()` e `history.totals()`, que antes usavam
+  duas convenções.
+- **O subtítulo do "Líquido" passou a explicar o número grande**: mostra as
+  três parcelas (`bruto · custo · avulso`), que somam exatamente o valor
+  exibido — dá para conferir de cabeça. E "Por trade" agora diz `sem avulso`,
+  porque a expectativa roda no líquido dos trades: custo avulso não tem
+  "acerto" nem se divide por operação.
+- Reports e Metas foram conferidos número a número com os mesmos dados
+  (lucro total, melhor dia, resultado de hoje, soma da tabela de dias): batem.
+  O invariante ficou coberto por teste, no KPI e em cada linha de dia.
+
+### Corrigido
 - **O anel de uma meta estourada se disfarçava de "100%".** A fração que o
   backend manda tem teto de 1 porque é ela que DESENHA o arco — e um arco não
   passa da volta inteira. Só que a tela escrevia o número do meio do anel a
