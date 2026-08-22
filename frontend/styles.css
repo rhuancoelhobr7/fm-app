@@ -1387,6 +1387,8 @@ tr.met-al-late td { background: var(--met-al-late); }
 }
 /* o denominador em peso menor: "2/5" tem que ler como 2, não como 2 e 5 */
 .ring-mid b i { font-style: normal; font-size: 12px; color: var(--mut); }
+/* 4 dígitos (drawdown estourado dá 1606%) encostam no traço do anel */
+.ring-mid b .ring-sm { font-size: 15px; letter-spacing: -.04em; }
 .ring-mid span { font-size: 9.5px; color: var(--mut); }
 
 .mt-g-txt { display: flex; flex-direction: column; gap: 3px; width: 100%; }

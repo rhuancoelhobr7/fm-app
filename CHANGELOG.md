@@ -5,6 +5,20 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
 
 ## [Não lançado]
 
+### Corrigido
+- **O anel de uma meta estourada se disfarçava de "100%".** A fração que o
+  backend manda tem teto de 1 porque é ela que DESENHA o arco — e um arco não
+  passa da volta inteira. Só que a tela escrevia o número do meio do anel a
+  partir dessa mesma fração: um melhor-dia em 37,8% de um limite de 20% —
+  quase o dobro — aparecia como **100%** bem em cima de um valor dizendo
+  "37,8% de 20,0%". Dois números para o mesmo fato, discordando, e o pior
+  deles subestimando a quebra justo no medidor que devia gritar. Agora vão os
+  dois: `frac` (com teto, desenha) e `frac_raw` (sem teto, é o que se lê) —
+  o anel do exemplo passa a dizer 189%. Vale para todo medidor, inclusive os
+  de progresso, onde 3,5× o lucro mínimo agora lê 352% em vez de 100%.
+  Coberto por dois testes, um deles fixando o contrato entre os dois campos
+  (`frac == min(1, max(0, frac_raw))`) em vários cenários.
+
 ### Alterado
 - **Slider nos campos numéricos da execução** (% do orçamento, risco, ganho
   alvo e o alvo manual em pips): dá pra segurar e arrastar em vez de digitar

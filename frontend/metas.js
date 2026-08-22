@@ -113,6 +113,13 @@ function mtVal(v, unit) {
   return fmt(v);
 }
 
+/* miolo do anel em %. Acima de 999 o número encosta no traço do anel (é raro,
+   mas acontece: drawdown estourado dá 1606%), então só esse caso encolhe. */
+function ringPct(pct) {
+  const n = Math.round(pct);
+  return (n >= 1000 ? `<span class="ring-sm">${n}</span>` : n) + "<i>%</i>";
+}
+
 /* Cada regra vira um medidor. O anel dá a leitura de relance ("estou perto?")
    e o número embaixo dá a exata — a cor nunca carrega informação sozinha.
 
@@ -129,7 +136,11 @@ function mtGauge(c) {
     : c.slots
       /* contagem: fatias contáveis, não um arco de 40% */
       ? ringSegments(Math.round(c.frac * c.slots), c.slots, tone)
-      : ringArc(c.frac, tone, Math.round(c.frac * 100) + "<i>%</i>");
+      /* o ARCO usa a fração com teto (não dá pra desenhar mais que a volta
+         inteira); o NÚMERO usa a sem teto, senão uma regra estourada em 189%
+         do limite aparece como "100%" bem em cima de um valor que diz
+         "37,8% de 20,0%" — e o anel, que devia gritar, subestima a quebra. */
+      : ringArc(c.frac, tone, ringPct((c.frac_raw ?? c.frac) * 100));
 
   /* "X de Y" em todo medidor: o rótulo já diz se Y é alvo ou teto
      ("Alvo de lucro (8%)" vs "Perda máx. do dia (4%)"), então repetir a

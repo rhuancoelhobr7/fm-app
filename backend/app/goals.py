@@ -257,6 +257,13 @@ def _check(cid: str, label: str, ok: bool, current: Any, need: Any,
     `slots > 0` pede um anel SEGMENTADO em vez de contínuo. É o caso dos dias
     válidos: são unidades contáveis, e um arco liso esconderia "faltam 3".
     """
+    # DUAS frações, de propósito. `frac` tem teto porque é o que DESENHA: um
+    # arco não passa da volta inteira, e 7 de 5 fatias não existe. `frac_raw`
+    # é o consumo real, sem teto — é ele que a tela escreve no meio do anel.
+    # Com um número só, uma regra estourada em 189% do limite aparecia como
+    # "100%" ao lado de um valor dizendo "37,8% de 20,0%": dois números para o
+    # mesmo fato, discordando, e o pior deles subestimando a quebra.
+    frac_raw = frac
     if frac is not None:
         frac = min(1.0, max(0.0, frac))
     if not tone:
@@ -273,7 +280,8 @@ def _check(cid: str, label: str, ok: bool, current: Any, need: Any,
             tone = "dn"
     return {"id": cid, "label": label, "ok": ok, "current": current,
             "need": need, "note": note, "unit": unit,
-            "frac": frac, "kind": kind, "slots": slots, "tone": tone}
+            "frac": frac, "frac_raw": frac_raw, "kind": kind,
+            "slots": slots, "tone": tone}
 
 
 def _frac(usado: float, total: float) -> float | None:

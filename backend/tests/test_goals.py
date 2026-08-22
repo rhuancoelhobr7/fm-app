@@ -167,6 +167,45 @@ def test_acumulado_e_participacao_de_cada_dia():
     assert st["totals"]["best_day_pct"] == 60.0
 
 
+def test_medidor_estourado_nao_se_disfarca_de_100_por_cento():
+    """A regra quebrada tem que DIZER o quanto quebrou.
+
+    `frac` tem teto de 1 porque é o que desenha o arco (não existe mais que a
+    volta inteira). Se a tela escrevesse o número do meio do anel a partir
+    dela, um melhor-dia em 37,8% de um limite de 20% — quase o DOBRO —
+    apareceria como "100%" bem em cima de um valor dizendo "37,8% de 20,0%":
+    dois números para o mesmo fato, discordando, e o pior deles subestimando
+    a quebra. Daí o `frac_raw`, sem teto.
+    """
+    # 300 + 200 + 293,60 = 793,60; melhor dia 300 = 37,8% (limite 20%)
+    st = evaluate(ORACLE, dias(300, 200, 293.60), conta())
+    cons = next(c for c in st["checks"] if c["id"] == "consistency")
+
+    assert cons["ok"] is False
+    assert cons["current"] == 37.8                  # o que a tela escreve embaixo
+    assert cons["frac"] == 1.0                      # o arco: cheio, sem passar
+    assert round(cons["frac_raw"], 3) == 1.89       # o número: 189% do limite
+
+
+def test_frac_e_sempre_o_frac_raw_com_teto():
+    """O contrato entre os dois campos, em todo medidor de todo desafio.
+
+    `frac` é para DESENHAR (0..1) e `frac_raw` é para LER. Passar de 1 é
+    normal e acontece nos dois sentidos: consumo estourado (drawdown além do
+    limite) e progresso de sobra (lucro 3,5x o mínimo). O que não pode é o
+    par divergir de outro jeito — aí um dos dois estaria mentindo.
+    """
+    for nets in [(300, 200, 293.60), (300, 300, 300, 300, 300, 260), (-900,), (50,)]:
+        st = evaluate(ORACLE, dias(*nets), conta(equity=51550))
+        assert st["checks"], nets
+        for c in st["checks"]:
+            if c["frac"] is None:
+                assert c["frac_raw"] is None, (nets, c["id"])
+                continue
+            assert c["frac"] == min(1.0, max(0.0, c["frac_raw"])), (nets, c["id"])
+            assert 0.0 <= c["frac"] <= 1.0, (nets, c["id"])
+
+
 def test_checklist_so_traz_regra_configurada():
     """Mesa sem consistência não deve ganhar uma linha de consistência."""
     ch = json.loads(json.dumps(ORACLE))
