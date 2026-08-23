@@ -6,6 +6,15 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
 ## [Não lançado]
 
 ### Corrigido
+- **Terminal novo morria com "a criacao do prefixo FALHOU (wineboot saiu com
+  0)"** — a mensagem se contradizendo sozinha. O `wineboot` volta 0 com a
+  criação do prefixo ainda rolando em segundo plano, e o `wineserver -w` que
+  deveria segurar não segura quando o binário não está no PATH (o erro dele é
+  engolido de propósito): o teste do `system.reg` rodava cedo demais e reprovava
+  prefixo que ficaria pronto segundos depois. Agora o script **espera** (até
+  `FM_PREFIX_TIMEOUT`, 90s), e a falha de verdade diz qual peça faltou e lembra
+  que disco cheio derruba a criação no meio sem erro nenhum. Falha com código
+  do `wineboot` ≠ 0 continua com a mensagem de sempre (inclusive o OOM).
 - **O anel da consistência mostrava 189% onde a linha de baixo dizia 37,8%.**
   O miolo desenhava o CONSUMO do limite (37,8 ÷ 20 = 189%) numa regra que já é
   medida em percentual — percentual de percentual, lido como contradição em

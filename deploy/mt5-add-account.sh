@@ -41,6 +41,7 @@
 #   FM_AUTOSTART=desktop|systemd|headless|none   (default: detecta)
 #   SKIP_INSTALL=1         pula o passo 2 (o MT5 ja esta no prefixo)
 #   SKIP_COMPILE=1         pula o passo 4
+#   FM_PREFIX_TIMEOUT=90   segundos de espera pelo prefixo ficar pronto
 set -euo pipefail
 
 ROLE=both
@@ -92,6 +93,26 @@ export WINEDEBUG="${WINEDEBUG:--all}"
 # adiante, longe da causa. O system.reg so aparece no fim.
 prefixo_pronto() { [ -f "$PREFIX/system.reg" ] && [ -d "$PREFIX/drive_c/windows/system32" ]; }
 
+# ...mas "ainda nao esta pronto" nao e o mesmo que "deu errado": o wineboot
+# volta 0 com a criacao rolando em segundo plano, e o `wineserver -w` abaixo
+# nao segura nada quando o binario nao esta no PATH (o erro dele e engolido de
+# proposito, pra falta de wineserver nao derrubar o script). Sem esta espera,
+# prefixo perfeitamente bom era declarado FALHA — com a mensagem se
+# contradizendo, "FALHOU (wineboot saiu com 0)".
+esperar_prefixo() {
+  n=0
+  while [ "$n" -lt "${FM_PREFIX_TIMEOUT:-90}" ]; do
+    if prefixo_pronto; then
+      [ "$n" -eq 0 ] || echo "  prefixo assentou em ${n}s"
+      return 0
+    fi
+    [ "$n" -ne 5 ] || echo "  esperando o Wine terminar de montar o prefixo..."
+    sleep 1
+    n=$((n + 1))
+  done
+  return 1
+}
+
 if prefixo_pronto; then
   log "prefixo ja existe: $PREFIX"
 else
@@ -105,14 +126,26 @@ else
   WB_RC=0
   WINEDLLOVERRIDES="${WINEDLLOVERRIDES:-mscoree,mshtml=}" wineboot -u || WB_RC=$?
   wineserver -w 2>/dev/null || true      # espera o prefixo assentar
-  if [ "$WB_RC" -ne 0 ] || ! prefixo_pronto; then
+  if [ "$WB_RC" -ne 0 ] || ! esperar_prefixo; then
     echo >&2
-    echo "mt5-add-account: a criacao do prefixo FALHOU (wineboot saiu com $WB_RC)." >&2
-    if [ "$WB_RC" -ge 128 ]; then
-      echo "  Codigo >=128 = o processo foi MORTO por sinal $((WB_RC - 128))." >&2
-      echo "  Sinal 9 quase sempre e falta de memoria. Confira:" >&2
-      echo "    journalctl -k -n 50 | grep -i -E 'out of memory|killed process'" >&2
-      echo "  Feche o que estiver pesado (navegador, outro MT5) e rode de novo." >&2
+    if [ "$WB_RC" -ne 0 ]; then
+      echo "mt5-add-account: a criacao do prefixo FALHOU (wineboot saiu com $WB_RC)." >&2
+      if [ "$WB_RC" -ge 128 ]; then
+        echo "  Codigo >=128 = o processo foi MORTO por sinal $((WB_RC - 128))." >&2
+        echo "  Sinal 9 quase sempre e falta de memoria. Confira:" >&2
+        echo "    journalctl -k -n 50 | grep -i -E 'out of memory|killed process'" >&2
+        echo "  Feche o que estiver pesado (navegador, outro MT5) e rode de novo." >&2
+      fi
+    else
+      # o wineboot foi bem e mesmo assim faltou peca: dizer O QUE faltou, senao
+      # a mensagem acusa o Wine de um erro que ele nao cometeu
+      echo "mt5-add-account: o wineboot terminou OK, mas o prefixo nao ficou pronto" >&2
+      echo "  em ${FM_PREFIX_TIMEOUT:-90}s. Falta:" >&2
+      [ -f "$PREFIX/system.reg" ] || echo "    $PREFIX/system.reg" >&2
+      [ -d "$PREFIX/drive_c/windows/system32" ] || echo "    $PREFIX/drive_c/windows/system32" >&2
+      echo "  Disco cheio derruba a criacao no meio sem erro nenhum:" >&2
+      echo "    df -h \"$HOME\"" >&2
+      echo "  Maquina lenta? FM_PREFIX_TIMEOUT=300 da mais tempo." >&2
     fi
     echo "  Pra ver o erro cru do Wine:" >&2
     echo "    WINEPREFIX=$PREFIX WINEDEBUG=+err wineboot -u" >&2
