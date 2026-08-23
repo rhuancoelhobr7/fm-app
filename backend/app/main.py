@@ -239,8 +239,16 @@ def _goal_state(ch: dict, request: Request) -> dict:
 
     O desafio manda na conta (`account_id`), não a aba: um desafio da conta B
     tem que continuar certo enquanto a tela mostra a conta A.
+
+    Sem `account_id` o desafio segue a conta ATIVA — que é o que o formulário
+    promete ("— a conta ativa —"). Antes isso caía num `resolve_account(None)`,
+    que devolve a PRIMEIRA conta configurada: com uma conta só dá no mesmo, com
+    duas o desafio da mesa era avaliado contra o histórico da outra conta, sem
+    nada na tela dizendo isso.
     """
-    acc = resolve_account(ch.get("account_id") or None) or _acc_from(request)
+    vinculo = str(ch.get("account_id") or "")
+    amarrada = resolve_account(vinculo) if vinculo else None
+    acc = amarrada or _acc_from(request)
     acc_id = acc.id if acc else "main"
     hist = read_history(acc.trade if acc else None, acc_id)
     account = read_account(acc.trade if acc else None, acc_id)
@@ -255,17 +263,45 @@ def _goal_state(ch: dict, request: Request) -> dict:
     hoje = reports.day_key(time.time(), tz_mesa)
     out = goals.state(ch, dias, account, hoje)
     out["account_id"] = acc_id
+    out["account_label"] = acc.label if acc else acc_id
+    # amarrado a uma conta que sumiu do accounts.json: os números abaixo são
+    # de OUTRA conta, e isso precisa aparecer na tela — número certo de conta
+    # errada tem a mesma cara de número certo
+    out["account_missing"] = vinculo if (vinculo and amarrada is None) else None
+    out["account_bound"] = bool(vinculo)
     out["history_ok"] = bool(hist.get("ok"))
     out["server_utc_offset"] = account.get("server_utc_offset")
     out["reconcile"] = reconcile(hist, (account.get("account") or {}).get("balance"))
     return out
 
 
+def _goals_da_conta(chs: list[dict], acc_id: str, existentes: set[str]) -> list[dict]:
+    """Os desafios que pertencem à conta selecionada. Três casos, todos aparecem:
+
+      - amarrado a ESTA conta (`account_id == acc_id`) — o caso normal quando
+        se opera duas mesas: as regras de uma não são as da outra;
+      - sem conta amarrada — segue a conta ativa (quem só tem uma conta nunca
+        preencheu esse campo, e o app não pode passar a esconder o desafio dele);
+      - amarrado a uma conta que não existe mais (renomeada, removida) — some da
+        conta certa e não apareceria em nenhuma outra, ficando sem tela por onde
+        reamarrar. Aparece em todas, marcado, até alguém consertar.
+    """
+    return [c for c in chs
+            if (c.get("account_id") or "") in ("", acc_id)
+            or (c.get("account_id") or "") not in existentes]
+
+
 @app.get("/api/goals")
 async def api_goals(request: Request):
     _check_token(_token_from(request))
-    chs = goals.load()
-    return {"challenges": chs,
+    acc = _acc_from(request)
+    acc_id = acc.id if acc else "main"
+    existentes = {a.id for a in get_accounts()}
+    chs = _goals_da_conta(goals.load(), acc_id, existentes)
+    return {"account_id": acc_id,
+            "account_label": acc.label if acc else acc_id,
+            "accounts_total": len(existentes),
+            "challenges": chs,
             "states": [_goal_state(c, request) for c in chs if not c.get("archived")]}
 
 

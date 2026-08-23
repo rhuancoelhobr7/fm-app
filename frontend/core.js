@@ -211,6 +211,14 @@ function switchAccount(id) {
      cache de sig dela e refaz o que for próprio (o plano de cesta, o status
      de execução). Antes isso era um `rendered = {}` solto aqui dentro. */
   for (const p of Object.values(PAGES)) if (p.reset) p.reset();
+  /* A aba ABERTA precisa recarregar agora. As páginas que não vivem do WS
+     (Metas, Reports, Diário, Config) só buscam no `enter()`, então o reset
+     acima as deixava com a tela da conta ANTERIOR até você sair da aba e
+     voltar — o seletor dizia Hantec e a tela mostrava a mesa. As páginas ao
+     vivo não têm esse problema (o próximo frame do WS já vem da conta nova),
+     e o `enter()` delas é barato ou inexistente. */
+  const atual = PAGES[activePage];
+  if (atual && atual.enter) atual.enter();
   if (ws) { ws.onclose = null; try { ws.close(); } catch (e) {} }
   connect();
 }

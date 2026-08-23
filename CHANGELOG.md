@@ -5,7 +5,26 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
 
 ## [Não lançado]
 
+### Adicionado
+- **Metas por conta.** A aba mostra os desafios da conta selecionada no topo:
+  duas mesas (a prop na conta de execução, a corretora na outra) são dois
+  desafios com regras diferentes, e antes os dois apareciam juntos em qualquer
+  conta. Desafio sem conta amarrada continua seguindo a conta ativa — quem só
+  tem uma conta nunca preencheu esse campo e não pode perder a tela — e agora
+  se anuncia ("segue a conta ativa") quando há mais de uma. O que fica
+  amarrado a uma conta que sumiu do `accounts.json` **não desaparece**:
+  aparece em todas, marcado, porque senão não haveria tela por onde reamarrar.
+
 ### Corrigido
+- **Desafio sem conta amarrada era avaliado na PRIMEIRA conta configurada**, e
+  não na ativa, que é o que o formulário promete. Com uma conta só dá no
+  mesmo; com duas, o desafio da mesa passava a ser medido pelo histórico da
+  outra conta sem nada na tela dizendo isso.
+- **Trocar de conta com a aba aberta deixava a tela da conta anterior.** As
+  páginas que não vivem do WebSocket (Metas, Reports, Diário, Config) só
+  buscam dados no `enter()`, e a troca de conta só limpava o cache delas: o
+  seletor dizia Hantec e a tela continuava mostrando a mesa, até você sair da
+  aba e voltar. Agora o `switchAccount` re-entra na aba ativa.
 - **Terminal novo morria com "a criacao do prefixo FALHOU (wineboot saiu com
   0)"** — a mensagem se contradizendo sozinha. O `wineboot` volta 0 com a
   criação do prefixo ainda rolando em segundo plano, e o `wineserver -w` que

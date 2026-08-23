@@ -11,9 +11,19 @@
 let mtStates = [];
 let mtChallenges = [];
 let mtPresets = [];
-let mtSel = localStorage.getItem("mt_sel") || "";
+/* Qual desafio está aberto é escolha POR CONTA: com a mesa numa conta e a
+   corretora noutra, o desafio que faz sentido abrir muda junto com o seletor
+   do topo. Lida na hora do uso porque o `accId` só existe depois do boot. */
+const mtSelKey = () => `mt_sel_${accId || "main"}`;
+let mtSel = "";
 let mtLoading = false;
 let mtErr = "";
+let mtConta = "";           /* rótulo da conta a que esta lista pertence */
+/* Quantas contas existem, dito pelo BACKEND e não pelo `accounts` do core: o
+   roteador pode entrar na aba antes de o `initAccounts()` responder, e nesse
+   render `accounts` ainda está vazio — as marcas de vínculo sumiam justamente
+   no primeiro desenho, que é o que se vê. */
+let mtContasTotal = 1;
 let mtForm = null;          /* desafio em edição, ou null quando fechado */
 const MT_TTL_MS = 30000;
 let mtAt = 0;
@@ -32,6 +42,7 @@ const MT_STATUS = {
 /* ---------- busca ---------- */
 async function mtLoad(force = false) {
   if (mtLoading) return;
+  if (!mtSel) mtSel = localStorage.getItem(mtSelKey()) || "";
   if (!force && mtStates.length && Date.now() - mtAt < MT_TTL_MS) return;
   mtLoading = true; mtErr = "";
   mtRender();
@@ -39,6 +50,8 @@ async function mtLoad(force = false) {
     const r = await api("/api/goals");
     mtChallenges = r.challenges || [];
     mtStates = r.states || [];
+    mtConta = r.account_label || "";
+    mtContasTotal = r.accounts_total || 1;
     mtAt = Date.now();
     if (!mtStates.some((s) => s.id === mtSel)) mtSel = (mtStates[0] || {}).id || "";
   } catch (e) {
@@ -59,7 +72,7 @@ async function mtSave(ch) {
     if (!r.ok) throw new Error(r.detail || "erro");
     mtForm = null;
     mtSel = ch.id;
-    localStorage.setItem("mt_sel", mtSel);
+    localStorage.setItem(mtSelKey(), mtSel);
     await mtLoad(true);
   } catch (e) {
     mtErr = "Não deu para salvar.";
@@ -272,10 +285,29 @@ function mtDays(st) {
     </div>`;
 }
 
+/* De qual conta saem os números deste desafio — dito só quando NÃO é o
+   óbvio. Amarrado à conta que está na tela: nada a dizer. Sem amarra com
+   várias contas: ele troca de conta junto com o seletor, o que é ótimo pra
+   quem tem uma conta só e armadilha pra quem tem duas mesas. Amarrado a uma
+   conta que sumiu: os números são de outra conta, e isso é grave. */
+function mtVinculo(s) {
+  if (s.account_missing) {
+    return ` · <span class="mt-c-acc dn" title="amarrado à conta '${s.account_missing}', que não está no accounts.json — os números abaixo são da conta ${s.account_label}">conta sumiu</span>`;
+  }
+  if (!s.account_bound && mtContasTotal > 1) {
+    return ` · <span class="mt-c-acc" title="sem conta amarrada: acompanha a conta escolhida no topo (agora, ${s.account_label})">segue a conta ativa</span>`;
+  }
+  return "";
+}
+
 /* ---------- lista de desafios ---------- */
 function mtList() {
+  /* com várias contas, "nenhum desafio" precisa dizer DE QUAL conta se está
+     falando: a Metas mostra os desafios da conta selecionada no topo, e um
+     desafio da outra mesa não sumiu — está na conta dele */
+  const daConta = mtContasTotal > 1 && mtConta ? ` para <b>${mtConta}</b>` : "";
   if (!mtStates.length) {
-    return `<div class="empty">Nenhum desafio cadastrado.<br>
+    return `<div class="empty">Nenhum desafio cadastrado${daConta}.<br>
       <span class="rp-note">Cadastre a mesa que você opera e o app passa a dizer
       a meta, o teto e o stop de cada dia.</span></div>`;
   }
@@ -288,7 +320,7 @@ function mtList() {
         <b>${s.label}</b>
         <span class="mt-pill ${cl}">${txt}</span>
       </span>
-      <span class="mt-c-sub">${s.firm || "—"} · ${fmt(s.start_balance, 0)}</span>
+      <span class="mt-c-sub">${s.firm || "—"} · ${fmt(s.start_balance, 0)}${mtVinculo(s)}</span>
       <span class="mt-bar"><i class="${cl}" style="width:${pct}%"></i></span>
       <span class="mt-c-foot">
         <em>${s.checks_done}/${s.checks_total} regras</em>
@@ -349,7 +381,9 @@ function mtFormHtml() {
         <input type="date" data-f="start_date" value="${f.start_date}">
         <em>vazio = desde o começo do histórico</em></label>
       <label class="mt-f"><span>Conta MT5</span>
-        <select data-f="account_id"><option value="">— a conta ativa —</option>${contas}</select></label>
+        <select data-f="account_id"><option value="">— a conta ativa —</option>${contas}</select>
+        ${mtContasTotal > 1 ? `<em>com mais de uma conta, amarre: sem amarra o
+          desafio muda de conta junto com o seletor do topo</em>` : ""}</label>
       <label class="mt-f"><span>Objetivo</span>
         <select data-f="goal">
           <option value="payout" ${f.goal === "payout" ? "selected" : ""}>Liberar saque</option>
@@ -443,6 +477,11 @@ function mtRender() {
 
   const st = mtStates.find((s) => s.id === mtSel);
   root.innerHTML = mtList() + (st ? `
+    ${st.account_missing ? `<div class="rp-warn">
+      <b>Este desafio está amarrado à conta <code>${st.account_missing}</code>, que
+      não existe mais</b> (renomeada ou removida do <code>accounts.json</code>).
+      Os números abaixo são da conta <b>${st.account_label}</b>, não dela —
+      abra <em>Editar desafio</em> e escolha a conta certa.</div>` : ""}
     ${st.history_ok ? "" : `<div class="rp-warn dim">Sem histórico de trades ainda —
       só os dias lançados à mão entram na conta. O serviço <b>AccountExport</b>
       precisa estar rodando com a versão que escreve <code>history_state.json</code>.</div>`}
@@ -463,7 +502,7 @@ function mtRender() {
   root.querySelectorAll(".mt-card").forEach((b) => {
     b.onclick = () => {
       mtSel = b.dataset.id;
-      localStorage.setItem("mt_sel", mtSel);
+      localStorage.setItem(mtSelKey(), mtSel);
       mtRender();
     };
   });
@@ -499,7 +538,15 @@ PAGES.metas = {
 
   mount() { $("mt-new").onclick = () => mtNovo(); },
 
-  reset() { mtStates = []; mtAt = 0; },
+  /* Troca de conta: a lista, a seleção e o formulário são todos da conta
+     velha. `mtSel` volta a "" pra ser relido da chave da conta nova, e o
+     formulário aberto fecha — salvar ali gravaria o desafio de uma conta com
+     a tela mostrando outra. Quem recarrega é o `enter()`, que o `core.js`
+     chama de novo na troca. */
+  reset() {
+    mtStates = []; mtChallenges = []; mtAt = 0;
+    mtSel = ""; mtForm = null; mtConta = ""; mtErr = "";
+  },
 
   enter() { mtLoad(); },
 

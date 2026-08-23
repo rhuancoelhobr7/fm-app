@@ -1298,6 +1298,10 @@ tr.met-al-late td { background: var(--met-al-late); }
 .mt-c-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .mt-c-top b { font-size: 13.5px; font-weight: 600; }
 .mt-c-sub { font-size: 11px; color: var(--mut); font-family: var(--mono); }
+/* De qual conta saem os números do desafio — só aparece quando não é o óbvio
+   (sem amarra com várias contas, ou amarrado a conta que sumiu). */
+.mt-c-acc { color: var(--warn); }
+.mt-c-acc.dn { color: var(--dn); }
 .mt-c-foot { display: flex; gap: 10px; font-size: 11px; color: var(--dim); font-family: var(--mono); }
 .mt-c-foot em { font-style: normal; }
 .mt-bar { display: block; height: 6px; border-radius: 3px; background: var(--ctrl); overflow: hidden; }
