@@ -8,7 +8,14 @@
 #   --role data   so os indicadores (css/ifm/atr) — o broker com mais historico
 #   --role trade  so a conta e as ordens (AccountExport + OrderBridge)
 #
+# Metade de conta nao vai sozinha pro app. Se o OUTRO papel ja existe, diga de
+# onde ele vem e a conta ja nasce pronta pra selecionar no seletor do topo:
+#
+#   --data-from <id|caminho>   (com --role trade) de onde vem css/ifm/atr
+#   --trade-from <id|caminho>  (com --role data)  onde vao a conta e as ordens
+#
 #   deploy/mt5-add-account.sh brokerB "Broker B - 7788990"
+#   deploy/mt5-add-account.sh corretora "Corretora X" --role trade --data-from main
 #   deploy/mt5-add-account.sh dados "Broker A (dados)"     --role data
 #   deploy/mt5-add-account.sh exec  "Broker B (execucao)"  --role trade
 #   python3 deploy/add_account.py conta1 "Minha conta" --data-dir dados --trade-dir exec
@@ -19,8 +26,9 @@
 #      instalador: aceite o caminho padrao C:\Program Files\MetaTrader 5
 #   3. copia do repo so os .mq5/.mqh que o PAPEL precisa
 #   4. compila (MetaEditor, um por vez — dois juntos colidem)
-#   5. com --role both, acrescenta a conta no backend/accounts.json; com data/
-#      trade so imprime o comando de ligar os dois (a conta e o par deles)
+#   5. acrescenta a conta no backend/accounts.json — com --role both, ou com
+#      data/trade quando o --*-from disser onde esta a outra metade; sem ele,
+#      so imprime o comando de ligar os dois (a conta e o par deles)
 #   6. deixa o terminal subindo sozinho (autostart do desktop ou systemd)
 #
 # O que continua na sua mao (e GUI, nao tem como automatizar direito):
@@ -36,22 +44,32 @@
 set -euo pipefail
 
 ROLE=both
+DATA_FROM=""
+TRADE_FROM=""
 ARGS=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --role) ROLE="${2:-}"; shift 2;;
     --role=*) ROLE="${1#*=}"; shift;;
+    --data-from) DATA_FROM="${2:-}"; shift 2;;
+    --data-from=*) DATA_FROM="${1#*=}"; shift;;
+    --trade-from) TRADE_FROM="${2:-}"; shift 2;;
+    --trade-from=*) TRADE_FROM="${1#*=}"; shift;;
     # opcao desconhecida morre aqui: engolida em silencio, ela viraria
     # <id>/<label> e o script faria a coisa errada sem avisar
-    -*) echo "opcao desconhecida: $1 (esta versao conhece --role)" >&2; exit 1;;
+    -*) echo "opcao desconhecida: $1 (esta versao conhece --role, --data-from, --trade-from)" >&2; exit 1;;
     *) ARGS+=("$1"); shift;;
   esac
 done
 case "$ROLE" in both|data|trade) ;; *) echo "--role deve ser both, data ou trade" >&2; exit 1;; esac
+# cada --*-from completa o papel que ESTE terminal nao faz; no papel errado
+# ele apontaria a conta pro terminal que acabamos de montar (silenciosamente)
+[ -z "$DATA_FROM" ]  || [ "$ROLE" = trade ] || { echo "--data-from so faz sentido com --role trade (este terminal faria os dados)" >&2; exit 1; }
+[ -z "$TRADE_FROM" ] || [ "$ROLE" = data ]  || { echo "--trade-from so faz sentido com --role data (este terminal faria as ordens)" >&2; exit 1; }
 set -- "${ARGS[@]:-}"
 
 ID="${1:-}"
-[ -n "$ID" ] || { sed -n '3,16p' "$0"; exit 1; }
+[ -n "$ID" ] || { sed -n '3,21p' "$0"; exit 1; }
 case "$ID" in *[!a-zA-Z0-9_-]*) echo "id invalido: use so letras/numeros/-/_" >&2; exit 1;; esac
 LABEL="${2:-Conta $ID}"
 
@@ -175,14 +193,34 @@ fi
 
 # ---- 5. accounts.json ----------------------------------------------------
 # So o terminal "both" e uma conta do app sozinho. Os papeis data/trade sao
-# METADE de uma conta: quem registra e o add_account.py ligando os dois.
+# METADE de uma conta: ou o --*-from diz de onde vem a outra metade, ou quem
+# registra e o add_account.py depois, ligando os dois.
 ACC_RC=0
+REGISTRADA=""
+# o app_state so nasce quando o terminal exporta pela 1a vez; criar agora faz
+# o add_account.py aceitar o caminho (ele confere se a pasta existe) e o
+# backend ler "sem dados" em vez de derrubar a conta inteira
+mkdir -p "$FILES_DIR"
 if [ "$ROLE" = both ]; then
   log "registrando a conta no backend/accounts.json"
   python3 "$REPO/deploy/add_account.py" "$ID" "$LABEL" "$FILES_DIR" || ACC_RC=$?
+  REGISTRADA="um terminal pros dois papeis"
+elif [ -n "$DATA_FROM" ]; then
+  log "registrando a conta (dados de '$DATA_FROM', ordens neste terminal)"
+  python3 "$REPO/deploy/add_account.py" "$ID" "$LABEL" \
+      --data-dir "$DATA_FROM" --trade-dir "$FILES_DIR" || ACC_RC=$?
+  REGISTRADA="dados de '$DATA_FROM', conta e ordens aqui"
+elif [ -n "$TRADE_FROM" ]; then
+  log "registrando a conta (dados neste terminal, ordens em '$TRADE_FROM')"
+  python3 "$REPO/deploy/add_account.py" "$ID" "$LABEL" \
+      --data-dir "$FILES_DIR" --trade-dir "$TRADE_FROM" || ACC_RC=$?
+  REGISTRADA="dados aqui, conta e ordens em '$TRADE_FROM'"
 else
   log "papel '$ROLE': nada gravado no accounts.json ainda (falta o par)"
 fi
+# gravacao que falhou nao e conta registrada: sem isto o rodape mandaria
+# procurar no seletor uma conta que o add_account.py recusou (id repetido)
+[ "$ACC_RC" = 0 ] || REGISTRADA=""
 
 # ---- 6. autostart --------------------------------------------------------
 MODE="${FM_AUTOSTART:-}"
@@ -223,12 +261,19 @@ EOF
 esac
 
 if [ "$ACC_RC" != "0" ]; then
+  if [ -n "$DATA_FROM" ]; then
+    RETRY="--data-dir \"$DATA_FROM\" --trade-dir \"$FILES_DIR\""
+  elif [ -n "$TRADE_FROM" ]; then
+    RETRY="--data-dir \"$FILES_DIR\" --trade-dir \"$TRADE_FROM\""
+  else
+    RETRY="\"$FILES_DIR\""
+  fi
   cat <<EOF
 
 == ATENCAO: a conta NAO entrou no accounts.json (codigo $ACC_RC)
    nada foi sobrescrito. Veja a mensagem acima; pra atualizar uma conta que ja
    existe (preservando os demais campos):
-     python3 $REPO/deploy/add_account.py "$ID" "$LABEL" "$FILES_DIR" --force
+     python3 $REPO/deploy/add_account.py "$ID" "$LABEL" $RETRY --force
 EOF
 fi
 
@@ -256,14 +301,30 @@ cat <<EOF
   exportando pra: $FILES_DIR
 EOF
 
-if [ "$ROLE" != both ]; then
+if [ -n "$REGISTRADA" ]; then
+  echo "  no app, a conta \"$LABEL\" aparece no seletor do topo ($REGISTRADA)"
+  if [ "$ROLE" = trade ]; then
+    cat <<EOF
+
+  Antes da 1a ordem de verdade: EXEC_ENABLED=1 no backend/.env (com 0 o app so
+  faz dry-run), kill switch desligado no app, e confira no Config que a conta
+  aparece conectada e com o login desta corretora.
+EOF
+  fi
+elif [ -n "$DATA_FROM$TRADE_FROM" ]; then
+  # o par ja foi dito; o que faltou foi a gravacao (veja o ATENCAO acima) —
+  # repetir aqui "prepare os dois terminais" so confundiria
+  echo "  o terminal esta pronto, mas a conta NAO entrou no accounts.json:"
+  echo "  rode o comando do ATENCAO acima e reinicie o backend."
+else
   cat <<EOF
   ATENCAO: papel '$ROLE' e METADE de uma conta. Depois de preparar os DOIS
   terminais, ligue-os numa conta so (os ids sao os que voce usou aqui):
 
     python3 $REPO/deploy/add_account.py conta1 "Minha conta" \\
         --data-dir <id-do-terminal-de-dados> --trade-dir <id-do-terminal-de-execucao>
+
+  (ou, se o outro papel JA existe, refaca com --data-from/--trade-from e a
+   conta ja nasce registrada)
 EOF
-else
-  echo "  no app, a conta \"$LABEL\" aparece no seletor do topo"
 fi

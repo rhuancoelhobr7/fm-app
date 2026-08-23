@@ -133,3 +133,59 @@ def test_discover_aceita_prefixo_fora_do_home(tmp_path):
     home = tmp_path / "home"; home.mkdir()
     achados = add_account.discover(home, [str(fora)])
     assert [a["id"] for a in achados] == ["mt5-prod"] and achados[0]["login"] == 42
+
+
+# ---- somar um terminal ao que JA existe (papeis separados) ----
+
+def test_resolve_dir_aceita_o_id_de_uma_conta_registrada(tmp_path, arquivo):
+    """"--data-dir main" = "os dados continuam vindo de onde a `main` lê".
+
+    Sem isso o id só valia se o prefixo Wine estivesse no lugar padrão — numa
+    VPS (ou com o prefixo em outro disco) o --discover não acha e a conta
+    nasceria sem terminal de dados.
+    """
+    home = tmp_path / "home"; home.mkdir()          # nenhum prefixo Wine aqui
+    achado = add_account.resolve_dir("main", home, "data", arquivo)
+    assert achado == "/a/app_state"
+
+
+def test_resolve_dir_devolve_a_pasta_do_PAPEL_pedido(tmp_path):
+    """Conta já dividida: o mesmo id aponta pra duas pastas diferentes."""
+    f = tmp_path / "accounts.json"
+    f.write_text(json.dumps([{"id": "c1", "label": "C1", "data_dir": "/d/app_state",
+                              "trade_dir": "/t/app_state"}]), encoding="utf-8")
+    home = tmp_path / "home"; home.mkdir()
+    assert add_account.resolve_dir("c1", home, "data", f) == "/d/app_state"
+    assert add_account.resolve_dir("c1", home, "trade", f) == "/t/app_state"
+
+
+def test_resolve_dir_id_desconhecido_continua_None(tmp_path, arquivo):
+    home = tmp_path / "home"; home.mkdir()
+    assert add_account.resolve_dir("nao-existe", home, "data", arquivo) is None
+
+
+def test_conta_nova_reaproveita_o_terminal_de_dados_que_ja_existe(tmp_path, arquivo):
+    """O caso real: terminal novo só p/ executar, dados vindos do que já roda."""
+    corretora = tmp_path / "wine-corretora" / "MQL5" / "Files" / "app_state"
+    corretora.mkdir(parents=True)
+    rc = add_account.main(["corretora", "Corretora X", "--data-dir", "main",
+                           "--trade-dir", str(corretora), "--home", str(tmp_path / "vazio"),
+                           "--file", str(arquivo)])
+    assert rc == 0
+    accs = json.loads(arquivo.read_text(encoding="utf-8"))
+    assert [a["id"] for a in accs] == ["main", "corretora"]
+    nova = accs[1]
+    assert nova["data_dir"] == "/a/app_state"        # o terminal que já roda
+    assert nova["trade_dir"] == str(corretora)       # o da corretora
+    assert "files_dir" not in nova                   # senão viraria fallback mudo
+    # e o backend lê isso como conta dividida
+    from app.config import Account
+    a = Account(**nova)
+    assert (a.data, a.trade, a.split) == ("/a/app_state", str(corretora), True)
+
+
+def test_recusa_apontar_os_dois_papeis_pro_mesmo_terminal(tmp_path, arquivo):
+    d = tmp_path / "app_state"; d.mkdir()
+    rc = add_account.main(["x", "X", "--data-dir", str(d), "--trade-dir", str(d),
+                           "--file", str(arquivo)])
+    assert rc == 1 and "x" not in [a["id"] for a in json.loads(arquivo.read_text())]

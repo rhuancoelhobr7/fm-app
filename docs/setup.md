@@ -168,9 +168,40 @@ Terminal que aparece sem conta é sinal de que falta anexar os `_EXP`/o serviço
 Contas que já estão no `accounts.json` não são tocadas (só com `--force`).
 Depois: `systemctl --user restart fm-app`.
 
+### Só a corretora de execução, aproveitando o terminal que já roda
+
+É o caso mais comum: o MT5 de hoje continua entregando os indicadores, e a
+conta da corretora entra **só pra executar ordem**. Um comando:
+
+```bash
+deploy/mt5-add-account.sh corretora "Corretora X" --role trade --data-from main
+```
+
+O `--data-from` diz de onde vem a outra metade da conta (`css/ifm/atr`) — aqui,
+do que a conta `main` já lê. Ele aceita o **id de uma conta do
+`accounts.json`**, o id de um terminal do `--discover`, o prefixo Wine ou a
+pasta `app_state` direto. Com isso a conta **já entra registrada** e aparece no
+seletor do topo do app assim que o backend reiniciar
+(`systemctl --user restart fm-app`) — sem o terceiro comando da seção seguinte.
+
+Sobra a GUI de sempre nesse terminal novo: logar na corretora marcando *salvar
+senha*, iniciar o serviço `AccountExport` e arrastar o EA `OrderBridge` pra um
+gráfico com **Algo Trading ligado**. Indicador nenhum é anexado aqui — ele não
+os recebeu.
+
+Antes da primeira ordem de verdade: `EXEC_ENABLED=1` no `backend/.env` (com `0`
+o app só faz *dry-run*, que é o padrão de propósito), kill switch desligado, e
+uma conferida no **Config**: a conta tem que aparecer conectada e com o login
+**desta** corretora. O contrário — dados na corretora nova, ordens no terminal
+antigo — é `--role data --trade-from <id>`.
+
+> O alvo do modo *Orçamento* é calculado pelo EA **no terminal de execução**;
+> se o histórico da corretora for bem diferente do broker dos indicadores, o
+> painel ATR e a ordem não vão bater. É o porém do começo desta seção.
+
 ### Papéis separados: dados num terminal, ordens no outro
 
-Três comandos, do zero:
+Os dois terminais novos, do zero — três comandos:
 
 ```bash
 deploy/mt5-add-account.sh dados "Broker A (dados)"     --role data
@@ -188,8 +219,10 @@ O `--role` muda **o que é copiado e o que você anexa** em cada terminal:
 
 Um terminal `data` ou `trade` sozinho é **metade** de uma conta — por isso eles
 não entram no `accounts.json` na hora; quem cria a conta é o terceiro comando,
-ligando os dois. O `--data-dir`/`--trade-dir` aceitam o **id** do terminal (o
-que você usou no `--role`), o caminho do prefixo Wine, ou a pasta `app_state`
+ligando os dois (ou o `--data-from`/`--trade-from` da seção acima, quando a
+outra metade já existe). O `--data-dir`/`--trade-dir` aceitam o **id** do
+terminal (o que você usou no `--role`), o **id de uma conta já registrada** (a
+pasta do papel pedido), o caminho do prefixo Wine, ou a pasta `app_state`
 direto. Os dois andam juntos: passar só um é erro, senão a conta ficaria sem
 um dos papéis.
 

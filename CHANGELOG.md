@@ -43,6 +43,20 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
   que é justamente o que faz o defeito passar despercebido.
 
 ### Adicionado
+- **Somar a corretora de execução virou um comando só.** O terminal que já roda
+  continua entregando os indicadores e a conta da corretora entra só pra
+  executar ordem: `deploy/mt5-add-account.sh corretora "Corretora X" --role
+  trade --data-from main` monta o terminal E registra a conta, que já aparece
+  no seletor do topo depois do `restart fm-app`. Antes o `--role trade` era
+  metade de conta e não gravava nada: sobrava rodar o `add_account.py` na mão,
+  com dois ids na cabeça (o do terminal e o da conta). O espelho é
+  `--role data --trade-from <id>`; passar o `--*-from` no papel errado é erro,
+  porque apontaria a conta pro terminal que o script acabou de montar.
+- **`--data-dir`/`--trade-dir` aceitam o id de uma conta que já está no
+  `accounts.json`**, resolvendo a pasta do PAPEL pedido (`data_dir`/`trade_dir`,
+  ou o `files_dir` de quem faz os dois). Só o `--discover` resolvia id, e ele
+  enxerga apenas prefixo Wine no lugar padrão — numa VPS, ou com o prefixo em
+  outro disco, "os dados continuam vindo da `main`" não tinha como ser dito.
 - **A nota do pior trade agora diz QUAL foi**: par, dia e a repartição bruto +
   custo ("pior trade -414,23 (EURJPY 19/08, bruto -380,00 + custo -34,23)").
   O líquido de um trade não é o número da coluna de lucro do MT5 — comissão,

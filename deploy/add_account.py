@@ -13,8 +13,11 @@ Saída: 0 gravou | 1 erro | 2 id já existe (sem --force)
 Uma conta do app pode ler os indicadores de UM terminal e mandar as ordens
 pra OUTRO (`--data-dir`/`--trade-dir`): dados do broker com mais histórico,
 ordens na corretora onde o dinheiro está. Os dois aceitam o caminho da pasta
-`app_state`, o caminho do prefixo Wine, ou o id de um terminal que o
-`--discover` achou.
+`app_state`, o caminho do prefixo Wine, o id de uma conta que já está no
+accounts.json (a pasta do papel pedido), ou o id de um terminal que o
+`--discover` achou. Somar só a corretora de execução ao que já existe é:
+
+    add_account.py corretora "Corretora X" --data-dir main --trade-dir <novo>
 
 `--discover` varre os prefixos Wine da máquina (`~/.wine*`, mais os que você
 passar) atrás de terminais MT5 já instalados e mostra o que achou — inclusive
@@ -158,13 +161,37 @@ def discover(home: Path | None = None, extras: list[str] | None = None) -> list[
     return out
 
 
-def resolve_dir(valor: str, home: Path | None = None) -> str | None:
-    """Caminho do app_state a partir de: pasta, prefixo Wine, ou id do --discover."""
+def dir_do_papel(acc: dict, papel: str) -> str:
+    """Pasta de um PAPEL numa entrada do accounts.json (espelha config.Account)."""
+    if papel == "data":
+        return str(acc.get("data_dir") or acc.get("files_dir") or "")
+    return str(acc.get("trade_dir") or acc.get("files_dir") or "")
+
+
+def resolve_dir(valor: str, home: Path | None = None, papel: str = "data",
+                arquivo: Path | None = None) -> str | None:
+    """Caminho do app_state a partir de: pasta, prefixo Wine, id de conta JÁ
+    registrada no accounts.json, ou id de terminal do --discover.
+
+    O id de conta registrada vem antes do --discover de propósito: somar um
+    terminal de execução ao que já existe é dizer "os dados continuam vindo da
+    conta `main`", e quem sabe onde `main` lê é o accounts.json — o --discover
+    só enxerga prefixo Wine no lugar padrão (numa VPS, ou com o prefixo em
+    outro disco, ele não acha e a conta nasceria sem o terminal de dados).
+    `papel` decide de qual das duas pastas dela estamos falando.
+    """
     p = Path(valor).expanduser()
     if (p / MT5_REL).is_dir():          # passaram o prefixo Wine
         return str(p / APP_STATE_REL)
     if p.is_dir():                      # passaram a pasta app_state direto
         return str(p)
+    try:                                # passaram o id de uma conta do app
+        for a in load(arquivo or DEFAULT_FILE):
+            achado = dir_do_papel(a, papel)
+            if a.get("id") == valor and achado:
+                return achado
+    except (OSError, json.JSONDecodeError, ValueError):
+        pass                            # arquivo ruim: quem reclama é o main()
     for f in discover(home):            # passaram o id de um terminal descoberto
         if f["id"] == valor:
             return f["files_dir"]
@@ -252,10 +279,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.data_dir:
         dirs = {}
         for chave, valor in (("data_dir", args.data_dir), ("trade_dir", args.trade_dir)):
-            achado = resolve_dir(valor, args.home)
+            papel = "data" if chave == "data_dir" else "trade"
+            achado = resolve_dir(valor, args.home, papel, args.file)
             if achado is None:
                 print(f"add_account: não achei o terminal '{valor}' — passe o caminho da pasta "
-                      "app_state, o prefixo Wine, ou um id do --discover", file=sys.stderr)
+                      "app_state, o prefixo Wine, o id de uma conta do accounts.json, "
+                      "ou um id do --discover", file=sys.stderr)
                 return 1
             dirs[chave] = achado
         if dirs["data_dir"] == dirs["trade_dir"]:
