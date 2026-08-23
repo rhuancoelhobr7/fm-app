@@ -210,7 +210,7 @@ def by_day(trades: list[dict[str, Any]], loose: list[dict[str, Any]],
         return dias.setdefault(k, {"date": k, "trades": 0, "wins": 0, "losses": 0,
                                    "gross": 0.0, "cost": 0.0, "loose": 0.0,
                                    "net": 0.0, "best": None, "worst": None,
-                                   "dur": [], "symbols": set()})
+                                   "worst_t": None, "dur": [], "symbols": set()})
 
     for t in trades:
         if t.get("open"):
@@ -225,7 +225,16 @@ def by_day(trades: list[dict[str, Any]], loose: list[dict[str, Any]],
         elif t["net"] < 0:
             d["losses"] += 1
         d["best"] = t["net"] if d["best"] is None else max(d["best"], t["net"])
-        d["worst"] = t["net"] if d["worst"] is None else min(d["worst"], t["net"])
+        # o pior trade do dia leva junto QUEM ele é. Um número solto ("pior
+        # trade -414,23") não dá para conferir, e o líquido de um trade nunca
+        # é o que o MT5 mostra na coluna de lucro: comissão e swap já entraram.
+        # Sem o par e a repartição bruto/custo, um número certo é
+        # indistinguível de um bug — e a dúvida cai sobre a régua da mesa.
+        if d["worst"] is None or t["net"] < d["worst"]:
+            d["worst"] = t["net"]
+            d["worst_t"] = {"symbol": t.get("symbol") or "",
+                            "gross": t["gross"], "cost": t["cost"],
+                            "net": round(t["net"], 2), "time": _t_ref(t)}
         if t.get("duration_s"):
             d["dur"].append(t["duration_s"])
         if t.get("symbol"):
@@ -249,6 +258,7 @@ def by_day(trades: list[dict[str, Any]], loose: list[dict[str, Any]],
                       "loose": round(d["loose"], 2), "net": round(d["net"], 2),
                       "best": None if d["best"] is None else round(d["best"], 2),
                       "worst": None if d["worst"] is None else round(d["worst"], 2),
+                      "worst_t": d["worst_t"],
                       "cum": round(acc, 2),
                       "dur_avg": round(sum(dur) / len(dur)) if dur else None,
                       "symbols": len(d["symbols"]),

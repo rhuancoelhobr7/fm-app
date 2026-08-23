@@ -801,3 +801,46 @@ def test_dia_sem_trade_antes_do_inicio_nao_vira_aviso():
     dias = [{"date": "2026-08-17", "net": 0.0, "trades": 0},
             {"date": "2026-08-18", "net": 90.0, "trades": 3}]
     assert goals.state(ch, dias)["excluded_before"] is None
+
+
+def test_nota_do_pior_trade_diz_qual_foi_e_reparte_bruto_e_custo():
+    """Um valor solto não dá para conferir.
+
+    O líquido de um trade NÃO é o número da coluna de lucro do MT5 — comissão,
+    swap e taxa já entraram (regra 6). Então procurar "-414,23" na plataforma e
+    não achar é o esperado, e sem a repartição isso é indistinguível de bug.
+    """
+    ch = {"id": "x", "start_balance": 50000, "rules": {"max_trade_loss_pct": 2}}
+    st = goals.evaluate(ch, [{
+        "date": "2026-08-19", "net": -300.0, "trades": 7, "worst": -414.23,
+        "worst_t": {"symbol": "EURJPY", "gross": -380.0, "cost": -34.23,
+                    "net": -414.23, "time": 1786968000},
+    }])
+    nota = _check(st, "max_trade_loss")["note"]
+    assert "414,23" in nota
+    assert "EURJPY" in nota and "19/08" in nota
+    assert "bruto -380,00" in nota and "custo -34,23" in nota
+
+
+def test_pior_trade_sem_identidade_ainda_tem_nota():
+    """Dia lançado à mão não tem trade nenhum — a nota não pode quebrar."""
+    ch = {"id": "x", "start_balance": 50000, "rules": {"max_trade_loss_pct": 2}}
+    st = goals.evaluate(ch, [{"date": "2026-08-19", "net": -300.0,
+                              "trades": 3, "worst": -120.0}])
+    assert _check(st, "max_trade_loss")["note"] == "pior trade -120,00"
+
+
+def test_consistencia_diz_de_qual_total_o_melhor_dia_passa_a_caber():
+    """A regra só fecha no fim: no começo ela SEMPRE aparece estourada (o
+    primeiro dia bom é 100% do total). O que resolve é o acumulado crescer, e
+    a nota tem que dizer a partir de quanto."""
+    ch = {"id": "x", "start_balance": 50000,
+          "rules": {"consistency_max_day_pct": 20}}
+    st = goals.evaluate(ch, dias(311.64, 200.0, 311.80, ini="2026-08-17"))
+    c = _check(st, "consistency")
+    assert c["ok"] is False
+    # melhor dia 311,80 -> cabe quando o total chegar a 311,80 / 0,20 = 1.559,00
+    assert "311,80" in c["note"] and "1.559,00" in c["note"]
+    # o miolo do anel é desenhado com `current` (o % da regra), não com o
+    # consumo: a tela mostra 37,8%, não 189%
+    assert c["unit"] == "pct" and c["current"] == round(311.80 / 823.44 * 100, 1)

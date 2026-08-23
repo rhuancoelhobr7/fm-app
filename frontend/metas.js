@@ -136,11 +136,18 @@ function mtGauge(c) {
     : c.slots
       /* contagem: fatias contáveis, não um arco de 40% */
       ? ringSegments(Math.round(c.frac * c.slots), c.slots, tone)
-      /* o ARCO usa a fração com teto (não dá pra desenhar mais que a volta
-         inteira); o NÚMERO usa a sem teto, senão uma regra estourada em 189%
-         do limite aparece como "100%" bem em cima de um valor que diz
-         "37,8% de 20,0%" — e o anel, que devia gritar, subestima a quebra. */
-      : ringArc(c.frac, tone, ringPct((c.frac_raw ?? c.frac) * 100));
+      /* O ARCO sempre usa a fração com teto — não dá pra desenhar mais que a
+         volta inteira, e é ele que grita quando a regra estoura.
+         O NÚMERO do miolo é o da PRÓPRIA regra:
+         - regra medida em % (consistência): o percentual dela, 37,8% — o
+           mesmo que a linha de baixo escreve. Mostrar ali o consumo do limite
+           (189%) era percentual de percentual, e lia como contradição em cima
+           de um valor dizendo "37,8% de 20,0%";
+         - regra em dinheiro: o consumo do limite sem teto (414,23 de 1.000 =
+           41%), que é a única leitura natural — e sem teto porque uma trava
+           estourada em 189% escrita como "100%" subestima a quebra. */
+      : ringArc(c.frac, tone,
+                ringPct(c.unit === "pct" ? c.current : (c.frac_raw ?? c.frac) * 100));
 
   /* "X de Y" em todo medidor: o rótulo já diz se Y é alvo ou teto
      ("Alvo de lucro (8%)" vs "Perda máx. do dia (4%)"), então repetir a
