@@ -6,6 +6,20 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
 ## [Não lançado]
 
 ### Adicionado
+- **Meta de lucro por calendário, para a conta de corretora** (objetivo "Meta
+  de lucro", ao lado dos dois de mesa). Não são regras que reprovam: é um
+  **alvo** (100k) e um **horizonte** (2 meses), e o app divide isso em meta do
+  dia, da semana e do mês, com um calendário de segunda a sexta mostrando cada
+  pregão — o que rendeu, se bateu a cota do dia, e quanto os dias que faltam
+  precisam render. O alvo pode ser lucro acumulado **ou** o saldo que a conta
+  tem que alcançar, e o ritmo pode ser dinheiro fixo por dia **ou** percentual
+  do saldo (composto — é o que faz alvo grande sair de conta pequena).
+  O prazo aparece nas duas leituras, porque uma esconde a outra: **Meta do
+  dia** é o plano (alvo ÷ horizonte) e **Falta por dia** é a realidade (o que
+  sobra ÷ os dias que sobram) — atrasou, a segunda sobe. Período fechado é
+  cobrado pela cota inteira; o que está em curso, só pelo que já passou dele,
+  senão a semana de segunda-feira nasceria reprovada. As travas de perda
+  continuam disponíveis e opcionais: perder demais é ruim na corretora também.
 - **Metas por conta.** A aba mostra os desafios da conta selecionada no topo:
   duas mesas (a prop na conta de execução, a corretora na outra) são dois
   desafios com regras diferentes, e antes os dois apareciam juntos em qualquer

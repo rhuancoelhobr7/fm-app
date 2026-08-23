@@ -91,14 +91,16 @@ async function mtDelete(id) {
 }
 
 /* ---------- faixa "hoje" ---------- */
+const mtCel = (lab, val, cl, sub) => `
+  <div class="mt-cel">
+    <label>${lab}</label>
+    <b class="${cl || ""}">${val}</b>
+    ${sub ? `<span>${sub}</span>` : ""}
+  </div>`;
+
 function mtToday(st) {
   const t = st.targets, to = st.totals;
-  const cel = (lab, val, cl, sub) => `
-    <div class="mt-cel">
-      <label>${lab}</label>
-      <b class="${cl || ""}">${val}</b>
-      ${sub ? `<span>${sub}</span>` : ""}
-    </div>`;
+  const cel = mtCel;
 
   return `<div class="mt-today">
     ${cel("Hoje", signed(to.today), clsPnl(to.today),
@@ -114,6 +116,147 @@ function mtToday(st) {
         t.dd_room_total != null && t.dd_room_total <= 0 ? "dn" : "",
         to.dd_floor == null ? "" : `piso ${fmt(to.dd_floor)}`)}
   </div>`;
+}
+
+/* Plano de lucro utilizável? (desafio de mesa não tem; plano pela metade
+   cai na tela normal, com o aviso do que falta preencher) */
+const mtPlano = (st) => !!(st.plan && st.plan.ok);
+
+/* ---------- plano de lucro (goal="profit") ----------
+   A mesma pergunta em quatro escalas: dia, semana, mês, alvo. Nada aqui
+   reprova nada — a conta é própria; o que existe é ritmo. As DUAS leituras do
+   prazo aparecem lado a lado de propósito: "Meta do dia" é o plano
+   (alvo ÷ horizonte) e "Falta por dia" é a realidade (o que sobra ÷ os dias
+   que sobram). Mostrar só uma esconde metade da conversa. */
+/* Tile de um período (semana/mês). A meta é a cota REAL daquele período no
+   plano — a mesma que a tabela lá embaixo mostra. Usar aqui a média do plano
+   (52/12 semanas) e ali a cota do mês fazia a tela dar dois números para a
+   mesma coisa: 43.333 em cima, 42.000 embaixo. A média só entra quando o
+   período ainda não existe (nenhum dia decorrido). */
+function mtPer(lab, per, padrao) {
+  const alvo = per ? per.target : padrao;
+  const pct = alvo > 0 && per ? ` · ${Math.round((per.net / alvo) * 100)}% da meta` : "";
+  return mtCel(lab, per ? signed(per.net) : "—", per ? clsPnl(per.net) : "",
+               `de ${fmt(alvo, 0)}${pct}${per && per.partial ? " · em curso" : ""}`);
+}
+
+function mtTodayPlano(st) {
+  const p = st.plan, to = st.totals;
+  const dt = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+  /* a projeção pode cair anos à frente (ritmo real baixinho) e "21/04" sem o
+     ano lia como abril que vem — o ano só aparece quando difere do alvo */
+  const dtAno = (iso) => dt(iso) + (iso.slice(0, 4) === p.end.slice(0, 4) ? "" : `/${iso.slice(2, 4)}`);
+  const ritmo = p.pace_mode === "compound"
+    ? `${fmt(p.rate_pct, 2)}% ao dia` : "dinheiro fixo";
+  const per = (v, alvo) => (alvo > 0 ? `${Math.round((v / alvo) * 100)}% da meta` : "");
+
+  return `<div class="mt-today">
+    ${mtCel("Hoje", signed(to.today), clsPnl(to.today),
+        to.floating ? `flutuante ${signed(to.floating)}` : "fechado")}
+    ${mtCel("Meta do dia", fmt(p.day_target), "", ritmo)}
+    ${mtCel("Falta por dia", fmt(p.needed_per_day),
+        p.needed_per_day > p.day_target ? "warn" : "up",
+        `pra chegar em ${dt(p.end)}`)}
+    ${mtPer("Semana", p.week, p.week_target)}
+    ${mtPer("Mês", p.month, p.month_target)}
+    ${mtCel("Ritmo", signed(p.ahead), p.ahead >= 0 ? "up" : "warn",
+        p.ahead >= 0
+          ? `adiantado ${p.ahead_days == null ? "" : `≈${fmt(Math.abs(p.ahead_days), 1)}d`}`
+          : `atrasado ${p.ahead_days == null ? "" : `≈${fmt(Math.abs(p.ahead_days), 1)}d`}`)}
+    ${mtCel("Falta pro alvo", fmt(p.remaining), p.remaining <= 0 ? "up" : "",
+        `de ${fmt(p.target_profit, 0)} · ${p.days_left} dia(s)`)}
+    ${mtCel("Chegada projetada", p.eta_date ? dtAno(p.eta_date) : "—",
+        p.eta_date && p.eta_date > p.end ? "warn" : "up",
+        p.eta_date && p.eta_date > p.end ? `depois do alvo (${dt(p.end)})` : "pelo ritmo real")}
+  </div>`;
+}
+
+/* O calendário: uma célula por pregão do horizonte, agrupada por mês. É a
+   tela que o plano pede — "quanto eu tenho que fazer, e em que dias" só vira
+   concreto quando os dias estão desenhados. Segunda a sexta em 5 colunas: no
+   celular, 7 colunas com dois espaços mortos desperdiçam 28% da largura. */
+function mtCalendario(st) {
+  const p = st.plan;
+  const hoje = new Date();
+  const hojeIso = `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, "0")}-${String(hoje.getDate()).padStart(2, "0")}`;
+  const MES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho",
+               "agosto", "setembro", "outubro", "novembro", "dezembro"];
+
+  const meses = new Map();
+  for (const c of p.calendar) {
+    const k = c.date.slice(0, 7);
+    if (!meses.has(k)) meses.set(k, []);
+    meses.get(k).push(c);
+  }
+
+  const bloco = ([k, dias]) => {
+    const [ano, mes] = k.split("-").map(Number);
+    /* new Date("2026-08-03") é meia-noite UTC e, em UTC−4, cai no dia 2 —
+       o mês inteiro andava uma coluna. Construir por partes é local. */
+    const col = (iso) => {
+      const [a, m, d] = iso.split("-").map(Number);
+      return new Date(a, m - 1, d).getDay();          // 1=segunda … 5=sexta
+    };
+    const vazias = Array(Math.max(0, col(dias[0].date) - 1)).fill(
+      `<i class="mt-cal-d vazio"></i>`).join("");
+    const cels = dias.map((c) => {
+      const cl = c.future ? "fut"
+        : !c.traded ? "vazio-dia"
+        : c.net < 0 ? "dn" : c.ok ? "ok" : "miss";
+      const val = c.future ? fmt(c.target, 0)
+        : !c.traded ? "—" : signed(c.net, 0);
+      return `<i class="mt-cal-d ${cl} ${c.date === hojeIso ? "hoje" : ""}"
+        title="${c.date} · meta ${fmt(c.target)}${c.traded ? ` · líquido ${signed(c.net)}` : ""}">
+        <b>${Number(c.date.slice(8, 10))}</b><span>${val}</span></i>`;
+    }).join("");
+    return `<div class="mt-cal-m">
+      <div class="mt-cal-h">${MES[mes - 1]} ${ano}</div>
+      <div class="mt-cal-g">
+        ${["seg", "ter", "qua", "qui", "sex"].map((d) => `<em class="mt-cal-dow">${d}</em>`).join("")}
+        ${vazias}${cels}
+      </div>
+    </div>`;
+  };
+
+  return `<div class="mt-cal">${[...meses].map(bloco).join("")}</div>
+    <div class="mt-cal-leg">
+      <span><i class="ok"></i> bateu a meta do dia</span>
+      <span><i class="miss"></i> positivo, abaixo da meta</span>
+      <span><i class="dn"></i> negativo</span>
+      <span><i class="fut"></i> ainda por vir (mostra a meta)</span>
+    </div>`;
+}
+
+/* Semanas e meses fechados: a mesma cota da curva do plano, agregada. É onde
+   se vê que "faltou pouco todo dia" vira um mês inteiro atrás. */
+function mtPeriodos(st) {
+  const p = st.plan;
+  const dt = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
+  /* Período em curso é cobrado só pelo que já passou dele — a semana de
+     segunda-feira não nasce reprovada por não ter os cinco dias ainda. A
+     coluna "meta" mostra sempre a cota INTEIRA, que é o que se persegue. */
+  const linha = (nome, x) => `
+    <tr>
+      <td class="nm">${nome}</td>
+      <td class="${clsPnl(x.net)}">${signed(x.net)}</td>
+      <td class="dim">${fmt(x.target, 0)}</td>
+      <td>${x.partial
+        ? `<span class="mt-pill ${x.ok ? "up" : ""}" title="parcial: até hoje a cota é ${fmt(x.target_to_date, 0)}">em curso${x.ok ? " · no ritmo" : ""}</span>`
+        : x.ok ? `<span class="mt-pill up">bateu</span>`
+        : `<span class="mt-pill">${fmt(x.target - x.net, 0)} a menos</span>`}</td>
+    </tr>`;
+  const semanas = (p.weeks || []).slice().reverse()
+    .map((w) => linha(`${dt(w.start)}–${dt(w.end)}`, w)).join("");
+  const meses = (p.months || []).slice().reverse()
+    .map((m) => linha(m.key, m)).join("");
+  const tabela = (titulo, corpo) => !corpo ? "" : `
+    <div class="rp-tbl">
+      <table>
+        <thead><tr><th>${titulo}</th><th>líquido</th><th>meta</th><th></th></tr></thead>
+        <tbody>${corpo}</tbody>
+      </table>
+    </div>`;
+  return tabela("semana", semanas) + tabela("mês", meses);
 }
 
 /* ---------- checklist ---------- */
@@ -312,7 +455,10 @@ function mtList() {
       a meta, o teto e o stop de cada dia.</span></div>`;
   }
   return `<div class="mt-cards">` + mtStates.map((s) => {
-    const [cl, txt] = MT_STATUS[s.status] || ["", s.status];
+    const [cl, txt0] = MT_STATUS[s.status] || ["", s.status];
+    /* "saque liberado" é vocabulário de mesa: na conta própria o que existe é
+       o alvo, e ninguém libera nada */
+    const txt = s.goal === "profit" && s.status === "liberado" ? "alvo batido" : txt0;
     const pct = s.progress == null ? 0 : Math.round(s.progress * 100);
     return `<button type="button" class="mt-card ${s.id === mtSel ? "on" : ""}"
         data-id="${s.id}">
@@ -320,10 +466,12 @@ function mtList() {
         <b>${s.label}</b>
         <span class="mt-pill ${cl}">${txt}</span>
       </span>
-      <span class="mt-c-sub">${s.firm || "—"} · ${fmt(s.start_balance, 0)}${mtVinculo(s)}</span>
+      <span class="mt-c-sub">${mtPlano(s)
+        ? `alvo ${fmt(s.plan.target_profit, 0)} até ${s.plan.end.slice(8, 10)}/${s.plan.end.slice(5, 7)}`
+        : `${s.firm || "—"} · ${fmt(s.start_balance, 0)}`}${mtVinculo(s)}</span>
       <span class="mt-bar"><i class="${cl}" style="width:${pct}%"></i></span>
       <span class="mt-c-foot">
-        <em>${s.checks_done}/${s.checks_total} regras</em>
+        <em>${s.checks_done}/${s.checks_total} ${s.goal === "profit" ? "metas" : "regras"}</em>
         <em class="${clsPnl(s.totals.profit)}">${signed(s.totals.profit)}</em>
         <em>${s.targets.days_left == null ? "—" : `${s.targets.days_left}d`}</em>
       </span>
@@ -343,6 +491,41 @@ const MT_CAMPOS = [
   ["max_trade_loss_pct", "Perda máx. trade %", "por posição; costuma ser quebra dura"],
   ["deadline_days", "Prazo (dias)", "vazio = sem prazo"],
 ];
+
+/* O plano da conta própria. Só aparece no objetivo "Meta de lucro": numa mesa
+   estes campos não querem dizer nada, e formulário longo é formulário que
+   ninguém preenche até o fim. */
+function mtFormPlano(f) {
+  const t = f.target || {};
+  const v = (x) => (x == null || x === "" ? "" : x);
+  const op = (val, atual, txt) => `<option value="${val}" ${val === atual ? "selected" : ""}>${txt}</option>`;
+  return `<h4 class="mt-f-h">Plano de lucro</h4>
+    <div class="mt-grid">
+      <label class="mt-f"><span>Alvo</span>
+        <input type="number" step="any" data-t="amount" value="${v(t.amount)}">
+        <em>o número que você quer alcançar</em></label>
+      <label class="mt-f"><span>O alvo é</span>
+        <select data-t="basis">
+          ${op("profit", t.basis, "lucro acumulado")}
+          ${op("balance", t.basis, "saldo final da conta")}
+        </select>
+        <em>saldo final desconta o que a conta já tem</em></label>
+      <label class="mt-f"><span>Horizonte (meses)</span>
+        <input type="number" step="1" data-t="months" value="${v(t.months)}">
+        <em>o "2 meses no mínimo"; a data-alvo abaixo tem prioridade</em></label>
+      <label class="mt-f"><span>Data-alvo</span>
+        <input type="date" data-t="end_date" value="${v(t.end_date)}">
+        <em>vazia = sai dos meses</em></label>
+      <label class="mt-f"><span>Dias por semana</span>
+        <input type="number" step="1" min="1" max="5" data-t="days_per_week" value="${v(t.days_per_week)}"></label>
+      <label class="mt-f"><span>Ritmo</span>
+        <select data-t="pace_mode">
+          ${op("linear", t.pace_mode, "dinheiro fixo por dia")}
+          ${op("compound", t.pace_mode, "% do saldo (composto)")}
+        </select>
+        <em>composto: a meta cresce junto com a conta</em></label>
+    </div>`;
+}
 
 function mtFormHtml() {
   const f = mtForm;
@@ -385,9 +568,10 @@ function mtFormHtml() {
         ${mtContasTotal > 1 ? `<em>com mais de uma conta, amarre: sem amarra o
           desafio muda de conta junto com o seletor do topo</em>` : ""}</label>
       <label class="mt-f"><span>Objetivo</span>
-        <select data-f="goal">
-          <option value="payout" ${f.goal === "payout" ? "selected" : ""}>Liberar saque</option>
-          <option value="challenge" ${f.goal === "challenge" ? "selected" : ""}>Passar de fase</option>
+        <select data-f="goal" id="mt-goal">
+          <option value="payout" ${f.goal === "payout" ? "selected" : ""}>Liberar saque (mesa)</option>
+          <option value="challenge" ${f.goal === "challenge" ? "selected" : ""}>Passar de fase (mesa)</option>
+          <option value="profit" ${f.goal === "profit" ? "selected" : ""}>Meta de lucro (corretora)</option>
         </select></label>
       <label class="mt-f"><span>Fuso do dia</span>
         <input type="number" step="1" data-f="tz_offset_h" value="${f.tz_offset_h}">
@@ -400,7 +584,9 @@ function mtFormHtml() {
         </select></label>
     </div>
 
-    <h4 class="mt-f-h">Regras da mesa</h4>
+    ${f.goal === "profit" ? mtFormPlano(f) : ""}
+
+    <h4 class="mt-f-h">${f.goal === "profit" ? "Travas (opcionais)" : "Regras da mesa"}</h4>
     <div class="mt-grid">${campos}</div>
 
     <h4 class="mt-f-h">Meu plano</h4>
@@ -433,6 +619,8 @@ function mtNovo() {
        inteiro; quem quiser cortar põe a data. */
     start_date: "", tz_offset_h: 0,
     rules: { drawdown_basis: "static" }, plan: { daily_target: 0, rr: 2 },
+    target: { amount: null, basis: "profit", months: null, end_date: "",
+              days_per_week: 5, pace_mode: "linear" },
     manual_days: [],
   };
   mtPresetsLoad().then(mtRender);
@@ -462,6 +650,13 @@ function mtColeta() {
   document.querySelectorAll("#mt-body [data-p]").forEach((el) => {
     f.plan[el.dataset.p] = el.value === "" ? 0 : parseFloat(el.value);
   });
+  f.target = f.target || {};
+  document.querySelectorAll("#mt-body [data-t]").forEach((el) => {
+    /* vazio vira null (e não 0): "sem horizonte" e "horizonte de 0 meses" são
+       coisas diferentes, e o backend precisa distinguir pra saber o que pedir */
+    f.target[el.dataset.t] = el.type === "number"
+      ? (el.value === "" ? null : parseFloat(el.value)) : el.value;
+  });
   const { _novo, _nota, ...limpo } = f;
   return limpo;
 }
@@ -489,12 +684,22 @@ function mtRender() {
       <b>Os números não fecham com o saldo</b> (diferença de ${signed(st.reconcile.diff)}).
       Tem lançamento que o app não está lendo, então o lucro abaixo está incompleto.
       </div>` : ""}
+    ${st.plan && !st.plan.ok ? `<div class="rp-warn">
+      <b>O plano de lucro está incompleto:</b> ${st.plan.why}.
+      Abra <em>Editar desafio</em> — sem isso não há meta do dia para calcular.
+      </div>` : ""}
     <h3 class="rp-h">Hoje</h3>
-    <div class="rp-block">${mtToday(st)}${mtProjection(st)}</div>
-    <h3 class="rp-h">Regras</h3>
+    <div class="rp-block">${mtPlano(st) ? mtTodayPlano(st) : mtToday(st) + mtProjection(st)}</div>
+    <h3 class="rp-h">${mtPlano(st) ? "Metas" : "Regras"}</h3>
     <div class="rp-block">${mtChecks(st)}</div>
-    <h3 class="rp-h">Dias do desafio</h3>
-    <div class="rp-block">${mtDays(st)}</div>
+    ${mtPlano(st) ? `
+      <h3 class="rp-h">Calendário</h3>
+      <div class="rp-block">${mtCalendario(st)}</div>
+      <h3 class="rp-h">Semanas e meses</h3>
+      <div class="rp-block">${mtPeriodos(st)}</div>`
+    : `
+      <h3 class="rp-h">Dias do desafio</h3>
+      <div class="rp-block">${mtDays(st)}</div>`}
     <div class="mt-acts">
       <button type="button" id="mt-edit" class="ghost">Editar desafio</button>
     </div>` : "");
@@ -512,6 +717,10 @@ function mtRender() {
 
 function mtLigaForm() {
   $("mt-cancel").onclick = () => { mtForm = null; mtRender(); };
+  /* trocar o objetivo mostra/esconde o bloco do plano — sem re-render o
+     usuário escolhe "meta de lucro" e não aparece campo nenhum pra preencher */
+  const g = $("mt-goal");
+  if (g) g.onchange = () => { mtForm = mtColeta(); mtRender(); };
   $("mt-save").onclick = () => mtSave(mtColeta());
   const del = $("mt-del");
   if (del) del.onclick = () => mtDelete(mtForm.id);

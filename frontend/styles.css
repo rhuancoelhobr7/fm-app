@@ -1322,6 +1322,48 @@ tr.met-al-late td { background: var(--met-al-late); }
 .mt-pill.warn { background: var(--tint-warn); color: var(--warn); }
 .mt-pill.dn { background: var(--tint-dn); color: var(--dn); }
 
+/* Calendário do plano de lucro (goal="profit").
+   Cinco colunas, não sete: o mercado é de segunda a sexta e, num celular de
+   430px, duas colunas de fim de semana vazias comeriam 28% da largura. A cor
+   é redundante de propósito — o número do dia está escrito na célula. */
+.mt-cal-m + .mt-cal-m { margin-top: 12px; }
+.mt-cal-h {
+  font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em;
+  color: var(--dim); margin-bottom: 5px;
+}
+.mt-cal-g { display: grid; grid-template-columns: repeat(5, 1fr); gap: 3px; }
+.mt-cal-dow { font-size: 9px; color: var(--mut); text-align: center; font-style: normal; }
+.mt-cal-d {
+  display: block; min-height: 40px; padding: 3px 2px; text-align: center;
+  border: 1px solid var(--tile-brd); border-radius: 8px; background: var(--tile);
+  font-style: normal;
+}
+.mt-cal-d b { display: block; font-size: 9.5px; font-weight: 600; color: var(--mut); }
+.mt-cal-d span { display: block; font-size: 10.5px; font-family: var(--mono); color: var(--text); }
+.mt-cal-d.ok { background: var(--tint-up); border-color: transparent; }
+.mt-cal-d.ok span { color: var(--up); }
+.mt-cal-d.miss { background: var(--tint-warn); border-color: transparent; }
+.mt-cal-d.miss span { color: var(--warn); }
+.mt-cal-d.dn { background: var(--tint-dn); border-color: transparent; }
+.mt-cal-d.dn span { color: var(--dn); }
+/* dia por vir: mostra a META, então some no fundo pra não competir com o
+   resultado real — e o `vazio` (sem célula nenhuma) não desenha nada */
+.mt-cal-d.fut { opacity: .5; }
+.mt-cal-d.fut span { color: var(--mut); }
+.mt-cal-d.vazio-dia span { color: var(--mut); }
+.mt-cal-d.vazio { background: none; border-color: transparent; }
+.mt-cal-d.hoje { outline: 2px solid var(--accent); outline-offset: -1px; }
+.mt-cal-leg {
+  display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px;
+  font-size: 10px; color: var(--dim);
+}
+.mt-cal-leg span { display: inline-flex; align-items: center; gap: 5px; }
+.mt-cal-leg i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.mt-cal-leg i.ok { background: var(--up); }
+.mt-cal-leg i.miss { background: var(--warn); }
+.mt-cal-leg i.dn { background: var(--dn); }
+.mt-cal-leg i.fut { background: var(--ctrl-2); }
+
 /* A faixa "hoje": o que eu olho antes de abrir posição. */
 .mt-today {
   display: grid; gap: 1px; background: var(--line);

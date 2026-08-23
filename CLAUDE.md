@@ -88,6 +88,7 @@ backend/app/day.py                 fase 2: fechados do dia, cestas, equity intra
 backend/app/history.py             histórico: deals -> trades (bruto/custo/líquido) + conferência
 backend/app/reports.py             fase C: KPIs e agregações do período (dia, cesta, par, hora)
 backend/app/goals.py               fase D: motor de regras das mesas (dias que faltam, teto do dia)
+                                   + meta de lucro por calendário (conta própria: alvo, ritmo, semana/mês)
 backend/app/goals_presets.py       presets de mesa (ponto de partida do formulário)
 backend/app/journal.py             fase E: notas por dia/trade + soma por etiqueta
 backend/app/main.py                rotas + WS + static

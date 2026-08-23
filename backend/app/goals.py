@@ -23,6 +23,7 @@ import json
 import math
 import os
 import tempfile
+from calendar import monthrange
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -49,6 +50,24 @@ _RULES_DEFAULT: dict[str, Any] = {
 
 _PLAN_DEFAULT: dict[str, Any] = {"daily_target": 0.0, "rr": 2.0, "max_risk_pct": 1.0}
 
+# ---- meta de lucro por calendário (goal="profit"; a conta de corretora) ----
+# Uma mesa é um jogo de regras; a conta própria é um PLANO: um alvo, um
+# horizonte, e o que isso vira por dia, por semana e por mês. Por isso mora
+# num bloco separado de `rules` — nada aqui reprova nada, só mede ritmo.
+_TARGET_DEFAULT: dict[str, Any] = {
+    "amount": None,           # o alvo (ex.: 100000)
+    "basis": "profit",        # "profit" = lucro acumulado | "balance" = saldo a alcançar
+    "end_date": "",           # data-alvo; vazio = sai de `months`
+    "months": None,           # horizonte em meses ("2 meses no mínimo")
+    "days_per_week": 5,       # dias que eu opero por semana
+    "pace_mode": "linear",    # "linear" = dinheiro/dia | "compound" = %/dia (a conta cresce)
+}
+_BASES = ("profit", "balance")
+_PACES = ("linear", "compound")
+_GOALS = ("payout", "challenge", "profit")
+# semanas de pregão num mês, em média (52/12) — usado só para a meta MENSAL
+_SEMANAS_MES = 52 / 12
+
 
 def normalize(ch: dict[str, Any]) -> dict[str, Any]:
     """Preenche o que faltar e conserta o que veio fora de faixa."""
@@ -57,18 +76,30 @@ def normalize(ch: dict[str, Any]) -> dict[str, Any]:
         "label": str(ch.get("label") or "").strip() or "Desafio",
         "firm": str(ch.get("firm") or "").strip(),
         "account_id": str(ch.get("account_id") or "").strip(),
-        "goal": ch.get("goal") if ch.get("goal") in ("payout", "challenge") else "payout",
+        "goal": ch.get("goal") if ch.get("goal") in _GOALS else "payout",
         "start_balance": float(ch.get("start_balance") or 0.0),
         "start_date": str(ch.get("start_date") or "").strip(),
         # fuso em HORAS onde o dia da mesa corta. 0 = como o MT5 mostra.
         "tz_offset_h": float(ch.get("tz_offset_h") or 0.0),
         "rules": {**_RULES_DEFAULT, **(ch.get("rules") or {})},
         "plan": {**_PLAN_DEFAULT, **(ch.get("plan") or {})},
+        "target": {**_TARGET_DEFAULT, **(ch.get("target") or {})},
         "manual_days": list(ch.get("manual_days") or []),
         "archived": bool(ch.get("archived")),
     }
     if out["rules"].get("drawdown_basis") not in _DD_BASIS:
         out["rules"]["drawdown_basis"] = "static"
+    t = out["target"]
+    if t.get("basis") not in _BASES:
+        t["basis"] = "profit"
+    if t.get("pace_mode") not in _PACES:
+        t["pace_mode"] = "linear"
+    # 1 a 5: o mercado abre de segunda a sexta, e um plano de 6 dias por
+    # semana só faria a meta diária sair menor do que o dia consegue render
+    try:
+        t["days_per_week"] = min(5, max(1, int(t.get("days_per_week") or 5)))
+    except (TypeError, ValueError):
+        t["days_per_week"] = 5
     return out
 
 
@@ -224,6 +255,235 @@ def _ritmo(validos: int, desde: str, ate: date | None = None) -> float | None:
         return None
     # o ritmo não passa de 1 (não dá para ter 2 dias válidos num pregão só)
     return min(1.0, validos / uteis)
+
+
+# ---------------- meta de lucro por calendário (goal="profit") ----------------
+#
+# A conta de corretora não tem mesa cobrando regra: tem um ALVO e um
+# HORIZONTE. Tudo aqui é a mesma pergunta em quatro escalas — quanto por dia,
+# por semana, por mês, e quanto falta pro alvo. Nada reprova nada.
+#
+# Duas leituras de prazo convivem, de propósito:
+#   - o RITMO PLANEJADO: o alvo dividido pelo horizonte (o "2 meses no mínimo");
+#   - o QUE FALTA POR DIA: o que sobra do alvo dividido pelos dias que ainda
+#     restam. Atrasou, ele sobe; adiantou, ele cai. É o número honesto.
+# A primeira é o plano, a segunda é a realidade — mostrar só uma esconde
+# metade da conversa.
+
+
+def _data(txt: str | None) -> date | None:
+    try:
+        return datetime.strptime(str(txt), "%Y-%m-%d").date()
+    except (TypeError, ValueError):
+        return None
+
+
+def _add_meses(d: date, n: int) -> date:
+    """Mesma data `n` meses à frente; 31 num mês curto cai no último dia."""
+    m = d.month - 1 + n
+    ano, mes = d.year + m // 12, m % 12 + 1
+    return date(ano, mes, min(d.day, monthrange(ano, mes)[1]))
+
+
+def _dias_op(uteis: int, dpw: int) -> int:
+    """Pregões -> dias que EU opero (o plano pode ser de 4 dias por semana)."""
+    return max(0, int(round(uteis * min(5, max(1, dpw)) / 5.0)))
+
+
+def _semana_de(d: date) -> tuple[str, date, date]:
+    """(chave ISO, segunda, sexta) da semana da data."""
+    ano, num, dow = d.isocalendar()
+    seg = d - timedelta(days=dow - 1)
+    return f"{ano}-W{num:02d}", seg, seg + timedelta(days=4)
+
+
+def _cota(curva_ate, ini: date, fim: date, hoje: date) -> dict[str, Any]:
+    """A fatia do plano que cai num período — inteira e até hoje.
+
+    As duas são necessárias: a semana FECHADA se cobra pela cota inteira, e a
+    semana em curso, só pelo que já passou dela.
+    """
+    antes = curva_ate(ini - timedelta(days=1))
+    return {"target": round(curva_ate(fim) - antes, 2),
+            "target_to_date": round(curva_ate(min(fim, hoje)) - antes, 2),
+            "partial": fim > hoje}
+
+
+def plano_lucro(ch: dict[str, Any], linhas: list[dict[str, Any]],
+                account: dict[str, Any] | None, hoje: str | None) -> dict[str, Any] | None:
+    """O plano da conta própria: alvo, horizonte e o que isso vira por dia.
+
+    `None` quando o desafio não é de meta de lucro. Quando falta configuração
+    (alvo sem horizonte), devolve `ok: False` com o motivo — sumir da tela
+    seria pior: o usuário preencheu metade e não saberia qual metade.
+    """
+    t = ch["target"]
+    amount = float(t["amount"] or 0.0)
+    sb = float(ch["start_balance"] or 0.0)
+    if amount <= 0:
+        return {"ok": False, "why": "sem alvo: preencha quanto você quer alcançar"}
+
+    # base do alvo: 100k de LUCRO, ou a conta CHEGAR a 100k
+    saldo_alvo = amount if t["basis"] == "balance" else sb + amount
+    alvo = round(amount if t["basis"] == "profit" else max(0.0, amount - sb), 2)
+    if alvo <= 0:
+        return {"ok": False, "why": "o alvo já está abaixo do saldo inicial — "
+                                    "confira a base (lucro ou saldo) e o saldo inicial"}
+
+    dpw = int(t["days_per_week"])
+    composto = t["pace_mode"] == "compound" and sb > 0
+    hoje_d = _data(hoje) or date.today()
+    ini = _data(ch["start_date"]) or (_data(linhas[0]["date"]) if linhas else hoje_d)
+
+    # horizonte: data-alvo, ou meses, ou — sem os dois — a data que a minha
+    # meta por dia implica (o campo "Meta por dia" do plano já existia)
+    meta_manual = float(ch["plan"]["daily_target"] or 0.0)
+    fim, fim_calculado = _data(t["end_date"]), ""
+    if fim is None and t["months"]:
+        try:
+            fim = _add_meses(ini, int(t["months"]))
+            fim_calculado = "meses"
+        except (TypeError, ValueError):
+            fim = None
+    if fim is None and meta_manual > 0:
+        # -1 porque o próprio `ini` já é o primeiro dia do intervalo: sem isso
+        # o horizonte sai com um pregão a mais e a meta do dia nasce menor do
+        # que a que foi pedida (500 virava 497,51)
+        n = max(1, math.ceil(alvo / meta_manual * 5 / dpw))
+        fim = _proximo_dia_util(ini, n - 1)
+        fim_calculado = "ritmo"
+    if fim is None:
+        return {"ok": False, "why": "sem horizonte: preencha os meses, a data-alvo "
+                                    "ou a meta por dia"}
+    if fim < ini:
+        return {"ok": False, "why": f"a data-alvo ({fim.isoformat()}) é anterior ao "
+                                    f"início ({ini.isoformat()})"}
+
+    uteis_total = max(1, _uteis_entre(ini, fim))
+    dias_total = max(1, _dias_op(uteis_total, dpw))
+
+    # a curva planejada é do TEMPO (todo pregão do intervalo), e a meta do dia
+    # é do dia OPERADO — com 5 dias por semana as duas coincidem; com 4, a
+    # meta do dia é maior porque o mesmo alvo cabe em menos dias
+    razao = (saldo_alvo / sb) if composto else 0.0
+
+    def curva(f: float) -> float:
+        """Lucro acumulado que o plano prevê na fração `f` do horizonte."""
+        f = min(1.0, max(0.0, f))
+        return (sb * razao ** f - sb) if composto else alvo * f
+
+    def planejado_ate(d: date) -> float:
+        return curva(_uteis_entre(ini, min(d, fim)) / uteis_total)
+
+    total = round(sum(x["net"] for x in linhas), 2)
+    acc = (account or {}).get("account") or {}
+    saldo = acc.get("balance")
+    saldo = float(saldo) if saldo is not None else sb + total
+
+    r_dia = (razao ** (1.0 / dias_total) - 1.0) if composto else 0.0
+    if composto:
+        meta_dia = saldo * r_dia
+        meta_semana = saldo * ((1 + r_dia) ** dpw - 1)
+        meta_mes = saldo * ((1 + r_dia) ** (dpw * _SEMANAS_MES) - 1)
+    else:
+        meta_dia = alvo / dias_total
+        meta_semana = meta_dia * dpw
+        meta_mes = meta_semana * _SEMANAS_MES
+
+    planejado = round(planejado_ate(hoje_d), 2)
+    adiantado = round(total - planejado, 2)
+    restante = round(max(0.0, alvo - total), 2)
+    # dias em que ainda dá pra operar — HOJE conta: o pregão não acabou
+    restantes = _dias_op(_uteis_entre(max(ini, hoje_d), fim), dpw)
+
+    # o que falta por dia pra chegar na data (a segunda leitura do prazo)
+    if restante <= 0 or restantes <= 0:
+        precisa_dia = 0.0
+    elif composto and saldo > 0:
+        precisa_dia = saldo * ((saldo_alvo / saldo) ** (1.0 / restantes) - 1.0)
+    else:
+        precisa_dia = restante / restantes
+
+    # ---- semanas e meses: a cota de cada período sai da MESMA curva ----
+    por_dia = {x["date"]: x["net"] for x in linhas}
+    semanas: list[dict[str, Any]] = []
+    meses: dict[str, dict[str, Any]] = {}
+    d = ini
+    while d <= min(hoje_d, fim):
+        chave, seg, sex = _semana_de(d)
+        if not semanas or semanas[-1]["key"] != chave:
+            ini_sem, fim_sem = max(ini, seg), min(sex, fim)
+            semanas.append({"key": chave, "start": ini_sem.isoformat(),
+                            "end": fim_sem.isoformat(), "net": 0.0,
+                            **_cota(planejado_ate, ini_sem, fim_sem, hoje_d)})
+        mk = d.strftime("%Y-%m")
+        if mk not in meses:
+            prim = max(ini, date(d.year, d.month, 1))
+            ult = min(fim, date(d.year, d.month, monthrange(d.year, d.month)[1]))
+            meses[mk] = {"key": mk, "net": 0.0,
+                         **_cota(planejado_ate, prim, ult, hoje_d)}
+        net = por_dia.get(d.isoformat())
+        if net:
+            semanas[-1]["net"] = round(semanas[-1]["net"] + net, 2)
+            meses[mk]["net"] = round(meses[mk]["net"] + net, 2)
+        d += timedelta(days=1)
+    # período fechado se cobra pela cota INTEIRA; o que está em curso, só pelo
+    # que já passou — senão a semana de segunda-feira nasce reprovada
+    for x in [*semanas, *meses.values()]:
+        alvo_x = x["target_to_date"] if x["partial"] else x["target"]
+        x["ok"] = x["net"] >= alvo_x - 1e-9
+
+    # ---- calendário: um dia de pregão por célula ----
+    # `target` da célula é a cota daquele dia na curva — com 5 dias por semana
+    # é a meta do dia; com 4, é a fatia do calendário (menor), porque o plano
+    # se espalha pelo tempo e a meta se concentra nos dias operados
+    cal: list[dict[str, Any]] = []
+    d = ini
+    while d <= fim and len(cal) < 400:
+        if d.weekday() < 5:
+            cota = round(planejado_ate(d) - planejado_ate(d - timedelta(days=1)), 2)
+            net = por_dia.get(d.isoformat())
+            cal.append({"date": d.isoformat(), "net": net,
+                        "target": cota, "traded": net is not None,
+                        "ok": net is not None and net >= cota - 1e-9,
+                        "future": d > hoje_d})
+        d += timedelta(days=1)
+
+    # data projetada pelo ritmo REAL (dinheiro por dia de pregão decorrido)
+    uteis_feitos = max(1, _uteis_entre(ini, min(hoje_d, fim)))
+    ritmo_real = total / uteis_feitos
+    eta = None
+    if restante <= 0:
+        eta = hoje_d.isoformat()
+    elif ritmo_real > 0:
+        eta = _proximo_dia_util(hoje_d, min(2000, math.ceil(restante / ritmo_real))).isoformat()
+
+    sem_atual = next((w for w in semanas if w["key"] == _semana_de(hoje_d)[0]), None)
+    mes_atual = meses.get(hoje_d.strftime("%Y-%m"))
+    return {
+        "ok": True, "why": "",
+        "amount": amount, "basis": t["basis"], "target_profit": alvo,
+        "target_balance": round(saldo_alvo, 2),
+        "pace_mode": "compound" if composto else "linear",
+        "days_per_week": dpw,
+        "start": ini.isoformat(), "end": fim.isoformat(), "end_from": fim_calculado,
+        "days_total": dias_total, "days_left": restantes,
+        "day_target": round(meta_dia, 2),
+        "week_target": round(meta_semana, 2),
+        "month_target": round(meta_mes, 2),
+        "rate_pct": round(r_dia * 100, 4) if composto else None,
+        "planned_to_date": planejado,
+        "ahead": adiantado,
+        "ahead_days": round(adiantado / meta_dia, 2) if meta_dia else None,
+        "needed_per_day": round(precisa_dia, 2),
+        "remaining": restante,
+        "profit": total,
+        "pace_real": round(ritmo_real, 2),
+        "eta_date": eta,
+        "week": sem_atual, "month": mes_atual,
+        "weeks": semanas[-12:], "months": list(meses.values())[-12:],
+        "calendar": cal,
+    }
 
 
 # ---------------- avaliação ----------------
@@ -540,6 +800,42 @@ def evaluate(ch: dict[str, Any], dias: list[dict[str, Any]],
         except ValueError:
             pass
 
+    # ---- meta de lucro por calendário (conta própria) ----
+    # Um bloco à parte porque a pergunta é outra: a mesa REPROVA, o plano só
+    # mede ritmo. As travas de perda acima continuam valendo se você as
+    # configurar — perder demais é ruim na corretora também.
+    plano_p = plano_lucro(ch, linhas, account, hoje) if ch["goal"] == "profit" else None
+    if plano_p and not plano_p["ok"]:
+        checks.append(_check("plan_config", "Plano de lucro configurado", False,
+                             None, None, plano_p["why"], tone="warn"))
+    elif plano_p:
+        pl = plano_p
+        falta = pl["remaining"]
+        checks.append(_check(
+            "profit_goal", f"Alvo de {_br(pl['target_profit'])}",
+            falta <= 0, round(total, 2), pl["target_profit"],
+            "alvo batido" if falta <= 0 else f"faltam {_br(falta)}",
+            frac=_frac(total, pl["target_profit"])))
+        # ritmo: onde eu deveria estar HOJE contra onde eu estou
+        no_ritmo = pl["ahead"] >= 0
+        dias_txt = ("" if pl["ahead_days"] is None
+                    else f" (≈{abs(pl['ahead_days']):.1f} dia(s) de meta)")
+        checks.append(_check(
+            "pace", "No ritmo do plano", no_ritmo,
+            round(total, 2), pl["planned_to_date"],
+            (f"adiantado {_br(pl['ahead'])}" if no_ritmo
+             else f"atrasado {_br(-pl['ahead'])}{dias_txt}"),
+            frac=_frac(total, pl["planned_to_date"]),
+            tone=None if no_ritmo else "warn"))
+        # prazo: quanto do horizonte já foi gasto
+        gastos = max(0, pl["days_total"] - pl["days_left"])
+        checks.append(_check(
+            "horizon", f"Prazo (até {pl['end'][8:10]}/{pl['end'][5:7]})",
+            pl["days_left"] > 0 or falta <= 0, gastos, pl["days_total"],
+            (f"{pl['days_left']} dia(s) de operação restantes" if pl["days_left"] > 0
+             else "o horizonte acabou"), "count",
+            frac=_frac(gastos, pl["days_total"]), kind="consumo"))
+
     # ---- metas do dia ----
     # O alvo de lucro é uma régua a mais no "quantos dias faltam": mirar só o
     # lucro mínimo deixaria o desafio de fase sempre dizendo "0 dias".
@@ -566,6 +862,20 @@ def evaluate(ch: dict[str, Any], dias: list[dict[str, Any]],
         eta_uteis = math.ceil(k / ritmo) if ritmo else k
         eta = _proximo_dia_util(date.today(), eta_uteis).isoformat()
 
+    # No plano de lucro quem manda nesses três é o próprio plano: "dias que
+    # faltam" ali é dinheiro que falta ÷ meta do dia, e a data sai do ritmo
+    # real em dinheiro — não da contagem de dias válidos, que nem existe aqui.
+    if plano_p and plano_p["ok"]:
+        meta = plano_p["day_target"] or meta
+        k = (0 if plano_p["remaining"] <= 0
+             else math.ceil(plano_p["remaining"] / meta) if meta else None)
+        eta = plano_p["eta_date"]
+        eta_uteis = k
+        teto = None            # conta própria não tem teto de consistência
+        if meta:
+            cands = [v for v in (meta, folga_hoje) if v is not None and v > 0]
+            stop = -round(min(cands), 2) if cands else None
+
     # ---- status ----
     QUEBRAS = ("max_total_loss", "max_daily_loss", "max_trade_loss")
     violado = any(not c["ok"] for c in checks if c["id"] in QUEBRAS)
@@ -576,8 +886,17 @@ def evaluate(ch: dict[str, Any], dias: list[dict[str, Any]],
         status = "config"
     elif violado:
         status = "violado"
-    elif tudo_ok and (k == 0 or k is None):
+    elif plano_p and plano_p["ok"] and plano_p["remaining"] <= 0:
+        # no plano de lucro "liberado" é o alvo batido — não há mesa liberando
+        # saque nenhum, e esperar as outras regras deixaria o alvo alcançado
+        # aparecendo como "em dia"
         status = "liberado"
+    elif tudo_ok and (k == 0 or k is None) and not plano_p:
+        status = "liberado"
+    elif plano_p and plano_p["ok"] and plano_p["ahead"] < -abs(plano_p["week_target"]):
+        # atraso maior que uma semana inteira de meta: ainda dá, mas o plano
+        # já não é o que está acontecendo
+        status = "atencao"
     elif (folga_hoje is not None and lim_diario and folga_hoje < lim_diario * 0.25) or \
          (folga_total is not None and lim_total and folga_total < lim_total * 0.25):
         status = "atencao"
@@ -588,10 +907,16 @@ def evaluate(ch: dict[str, Any], dias: list[dict[str, Any]],
     # Medir só o lucro daria 100% com o dobro do alvo e três regras falhando —
     # que é exatamente o desafio que ainda não libera saque nenhum.
     # As travas de perda ficam de fora: são restrição, não meta a alcançar.
-    METAS = ("profit_target", "min_total", "min_days", "consistency", "deadline")
+    METAS = ("profit_target", "min_total", "min_days", "consistency", "deadline",
+             "profit_goal", "pace", "horizon")
     metas = [c for c in checks if c["id"] in METAS]
     progresso = round(sum(1 for c in metas if c["ok"]) / len(metas), 4) if metas else None
     alvo_prog = alvo_lucro or min_total or 0.0
+    if plano_p and plano_p["ok"]:
+        # aqui progresso É o dinheiro: não existem "regras cumpridas" a contar,
+        # e a barra do card tem que andar com o alvo
+        alvo_prog = plano_p["target_profit"]
+        progresso = round(min(1.0, max(0.0, total / alvo_prog)), 4) if alvo_prog > 0 else None
     progresso_lucro = round(min(1.0, total / alvo_prog), 4) if alvo_prog > 0 else None
 
     return {
@@ -626,6 +951,7 @@ def evaluate(ch: dict[str, Any], dias: list[dict[str, Any]],
             "dd_room_total": folga_total,
             "min_day": round(min_dia, 2) if min_dia else None,
         },
+        "plan": plano_p,
         "progress": progresso,
         "progress_profit": progresso_lucro,
         "checks_done": sum(1 for c in metas if c["ok"]),
