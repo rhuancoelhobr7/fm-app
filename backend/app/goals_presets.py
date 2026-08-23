@@ -127,6 +127,46 @@ PRESETS: list[dict[str, Any]] = [
         "plan": {"daily_target": 300, "rr": 2, "max_risk_pct": 1},
     },
     {
+        "preset_id": "corretora_meta_lucro",
+        "preset_label": "Corretora — meta de lucro (calendário)",
+        "preset_note": "Conta própria, sem mesa: em vez de regras que reprovam, "
+                       "um ALVO e um HORIZONTE. O app divide isso em meta do "
+                       "dia, da semana e do mês, e mostra as duas leituras do "
+                       "prazo: o ritmo planejado e o que falta por dia pra "
+                       "chegar na data. Base do alvo: 'lucro' soma ao saldo, "
+                       "'saldo' é a conta CHEGAR naquele número. Ritmo "
+                       "'composto' faz a meta crescer junto com a conta — é o "
+                       "que torna alvo grande possível a partir de conta "
+                       "pequena. As travas de perda são opcionais aqui, mas "
+                       "continuam valendo se você preenchê-las.",
+        "label": "Meta de lucro",
+        "firm": "",
+        "goal": "profit",
+        "start_balance": 10000,
+        "tz_offset_h": 0,
+        "target": {
+            "amount": 100000,
+            "basis": "balance",
+            "months": 2,
+            "end_date": "",
+            "days_per_week": 5,
+            "pace_mode": "linear",
+        },
+        "rules": {
+            "profit_target_pct": None,
+            "min_total_profit_pct": None,
+            "min_trading_days": None,
+            "min_day_profit_pct": None,
+            "consistency_max_day_pct": None,
+            "max_daily_loss_pct": None,
+            "max_total_loss_pct": None,
+            "drawdown_basis": "static",
+            "deadline_days": None,
+            "payout_cycle_days": None,
+        },
+        "plan": {"daily_target": 0, "rr": 2, "max_risk_pct": 1},
+    },
+    {
         "preset_id": "vazio",
         "preset_label": "Em branco",
         "preset_note": "Só as travas de perda, para preencher do zero.",
