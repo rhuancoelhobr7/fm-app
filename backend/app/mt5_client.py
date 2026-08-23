@@ -75,6 +75,13 @@ def _mock_account(account_id: str | None = None) -> dict[str, Any]:
 
 # offsets de corretora são múltiplos de 30min na prática (UTC+2, UTC+3…)
 _OFFSET_PASSO = 1800
+# nenhum servidor MT5 mora fora disto (o mais extremo é UTC-7/UTC+3). Serve de
+# seguro contra amostra absurda — ver o congelamento do `ts` abaixo.
+_OFFSET_MAX = 9 * 3600
+
+
+def _passo(v: float) -> int:
+    return int(round(v / _OFFSET_PASSO)) * _OFFSET_PASSO
 
 
 def server_utc_offset(data: dict[str, Any], mtime: float | None) -> int | None:
@@ -84,24 +91,40 @@ def server_utc_offset(data: dict[str, Any], mtime: float | None) -> int | None:
     um servidor UTC+3, tudo que fecha entre 21h e 24h UTC cai no dia seguinte
     do broker — e um dia válido some da conta porque foi partido em dois.
 
-    Duas fontes, nessa ordem:
+    **`ts` (TimeCurrent) é a hora do ÚLTIMO TICK, não o relógio do servidor.**
+    Com o mercado fechado ele CONGELA enquanto o resto do mundo anda, então
+    toda conta feita em cima dele (`ts - ts_gmt`, `ts - mtime`) envelhece junto:
+    num domingo de manhã o erro já passa de 30h. Por isso a ordem é:
 
-    1. `ts_gmt` do exporter (TimeGMT): exato.
-    2. A idade do arquivo. O `account_state.json` é reescrito a cada 1s, então
-       `ts` (hora do servidor na escrita) menos o mtime (hora real na escrita)
-       É o offset. Arredondado ao passo de 30min, o erro de escrita some.
+    1. `ts_srv - ts_gmt` (TimeTradeServer x TimeGMT): os dois saem do relógio
+       do PC, nenhum congela. É o único exato com o mercado fechado.
+    2. `ts - ts_gmt` (exporter antes do ts_srv): exato com o mercado ABERTO.
+    3. A idade do arquivo. O `account_state.json` é reescrito a cada 1s, então
+       `ts` menos o mtime é o offset. Arredondado ao passo de 30min, o erro de
+       escrita some.
 
-    A opção 2 existe para o conserto valer sem recompilar o MQL.
+    As opções 2 e 3 existem para o conserto valer sem recompilar o MQL; as duas
+    passam pelo teto de `_OFFSET_MAX`, que barra o caso escancarado de relógio
+    congelado. Fora da faixa devolve `None` (offset desconhecido) em vez de um
+    número inventado — quem chama já trata `None` como 0.
     """
+    srv, gmt = data.get("ts_srv"), data.get("ts_gmt")
+    if srv and gmt:
+        return _passo(srv - gmt)
+
     ts = data.get("ts")
     if not ts:
         return None
-    gmt = data.get("ts_gmt")
     if gmt:
-        return int(round((ts - gmt) / _OFFSET_PASSO)) * _OFFSET_PASSO
+        return _plausivel(_passo(ts - gmt))
     if mtime is None:
         return None
-    return int(round((ts - mtime) / _OFFSET_PASSO)) * _OFFSET_PASSO
+    return _plausivel(_passo(ts - mtime))
+
+
+def _plausivel(off: int) -> int | None:
+    """Offset estimado em cima do `ts`: só vale se couber num broker real."""
+    return off if abs(off) <= _OFFSET_MAX else None
 
 
 def _read_account_file(files_dir: str | None) -> dict[str, Any] | None:

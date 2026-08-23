@@ -123,11 +123,21 @@ const cls = (v) => (v > 0 ? "up" : v < 0 ? "dn" : "");
 /* P&L em dinheiro: ganho continua verde; LOSS vira NEUTRO (cinza), não vermelho */
 const clsPnl = (v) => (v > 0 ? "up" : v < 0 ? "loss" : "");
 /* Fuso de CUIABÁ (UTC-4, sem horário de verão). Timestamps do MT5 vêm no
-   horário do servidor/broker; srvShift = ts - ts_local (do próprio payload)
-   converte servidor→Cuiabá sem chutar e à prova do DST do broker.
+   horário do servidor/broker; srvShift converte servidor→Cuiabá a partir do
+   próprio payload (sem chutar, e à prova do DST do broker).
    dSrv: timestamp do MT5 → Cuiabá | dReal: epoch real (backend) → Cuiabá. */
 const CUIABA_OFF = -4 * 3600;
-let srvShift = 7 * 3600;
+const SRV_SHIFT_PADRAO = 7 * 3600;                 // broker UTC+3 vs. Cuiabá UTC-4
+/* Faixa plausível do deslocamento. Brokers moram entre UTC-5 e UTC+5, então o
+   shift cabe em [-1h, +9h]; a folga aqui é generosa DE PROPÓSITO — ela não
+   existe para acertar o fuso, existe para barrar amostra absurda (o relógio
+   congelado do fim de semana erra por DEZENAS de horas). */
+const SRV_SHIFT_MIN = -6 * 3600, SRV_SHIFT_MAX = 14 * 3600;
+const shiftOk = (v) => v != null && isFinite(v) && v >= SRV_SHIFT_MIN && v <= SRV_SHIFT_MAX;
+/* último shift bom sobrevive ao reload: abrir o app no domingo não pode
+   começar de um palpite quando ontem já se sabia o offset de verdade */
+const srvShiftSalvo = Number(localStorage.getItem("fm_srv_shift"));
+let srvShift = shiftOk(srvShiftSalvo) ? srvShiftSalvo : SRV_SHIFT_PADRAO;
 const p2 = (v) => String(v).padStart(2, "0");
 const dSrv = (ts) => new Date((ts - srvShift) * 1000);
 // dia OPERACIONAL = data crua do servidor/broker (onde o candle D1 vira e o
@@ -298,12 +308,38 @@ function initRouter() {
 /* ---------- render raiz ----------
    Só resolve o fuso e entrega o payload pra aba ativa. O diffing por painel
    (o `sig`) mora em cada página, junto de quem sabe o que é "mudou". */
+/* Deslocamento servidor→Cuiabá a partir do cabeçalho de um estado.
+
+   O `ts` (TimeCurrent) é a hora do ÚLTIMO TICK: com o mercado fechado ele
+   CONGELA enquanto o relógio do PC continua andando. Quem calculava o shift
+   por `ts - ts_local` via o erro crescer hora a hora no fim de semana — num
+   domingo de manhã já eram ~40h, e o gráfico do CSS carimbava a abertura do
+   dia 16h adiantada (17:00 virava 09:00). Por isso o par que vale é
+   `ts_srv` (TimeTradeServer, hora do servidor CALCULADA pelo relógio do PC,
+   anda sempre) contra `ts_gmt`: nenhum dos dois congela.
+
+   `ts - ts_local` fica como reserva (exporter antigo, antes do ts_srv) e é
+   justamente ele que a faixa de sanidade protege. */
+function shiftDoEstado(d) {
+  if (!d) return null;
+  if (d.ts_srv && d.ts_gmt) {
+    const off = Math.round((d.ts_srv - d.ts_gmt) / 1800) * 1800;   // offsets são de 30 em 30min
+    return off - CUIABA_OFF;
+  }
+  if (d.ts && d.ts_local) return d.ts - d.ts_local;
+  return null;
+}
+
 function syncSrvShift(payload) {
   const s = (payload.state && payload.state.sources) || {};
   for (const k of ["css", "ifm", "atr"]) {
-    const d = s[k] && s[k].data;
-    if (d && d.ts && d.ts_local) { srvShift = d.ts - d.ts_local; break; }
+    const v = shiftDoEstado(s[k] && s[k].data);
+    if (!shiftOk(v)) continue;          // amostra suspeita: tenta a próxima fonte
+    if (v !== srvShift) localStorage.setItem("fm_srv_shift", String(v));
+    srvShift = v;
+    return;
   }
+  // nenhuma fonte confiável: mantém o último shift bom (melhor que embaralhar a tela)
 }
 
 // throttle: agrupa as mensagens do WS num render por segundo (calmo, mas fresco)

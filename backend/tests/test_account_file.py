@@ -143,3 +143,36 @@ def test_dia_liquido_usa_o_custo_avulso_no_caminho_real(tmp_path, monkeypatch):
     assert d["closed_total"] == 30.0
     assert d["costs_total"] == -4.2
     assert d["net_total"] == 25.8
+
+
+def test_offset_usa_ts_srv_com_o_mercado_fechado(tmp_path, monkeypatch):
+    """`ts` (TimeCurrent) congela na hora do último tick; `ts_srv`
+    (TimeTradeServer) não. Domingo de manhã o `ts` está ~40h atrasado — quem
+    contasse com ele diria que o servidor está 37h ATRÁS do UTC, e o app
+    carimbava a abertura do dia 16h adiantada.
+    """
+    monkeypatch.setattr(mt5_client.settings, "mock", False)
+    agora = int(time.time())
+    _escreve(tmp_path,
+             ts=agora - 40 * 3600 + 3 * 3600,     # último tick: sexta, no fecho
+             ts_gmt=agora,
+             ts_srv=agora + 3 * 3600)             # servidor UTC+3, andando
+    assert mt5_client._read_account_file(str(tmp_path))["server_utc_offset"] == 3 * 3600
+
+
+def test_offset_congelado_sem_ts_srv_vira_desconhecido(tmp_path, monkeypatch):
+    """Exporter antigo + mercado fechado: melhor `None` (quem chama trata como
+    0) do que um offset de -37h fatiando o dia em qualquer lugar."""
+    monkeypatch.setattr(mt5_client.settings, "mock", False)
+    agora = int(time.time())
+    _escreve(tmp_path, ts=agora - 40 * 3600 + 3 * 3600, ts_gmt=agora)
+    assert mt5_client._read_account_file(str(tmp_path))["server_utc_offset"] is None
+
+
+def test_offset_congelado_na_estimativa_pelo_mtime(tmp_path, monkeypatch):
+    """Mesma trava no caminho sem `ts_gmt`: o mtime é real, o `ts` não anda."""
+    monkeypatch.setattr(mt5_client.settings, "mock", False)
+    agora = time.time()
+    _escreve(tmp_path, ts=int(agora) - 40 * 3600 + 3 * 3600)
+    os.utime(tmp_path / "account_state.json", (agora, agora))
+    assert mt5_client._read_account_file(str(tmp_path))["server_utc_offset"] is None

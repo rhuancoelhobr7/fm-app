@@ -75,11 +75,23 @@ bool SE_WriteJson(const string name, const string json)
 //    do broker (UTC+2/+3) em vez do da mesa, e um dia valido some da conta
 //    por ter sido partido em dois. O backend tem estimativa de reserva, mas
 //    so este campo e exato.
+//
+//    ts_srv (TimeTradeServer) existe porque o ts (TimeCurrent) CONGELA: ele
+//    e a hora do ULTIMO TICK, entao com o mercado fechado ele para enquanto
+//    o resto do mundo anda. Quem calculava o fuso por "ts - ts_local" ou
+//    "ts - ts_gmt" via o deslocamento crescer hora a hora no fim de semana
+//    (domingo de manha ja eram ~40h de erro, e o grafico do CSS carimbava a
+//    abertura do dia no horario errado). TimeTradeServer e a hora do servidor
+//    CALCULADA a partir do relogio do PC — anda sempre, mercado aberto ou
+//    fechado. O par que vale para descobrir o fuso e ts_srv x ts_gmt; o ts
+//    continua sendo o relogio de negociacao (ultimo tick), que e o que os
+//    dados de mercado usam.
 string SE_Head()
 {
    return "\"ts\":" + IntegerToString((long)TimeCurrent()) +
           ",\"ts_local\":" + IntegerToString((long)TimeLocal()) +
-          ",\"ts_gmt\":" + IntegerToString((long)TimeGMT());
+          ",\"ts_gmt\":" + IntegerToString((long)TimeGMT()) +
+          ",\"ts_srv\":" + IntegerToString((long)TimeTradeServer());
 }
 
 #endif // __STATE_EXPORT_MQH__

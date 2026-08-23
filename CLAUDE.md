@@ -128,11 +128,17 @@ Mapa detalhado (arquivo→funções, tarefa→onde mexer): `docs/ARCHITECTURE.md
   (M5..D1, mesmos números do RenderMetrics; NaN vira null).
 - `atr_state.json`: `{ts, tf, windows, warn_pct, danger_pct,
   rows:[{sym, ok, orc, andou, saldo, net, pips, uso, status}]}`.
-- **Cabeçalho comum** (`SE_Head`): `{ts, ts_local, ts_gmt}` — `ts` é o relógio
-  do SERVIDOR MT5 (UTC+2/+3 na prática), **não é epoch UTC**. `ts_gmt`
-  (TimeGMT) existe para o backend saber o offset exato: sem ele o app fatia o
-  dia no calendário do broker e um dia válido some da contagem da mesa. Se o
-  campo faltar (exporter antigo), o backend estima por `ts − mtime`.
+- **Cabeçalho comum** (`SE_Head`): `{ts, ts_local, ts_gmt, ts_srv}` — `ts`
+  (TimeCurrent) é o relógio do SERVIDOR MT5 (UTC+2/+3 na prática), **não é
+  epoch UTC**, e é a hora do ÚLTIMO TICK: com o mercado fechado ele **congela**
+  enquanto o resto do mundo anda. `ts_gmt` (TimeGMT) e `ts_srv`
+  (TimeTradeServer, hora do servidor CALCULADA pelo relógio do PC) saem os dois
+  do relógio da máquina e não congelam — **o offset do servidor é
+  `ts_srv − ts_gmt`, nunca uma conta em cima do `ts`**. Estimar por `ts` fazia
+  o fuso derreter no fim de semana (domingo de manhã, ~40h de erro: a abertura
+  do dia aparecia 16h adiantada no gráfico do CSS). Sem `ts_srv` (exporter
+  antigo) o backend ainda tenta `ts − ts_gmt` e `ts − mtime`, mas recusa o que
+  não couber num broker real (±9h).
 - `account_state.json` (serviço AccountExport): `{ts, ts_local, ts_gmt, connected,
   account:{login, server, currency, balance, equity, margin, margin_free,
   profit, leverage}, positions:[{ticket, symbol, type, volume, price_open,
