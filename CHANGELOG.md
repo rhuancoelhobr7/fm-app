@@ -6,6 +6,18 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
 ## [Não lançado]
 
 ### Corrigido
+- **No fim de semana todo horário do app andava junto com o relógio parado do
+  broker.** O fuso saía de `ts` (TimeCurrent), que é a hora do ÚLTIMO TICK:
+  com o mercado fechado ele congela enquanto o relógio do PC continua. O erro
+  cresce hora a hora — num domingo de manhã já eram ~40h, e o gráfico do CSS
+  carimbava a abertura do dia 16h adiantada (o 17:00 da semana virava 09:00).
+  O exporter passou a mandar `ts_srv` (TimeTradeServer, a hora do servidor
+  CALCULADA pelo relógio do PC, que anda com o mercado fechado) e o fuso agora
+  sai de `ts_srv − ts_gmt`, no app e no backend. **Precisa recompilar os
+  `.mq5`** para o conserto ser exato; sem recompilar, uma faixa de sanidade
+  passou a recusar amostra absurda e segurar o último deslocamento bom (que o
+  app guarda entre sessões), então o gráfico para de embaralhar sozinho.
+  O mesmo `ts` congelado desalinhava o corte do dia em Reports/Metas.
 - **Reports e Metas cortavam o dia em lugares diferentes.** O Metas fatia o
   dia no `tz_offset_h` do desafio (o fuso em que a MESA conta); o Reports caía
   num zero fixo, porque o front nunca mandava `?tz=`. Mesmo dinheiro,

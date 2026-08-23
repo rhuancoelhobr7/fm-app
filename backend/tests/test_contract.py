@@ -78,3 +78,16 @@ def test_history_mock_fecha_com_o_saldo_do_mock():
     h = _load("history_state.json")
     soma = sum(d["profit"] + d["commission"] + d["swap"] + d["fee"] for d in h["deals"])
     assert round(soma, 2) == 10000.00, "mock não bate com o balance de _mock_account"
+
+
+def test_cabecalho_comum_tem_as_tres_pontas_do_relogio():
+    """`SE_Head`: ts (último tick), ts_gmt (UTC) e ts_srv (hora do servidor
+    calculada). O ts_srv é o que sobrevive ao mercado fechado — sem ele o fuso
+    sai do `ts`, que congela, e todo horário do app anda junto com o erro.
+    """
+    for nome in ("css_state.json", "ifm_state.json", "atr_state.json",
+                 "history_state.json"):
+        h = _load(nome)
+        assert {"ts", "ts_local", "ts_gmt", "ts_srv"} <= set(h), nome
+        off = h["ts_srv"] - h["ts_gmt"]
+        assert abs(off) <= 9 * 3600 and off % 1800 == 0, f"{nome}: offset irreal"
