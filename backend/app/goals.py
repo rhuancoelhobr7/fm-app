@@ -284,6 +284,43 @@ def _check(cid: str, label: str, ok: bool, current: Any, need: Any,
             "slots": slots, "tone": tone}
 
 
+def _nota_cons(best: float, limite: float | None) -> str:
+    """Consistência estourada não é quebra: é uma conta que ainda não fechou.
+
+    A regra só vale no fim, e no começo do desafio ela SEMPRE aparece estourada
+    (o primeiro dia bom é 100% do total). Dizer só "melhor dia 311,64" deixa a
+    tela vermelha sem dizer o que resolve — e o que resolve é o acumulado
+    crescer, não parar de operar. Então a nota diz a partir de qual total
+    aquele mesmo dia passa a caber.
+    """
+    nota = f"melhor dia {_br(best)}"
+    if limite and best > 0:
+        nota += f" · cabe quando o total chegar a {_br(best / limite)}"
+    return nota
+
+
+def _quem(linha: dict[str, Any] | None) -> str:
+    """Identidade do trade que aparece numa nota: par, dia e bruto/custo.
+
+    Existe porque um valor sozinho não dá para conferir. O líquido de um trade
+    **não é** o número que o MT5 mostra na coluna de lucro — comissão, swap e
+    taxa já entraram (regra 6 do CLAUDE.md) —, então bater o olho na plataforma
+    e não achar aquela perda é o esperado, não sinal de bug. Com o par, o dia e
+    a repartição, dá para conferir em vez de desconfiar.
+    """
+    t = (linha or {}).get("worst_t") or {}
+    if not t:
+        return ""
+    quem = t.get("symbol") or ""
+    dia = str((linha or {}).get("date") or "")
+    if dia:
+        quem = f"{quem} {dia[8:10]}/{dia[5:7]}".strip()
+    custo = float(t.get("cost") or 0.0)
+    if custo:
+        quem += f", bruto {_br(float(t.get('gross') or 0.0))} + custo {_br(custo)}"
+    return f" ({quem})" if quem else ""
+
+
 def _frac(usado: float, total: float) -> float | None:
     """Quanto de `total` já foi usado. Sem limite definido não há medidor."""
     if not total:
@@ -348,14 +385,15 @@ def evaluate(ch: dict[str, Any], dias: list[dict[str, Any]],
             "date": d["date"], "net": net, "trades": d.get("trades", 0),
             "manual": bool(d.get("manual")), "valid": valido, "cum": total,
             "share_pct": round(net / total * 100, 1) if total > 0 and net > 0 else None,
-            "worst": d.get("worst"), "why": motivo,
+            "worst": d.get("worst"), "worst_t": d.get("worst_t"), "why": motivo,
         })
 
     # pior trade ISOLADO do período: a régua de "perda máx. por trade" é por
     # posição, não por dia. Numa cesta de 7 pernas o dia pode caber no limite
     # com uma perna sozinha estourando — e é ela que quebra a conta.
-    piores = [x["worst"] for x in linhas if x.get("worst") is not None]
-    pior_trade = round(min(piores), 2) if piores else None
+    piores = [x for x in linhas if x.get("worst") is not None]
+    pior_linha = min(piores, key=lambda x: x["worst"]) if piores else None
+    pior_trade = round(pior_linha["worst"], 2) if pior_linha else None
 
     hoje = hoje or (linhas[-1]["date"] if linhas else "")
     linha_hoje = next((x for x in linhas if x["date"] == hoje), None)
@@ -388,7 +426,7 @@ def evaluate(ch: dict[str, Any], dias: list[dict[str, Any]],
         checks.append(_check(
             "consistency", f"Melhor dia < {r['consistency_max_day_pct']}% do total",
             bool(ok_c), best_pct, r["consistency_max_day_pct"],
-            "" if ok_c else f"melhor dia {_br(best)}", "pct",
+            "" if ok_c else _nota_cons(best, limite_cons), "pct",
             frac=_frac(best_pct or 0.0, r["consistency_max_day_pct"]), kind="consumo"))
 
     # ---- drawdown ----
@@ -461,10 +499,10 @@ def evaluate(ch: dict[str, Any], dias: list[dict[str, Any]],
         # quebra — esconder ele justamente aí seria o pior momento
         if pior_trade is None:
             nota_t = "nenhum trade no período"
-        elif ok_t:
-            nota_t = f"pior trade {_br(pior_trade)}"
         else:
-            nota_t = f"pior trade {_br(pior_trade)} — passou sozinho do limite"
+            nota_t = f"pior trade {_br(pior_trade)}{_quem(pior_linha)}"
+            if not ok_t:
+                nota_t += " — passou sozinho do limite"
         checks.append(_check("max_trade_loss",
                              f"Perda máx. por trade ({r['max_trade_loss_pct']}%)",
                              ok_t, round(perda, 2), round(lim_trade, 2), nota_t,
@@ -611,7 +649,7 @@ def state(ch: dict[str, Any], dias_report: list[dict[str, Any]],
     ch = normalize(ch)
     ini = ch["start_date"]
     dias = [{"date": d["date"], "net": d["net"], "trades": d["trades"],
-             "worst": d.get("worst"), "manual": False}
+             "worst": d.get("worst"), "worst_t": d.get("worst_t"), "manual": False}
             for d in dias_report if not ini or d["date"] >= ini]
     vistos = {d["date"] for d in dias}
     for m in ch["manual_days"]:

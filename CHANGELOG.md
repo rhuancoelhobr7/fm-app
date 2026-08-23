@@ -6,6 +6,13 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
 ## [Não lançado]
 
 ### Corrigido
+- **O anel da consistência mostrava 189% onde a linha de baixo dizia 37,8%.**
+  O miolo desenhava o CONSUMO do limite (37,8 ÷ 20 = 189%) numa regra que já é
+  medida em percentual — percentual de percentual, lido como contradição em
+  cima do próprio valor. Agora regra com `unit: "pct"` escreve no miolo o
+  número dela mesma (37,8%); quem grita a quebra continua sendo o anel cheio em
+  vermelho. Regra em dinheiro segue mostrando o consumo, que lá é a leitura
+  natural.
 - **No fim de semana todo horário do app andava junto com o relógio parado do
   broker.** O fuso saía de `ts` (TimeCurrent), que é a hora do ÚLTIMO TICK:
   com o mercado fechado ele congela enquanto o relógio do PC continua. O erro
@@ -34,6 +41,19 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
   detalhe: dois trades às 22h e 01h UTC viram dois dias (melhor = 100) ou um
   só (melhor = 140) conforme o corte, com o **mesmo total** nos dois casos —
   que é justamente o que faz o defeito passar despercebido.
+
+### Adicionado
+- **A nota do pior trade agora diz QUAL foi**: par, dia e a repartição bruto +
+  custo ("pior trade -414,23 (EURJPY 19/08, bruto -380,00 + custo -34,23)").
+  O líquido de um trade não é o número da coluna de lucro do MT5 — comissão,
+  swap e taxa já entraram —, então bater o olho na plataforma e não encontrar
+  aquela perda é o esperado. Sem a repartição, um número certo e um bug têm
+  exatamente a mesma cara.
+- **A consistência estourada diz o que a resolve.** No começo do desafio ela
+  aparece sempre vermelha (o primeiro dia bom é 100% do total) e a tela só
+  dizia "melhor dia 311,64". Agora diz a partir de qual acumulado aquele mesmo
+  dia passa a caber ("cabe quando o total chegar a 1.558,20") — o que conserta
+  é o total crescer, não parar de operar.
 
 ### Corrigido
 - **"Custo" queria dizer duas coisas diferentes na mesma tela.** O `cost` do

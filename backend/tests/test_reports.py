@@ -434,3 +434,18 @@ def test_sem_desafio_o_reports_corta_em_utc(monkeypatch, tmp_path):
     monkeypatch.setattr(goals, "_FILE", tmp_path / "nao-existe.json")
     r = TestClient(app).get("/api/reports", params={"token": "tok-teste"}).json()
     assert r["tz"] == 0 and r["tz_source"] == "utc"
+
+
+def test_dia_carrega_a_identidade_do_pior_trade():
+    """O pior trade do dia leva par, dia e a repartição bruto/custo — sem isso
+    o número aparece na tela sem chance de conferência."""
+    trades = [
+        {"symbol": "EURUSD", "gross": 20.0, "cost": -2.0, "net": 18.0,
+         "close_time": 1786968000, "open_time": 1786960000},
+        {"symbol": "EURJPY", "gross": -380.0, "cost": -34.23, "net": -414.23,
+         "close_time": 1786968100, "open_time": 1786960000},
+    ]
+    d = reports.by_day(trades, [], 0)[0]
+    assert d["worst"] == -414.23
+    assert d["worst_t"]["symbol"] == "EURJPY"
+    assert d["worst_t"]["gross"] == -380.0 and d["worst_t"]["cost"] == -34.23
