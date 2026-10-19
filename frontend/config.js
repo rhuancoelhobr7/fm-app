@@ -137,14 +137,22 @@ function cfRender() {
         e reabrindo o app.</p>
     </div>
 
-    <h3 class="rp-h">Aparência</h3>
+    <h3 class="rp-h">Aparência &amp; Temas de Cor</h3>
     <div class="rp-block">
       <div class="cf-inline">
-        <span>Tema: <b>${temaAtual}</b></span>
-        <button type="button" class="mini" id="cf-theme">trocar</button>
+        <span>Tema ativo: <b>${temaAtual}</b></span>
+        <button type="button" class="mini" id="cf-theme">próximo ↻</button>
       </div>
-      <p class="rp-note">"Automático" segue o sistema — nesse modo o app não
-        grava preferência, então o celular continua mandando.</p>
+      <div class="cf-theme-grid">
+        ${(window.THEME_DATA || []).map((t) => {
+          const isAct = (theme === t.id);
+          return `<button type="button" class="cf-theme-btn${isAct ? " on" : ""}" data-th="${t.id}" title="${t.desc}">
+            <span class="cf-theme-swatch" style="--sw-bg:${t.bg};--sw-acc:${t.acc}"></span>
+            <span class="cf-theme-lbl">${t.icon} ${t.name}</span>
+          </button>`;
+        }).join("")}
+      </div>
+      <p class="rp-note">Tons para todo o app e especialmente para o gráfico CSS (em janela e tela cheia): azul midnight, laranja sunset, grafite escuro, esmeralda matrix, roxo ametista ou claro. "Automático" segue o sistema.</p>
     </div>
 
     <h3 class="rp-h">Contas e terminais</h3>
@@ -169,10 +177,25 @@ function cfRender() {
 
     <div class="mt-acts">
       <button type="button" class="ghost" id="cf-reload">Atualizar diagnóstico</button>
+      <button type="button" class="ghost danger" id="cf-force-pwa">Limpar Cache &amp; Forçar Atualização PWA ↻</button>
     </div>`;
 
   $("cf-theme").onclick = () => { cycleTheme(); cfRender(); };
+  root.querySelectorAll(".cf-theme-btn").forEach((b) => {
+    b.onclick = () => {
+      if (window.handleThemeSelect) window.handleThemeSelect(b.dataset.th);
+      else if (window.setTheme) window.setTheme(b.dataset.th);
+      cfRender();
+    };
+  });
   $("cf-reload").onclick = () => { cfData = null; cfLoad(true); };
+  const pwaBtn = $("cf-force-pwa");
+  if (pwaBtn) {
+    pwaBtn.onclick = () => {
+      if (!confirm("Limpar todo o cache do app e recarregar a versão mais recente?")) return;
+      if (window.forceAppUpdate) window.forceAppUpdate();
+    };
+  }
   $("cf-logout").onclick = () => {
     if (!confirm("Esquecer o token neste aparelho?")) return;
     localStorage.removeItem("app_token");

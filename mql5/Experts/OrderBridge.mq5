@@ -41,7 +41,7 @@
 //|  ILIMITADA até fechar na mão. As 4 camadas da regra 3 seguem      |
 //|  todas ativas (dry-run, kill, exposição, confirmação).           |
 //+------------------------------------------------------------------+
-#property version   "1.12"
+#property version   "1.13"
 #property description "Ponte de execucao do FM App: le app_cmd/order_request.txt, responde order_result.json"
 
 #include <Trade\Trade.mqh>
@@ -69,10 +69,28 @@ string   gPlanId = "";
 datetime gPlanTime = 0;
 string   gPlanCcy = "", gPlanDir = "";
 bool     gPlanUseSL = true;
+bool     gPlanUseTP = true;
 int      gPlanN = 0;
 string   gLegSym[MAXLEGS];
 int      gLegSide[MAXLEGS];         // +1 buy, -1 sell
 double   gLegLot[MAXLEGS], gLegSL[MAXLEGS], gLegTP[MAXLEGS];
+
+string CleanSym(const string s)
+{
+   string out = "";
+   int len = StringLen(s);
+   for(int i = 0; i < len; i++)
+   {
+      ushort ch = StringGetCharacter(s, i);
+      if((ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z'))
+      {
+         if(ch >= 'a' && ch <= 'z') ch = ch - 32;
+         out += ShortToString(ch);
+      }
+   }
+   if(StringLen(out) >= 6) return StringSubstr(out, 0, 6);
+   return out;
+}
 
 //+------------------------------------------------------------------+
 //| Réplica EXATA do ComputeBudget do ATR_Orcamento_EXP.mq5 (mesmas  |
@@ -234,8 +252,13 @@ bool IsFxG8(const string sym, int &bi, int &qi)
 //+------------------------------------------------------------------+
 //| Pares da moeda no Market Watch (G8 x G8, dedup)                  |
 //+------------------------------------------------------------------+
-int BuildPairs(const string ccy, string &syms[], int &sides[], const string dir)
+int BuildPairs(const string ccy, string &syms[], int &sides[], const string dir, const string reqPairs = "")
 {
+   string wanted[];
+   int numWanted = 0;
+   if(reqPairs != "" && reqPairs != "all")
+      numWanted = StringSplit(reqPairs, ',', wanted);
+
    ArrayResize(syms, 0); ArrayResize(sides, 0);
    bool seen[64];
    for(int s = 0; s < 64; s++) seen[s] = false;
@@ -248,6 +271,21 @@ int BuildPairs(const string ccy, string &syms[], int &sides[], const string dir)
       string b = SymbolInfoString(sym, SYMBOL_CURRENCY_BASE);
       string q = SymbolInfoString(sym, SYMBOL_CURRENCY_PROFIT);
       if(b != ccy && q != ccy) continue;
+
+      if(numWanted > 0)
+      {
+         bool match = false;
+         for(int w = 0; w < numWanted; w++)
+         {
+            if(sym == wanted[w] || CleanSym(sym) == CleanSym(wanted[w]))
+            {
+               match = true;
+               break;
+            }
+         }
+         if(!match) continue;
+      }
+
       int key = (bi < qi) ? bi * 8 + qi : qi * 8 + bi;
       if(seen[key]) continue;
       if(!SymbolSelect(sym, true)) continue;
@@ -300,6 +338,8 @@ void DoPlan(const string id)
    double riskPct = StringToDouble(Req("risk_pct", "1"));
    ENUM_TIMEFRAMES tf = (Req("tf", "D1") == "W1") ? PERIOD_W1 : PERIOD_D1;
    bool   useSL    = (Req("sl", "1") != "0");        // sl=0 → ordens SEM stop loss
+   bool   useTP    = (Req("tp", "1") != "0" && Req("use_tp", "1") != "0");  // tp=0 → ordens SEM take profit
+   string reqPairs = Req("pairs", "");
    string tpMode   = Req("tp_mode", "atr");          // atr = orçamento | manual = pips fixos
    double tpManual = StringToDouble(Req("tp_pips", "0"));
    double tpPct    = StringToDouble(Req("tp_pct", "100"));   // fatia do orçamento (100 = tudo)
@@ -318,12 +358,18 @@ void DoPlan(const string id)
    if(tpMode != "atr" && tpMode != "manual") { Fail(id, "plan", "tp_mode inválido"); return; }
    if(tpMode == "manual" && (tpManual < 1 || tpManual > 20000))
    { Fail(id, "plan", "alvo manual fora de 1..20000 pips"); return; }
-   if(tpMode == "atr" && (tpPct < 1 || tpPct > 100))
-   { Fail(id, "plan", "% do orçamento fora de 1..100"); return; }
+   if(tpMode == "atr" && (tpPct < 1 || tpPct > 500))
+   { Fail(id, "plan", "% do orçamento fora de 1..500"); return; }
 
    string syms[]; int sides[];
-   int n = BuildPairs(ccy, syms, sides, dir);
-   if(n < 2) { Fail(id, "plan", "menos de 2 pares de " + ccy + " no Market Watch"); return; }
+   int n = BuildPairs(ccy, syms, sides, dir, reqPairs);
+   if(n < 1)
+   {
+      Fail(id, "plan", (reqPairs != "" && reqPairs != "all")
+                       ? "nenhum par selecionado no Market Watch"
+                       : ("menos de 1 par de " + ccy + " no Market Watch"));
+      return;
+   }
 
    double equity = AccountInfoDouble(ACCOUNT_EQUITY);
    if(equity <= 0) { Fail(id, "plan", "equity indisponível"); return; }
@@ -412,6 +458,7 @@ void DoPlan(const string id)
       double tp = (sides[i] > 0) ? price + tpPips[i] * pip : price - tpPips[i] * pip;
       sl = NormalizeDouble(sl, digits); tp = NormalizeDouble(tp, digits);
       if(!useSL) sl = 0.0;                               // 0 = ordem sem stop loss
+      if(!useTP) tp = 0.0;                               // 0 = ordem sem take profit
       double riskMoney = lot * slPips   * pipValue;
       double tpMoney   = lot * tpPips[i] * pipValue;    // ganho se o alvo bater
       riskTotal += riskMoney;
@@ -437,7 +484,7 @@ void DoPlan(const string id)
    }
    if(gPlanN == 0) { Fail(id, "plan", "nenhuma perna executável (lotes abaixo do mínimo?)"); return; }
 
-   gPlanId = id; gPlanTime = TimeCurrent(); gPlanCcy = ccy; gPlanDir = dir; gPlanUseSL = useSL;
+   gPlanId = id; gPlanTime = TimeCurrent(); gPlanCcy = ccy; gPlanDir = dir; gPlanUseSL = useSL; gPlanUseTP = useTP;
 
    WriteResult("{" + SE_Head() + ",\"id\":\"" + SE_JsonEsc(id) + "\",\"ok\":true,\"stage\":\"plan\"" +
                ",\"kill\":" + (KillOn() ? "true" : "false") +
@@ -452,9 +499,11 @@ void DoPlan(const string id)
                ",\"target_total\":" + SE_Num(tgtTotal, 2) +
                ",\"tf\":\"" + SE_TfName(tf) + "\"" +
                ",\"use_sl\":" + (useSL ? "true" : "false") +
+               ",\"use_tp\":" + (useTP ? "true" : "false") +
                ",\"tp_mode\":\"" + tpMode + "\"" +
                ",\"tp_pips_manual\":" + SE_Num(tpMode == "manual" ? tpManual : 0.0, 0) +
                ",\"tp_pct\":" + SE_Num(tpMode == "manual" ? 100.0 : tpPct, 1) +
+               ",\"pairs\":\"" + SE_JsonEsc(reqPairs) + "\"" +
                ",\"equity\":" + SE_Num(equity, 2) +
                ",\"risk_total\":" + SE_Num(riskTotal, 2) +
                ",\"open_pairs_ccy\":" + IntegerToString(OpenPairsOfCcy(ccy)) +
@@ -510,6 +559,7 @@ void DoExecute(const string id)
                ",\"stage\":\"executed\",\"kill\":false" +
                ",\"plan_id\":\"" + SE_JsonEsc(oldPlan) + "\"" +
                ",\"use_sl\":" + (gPlanUseSL ? "true" : "false") +
+               ",\"use_tp\":" + (gPlanUseTP ? "true" : "false") +
                ",\"filled\":" + IntegerToString(okCount) + ",\"total\":" + IntegerToString(gPlanN) +
                ",\"fills\":[" + fills + "]}");
 }

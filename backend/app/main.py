@@ -24,6 +24,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from .config import settings, get_accounts, resolve_account
@@ -439,11 +440,35 @@ async def api_exec_kill(request: Request):
 async def api_exec_plan(request: Request):
     _check_token(_token_from(request))
     b = await request.json()
+    use_sl = b.get("sl", True)
+    if isinstance(use_sl, str):
+        use_sl = use_sl.lower() not in ("0", "false", "off")
+    else:
+        use_sl = bool(use_sl)
+
+    use_tp = b.get("use_tp", b.get("tp", True))
+    if isinstance(use_tp, str):
+        use_tp = use_tp.lower() not in ("0", "false", "off")
+    else:
+        use_tp = bool(use_tp)
+
     return await asyncio.to_thread(
-        exec_bridge.plan, b.get("account", ""), b.get("ccy", ""), b.get("dir", ""),
-        float(b.get("rr", 2)), float(b.get("risk_pct", 1)), b.get("tf", "D1"),
-        bool(b.get("sl", True)), b.get("tp_mode", "atr"), b.get("tp_pips", 0),
-        b.get("tp_pct", 100), b.get("size_mode", "risk"), b.get("target_money", 0))
+        exec_bridge.plan,
+        account_id=b.get("account", ""),
+        ccy=b.get("ccy", ""),
+        direction=b.get("dir", ""),
+        rr=float(b.get("rr", 2)),
+        risk_pct=float(b.get("risk_pct", 1)),
+        tf=b.get("tf", "D1"),
+        use_sl=use_sl,
+        tp_mode=b.get("tp_mode", "atr"),
+        tp_pips=float(b.get("tp_pips", 0)),
+        tp_pct=float(b.get("tp_pct", 100)),
+        size_mode=b.get("size_mode", "risk"),
+        target_money=float(b.get("target_money", 0)),
+        use_tp=use_tp,
+        pairs=b.get("pairs", None),
+    )
 
 
 @app.post("/api/exec/execute")
@@ -519,6 +544,33 @@ async def ws_endpoint(ws: WebSocket):
             await asyncio.sleep(_WS_POLL_S)
     except WebSocketDisconnect:
         pass
+
+
+@app.get("/sw.js")
+async def _service_worker():
+    return FileResponse(
+        FRONTEND_DIR / "sw.js",
+        media_type="application/javascript",
+        headers={
+            "Cache-Control": "no-cache, no-store, must-revalidate",
+            "Pragma": "no-cache",
+            "Expires": "0",
+        },
+    )
+
+
+@app.get("/")
+@app.get("/index.html")
+async def _index_html():
+    return FileResponse(
+        FRONTEND_DIR / "index.html",
+        media_type="text/html",
+        headers={
+            "Cache-Control": "no-cache, no-store, must-revalidate",
+            "Pragma": "no-cache",
+            "Expires": "0",
+        },
+    )
 
 
 app.mount("/", StaticFiles(directory=str(FRONTEND_DIR), html=True), name="frontend")

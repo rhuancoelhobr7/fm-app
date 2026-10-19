@@ -5,10 +5,15 @@ escreve um comando em MQL5/Files/app_cmd/order_request.txt e espera o
 order_result.json que o EA responde. Toda a matemática de lote/SL/TP é do
 EA (réplica do orçamento ATR).
 
-O alvo pode vir do orçamento ATR (tp_mode=atr, opcionalmente só uma fatia
-dele via tp_pct) ou ser um número fixo de pips (tp_mode=manual + tp_pips),
-e o stop é opcional (sl=0 → ordens sem SL, perda ilimitada até fechar na
-mão; o lote segue dimensionado por TP/RR).
+O alvo pode vir do orçamento ATR (tp_mode=atr, opcionalmente uma fatia
+dele via tp_pct, agora podendo passar de 100% até 500%) ou ser um número
+fixo de pips (tp_mode=manual + tp_pips).
+
+O take profit e o stop loss são ambos opcionais e independentes:
+ - sl=0 (use_sl=False): ordens sem SL (perda destravada até fechar na mão).
+ - tp=0 (use_tp=False): ordens sem TP (saída de lucro na mão; permite
+   adicionar stop loss mas sem take profit, dimensionado pela ref. ATR/RR).
+ - pairs: lista ou CSV de pares FX G8 para isolar pares específicos da cesta.
 
 O TAMANHO do lote vem de um dos dois (size_mode): risco% da conta
 (size_mode=risk + risk_pct, o clássico) ou um alvo em dinheiro
@@ -176,8 +181,10 @@ def status(account_id: str | None = None) -> dict[str, Any]:
     files_dir, _ = _dir_for(account_id)
     if files_dir:
         try:
-            out["last_result"] = json.loads((_cmd_dir(files_dir) / "order_result.json").read_text())
-        except (OSError, json.JSONDecodeError):
+            p = _cmd_dir(files_dir) / "order_result.json"
+            if p.exists():
+                out["last_result"] = json.loads(p.read_text(encoding="utf-8", errors="replace"))
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError):
             pass
     return out
 
@@ -185,16 +192,20 @@ def status(account_id: str | None = None) -> dict[str, Any]:
 def plan(account_id: str, ccy: str, direction: str, rr: float, risk_pct: float, tf: str,
          use_sl: bool = True, tp_mode: str = "atr", tp_pips: float = 0.0,
          tp_pct: float = 100.0, size_mode: str = "risk",
-         target_money: float = 0.0) -> dict[str, Any]:
+         target_money: float = 0.0, use_tp: bool = True,
+         pairs: list[str] | str | None = None) -> dict[str, Any]:
     """Monta a cesta (dry-run).
 
-    `tp_mode="atr"` = alvo é o saldo do orçamento ATR no `tf`, ou só `tp_pct`%
-    dele (100 = orçamento inteiro; menos = alvo mais curto). `"manual"` = alvo
-    fixo de `tp_pips` em todos os pares. Encurtar o alvo NÃO mexe no risco: o
-    SL continua em alvo/RR e o lote cresce na mesma proporção, então o risco%
-    da cesta é o mesmo — só a distância até o alvo diminui.
+    `tp_mode="atr"` = alvo é o saldo do orçamento ATR no `tf`, ou `tp_pct`%
+    dele (100 = orçamento inteiro; pode ser menor ou maior que 100%, até 500%).
+    `"manual"` = alvo fixo de `tp_pips` em todos os pares. Encurtar ou alongar o alvo
+    NÃO mexe no risco: o SL continua em alvo/RR e o lote se ajusta na proporção
+    inversa, então o risco% da cesta é o mesmo.
     `use_sl=False` manda as ordens SEM stop: o lote continua dimensionado por
     TP/RR, mas essa perda vira só referência.
+    `use_tp=False` manda as ordens SEM take profit: permite operar com stop loss
+    mas sem alvo automático, com saída no lucro manual.
+    `pairs` (opcional) permite isolar pares específicos da moeda (ex.: ["NZDUSD"] ou "NZDUSD,NZDJPY").
 
     `size_mode="risk"` dimensiona o lote pelo `risk_pct` da conta; `"money"`
     dimensiona por `target_money` (ganho da cesta SE o alvo bater) e deixa o
@@ -227,8 +238,8 @@ def plan(account_id: str, ccy: str, direction: str, rr: float, risk_pct: float, 
             tp_pct = float(tp_pct)
         except (TypeError, ValueError):
             tp_pct = 0.0
-        if not 1.0 <= tp_pct <= 100.0:
-            return {"ok": False, "stage": "plan", "error": "% do orçamento deve ser 1..100"}
+        if not 1.0 <= tp_pct <= 500.0:
+            return {"ok": False, "stage": "plan", "error": "% do orçamento deve ser 1..500"}
     size_mode = (size_mode or "risk").lower()
     if size_mode not in ("risk", "money"):
         return {"ok": False, "stage": "plan", "error": "tamanho deve ser risk ou money"}
@@ -242,8 +253,8 @@ def plan(account_id: str, ccy: str, direction: str, rr: float, risk_pct: float, 
     risk_pct = min(float(risk_pct), settings.max_risk_pct)
     fields = {"action": "plan", "ccy": ccy, "dir": direction,
               "rr": f"{float(rr):.2f}", "risk_pct": f"{risk_pct:.2f}", "tf": tf,
-              "sl": "1" if use_sl else "0", "tp_mode": tp_mode,
-              "size_mode": size_mode}
+              "sl": "1" if use_sl else "0", "tp": "1" if use_tp else "0",
+              "tp_mode": tp_mode, "size_mode": size_mode}
     if size_mode == "money":
         # o teto de risco vira teto do alvo (alvo/RR <= max_risk_pct) — quem tem
         # a equity é o EA, então o clamp mora lá; aqui só vai o número pedido
@@ -252,6 +263,21 @@ def plan(account_id: str, ccy: str, direction: str, rr: float, risk_pct: float, 
         fields["tp_pips"] = f"{tp_pips:.1f}"
     else:
         fields["tp_pct"] = f"{tp_pct:.1f}"
+    if pairs:
+        if isinstance(pairs, list):
+            pairs_clean = [str(p).strip() for p in pairs if p and str(p).strip()]
+        elif isinstance(pairs, str):
+            pairs_clean = [p.strip() for p in pairs.split(",") if p.strip()]
+        else:
+            pairs_clean = []
+        if pairs_clean:
+            for p in pairs_clean:
+                cc = pair_currencies(p)
+                if not cc:
+                    return {"ok": False, "stage": "plan", "error": f"par fora do universo G8: {p}"}
+                if ccy not in cc:
+                    return {"ok": False, "stage": "plan", "error": f"par {p} não pertence à cesta {ccy}"}
+            fields["pairs"] = ",".join(pairs_clean)
     rid = _write_request(files_dir, fields)
     res = _wait_result(files_dir, rid)
     bad = _non_fx_legs(res)

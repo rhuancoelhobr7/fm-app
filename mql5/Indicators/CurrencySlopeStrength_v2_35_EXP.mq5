@@ -1,4 +1,4 @@
-﻿//+------------------------------------------------------------------+
+//+------------------------------------------------------------------+
 //|                                     CurrencySlopeStrength.mq5     |
 //|   Forca de moeda por slope de TMA, estilo Anderson Bonoto.       |
 //|   - Linhas (TF do grafico) + box +/-0.2                          |
@@ -160,7 +160,7 @@ input int    InpVolWin   = 20;   // (legado v2.34 - sem efeito no calculo origin
 input bool   InpUseATR   = true; // (legado v2.34 - o original sempre normaliza por ATR)
 input double InpScale    = 1.00; // escala (original = 1.00; a box 0.20 ja e a do CSS)
 input double InpBox      = 0.20; // box +/- (LevelCrossValue)
-input double InpScaleMax = 1.00; // escala fixa da janela (+/-): enquadra a box
+input double InpScaleMax = 1.00; // escala fixa da janela MT5 (+/-; 0 = auto-scale)
 input int    InpBars     = 800;  // barras a plotar (teto; SE_HIST limita o export)
 input ENUM_TIMEFRAMES InpLineTF = PERIOD_CURRENT; // TF das LINHAS
 input bool InpSyncBars = true; // sincronizar linhas com a barra do grafico (backtest)
@@ -305,13 +305,13 @@ int SunPad(ENUM_TIMEFRAMES tf)
 }
 //+------------------------------------------------------------------+
 //| v2.35: soma bruta dos slopes da moeda -> valor plotavel.         |
-//| Media pelas ocorrencias (como o original), depois escala e clamp |
-//| p/ caber na janela +/-InpScaleMax. Unico ponto onde a escala e   |
-//| aplicada — painel, linhas, matriz e dpeso passam todos por aqui. |
+//| Media pelas ocorrencias (como o original), depois escala.        |
+//| Unico ponto onde a escala e aplicada — painel, linhas, matriz e  |
+//| dpeso passam todos por aqui. Sem clamp artificial em +/-0.98.    |
 double NormVal(int c, double acc)
 {
    if(c<0 || c>7 || cnt[c]<=0) return 0.0;
-   return Clamp((acc/cnt[c])*InpScale,-(InpScaleMax-0.02),(InpScaleMax-0.02));
+   return (acc/cnt[c])*InpScale;
 }
 //+------------------------------------------------------------------+
 //| calcTma — replica EXATA da TMA do CSS original (Paul Gernard).   |
@@ -479,7 +479,7 @@ int ComputePairVals(ENUM_TIMEFRAMES tf, int kShift, double &pv[], bool &pok[])
       double sl[];
       if(!PairSlopes(gPair[p],tf,kShift+1,sl)) continue;
       if(sl[kShift]==EMPTY_VALUE) continue;
-      pv[p]=Clamp(sl[kShift]*InpScale,-(InpScaleMax-0.02),(InpScaleMax-0.02));
+      pv[p]=sl[kShift]*InpScale;
       pok[p]=true; good++;
    }
    return good;
@@ -563,7 +563,7 @@ void FillPar(int kbars,int total,const double &S[])
       int idx=total-1-gReplayBars-k; if(idx<0) continue;  // v2.34: offset replay
       double vb=NormVal(iBase ,S[iBase *kbars+k]);
       double vq=NormVal(iQuote,S[iQuote*kbars+k]);
-      double val=Clamp(vb-vq,-(InpScaleMax-0.02),(InpScaleMax-0.02));
+      double val=vb-vq;
       Bpar[idx]=val;
       ColPar[idx]=ColorState(val, first?val:prevVal);
       prevVal=val; first=false;
@@ -1250,8 +1250,11 @@ int OnInit()
       }
 
    IndicatorSetInteger(INDICATOR_LEVELS,0);
-   IndicatorSetDouble(INDICATOR_MINIMUM,-InpScaleMax);
-   IndicatorSetDouble(INDICATOR_MAXIMUM, InpScaleMax);
+   if(InpScaleMax > 0.0)
+   {
+      IndicatorSetDouble(INDICATOR_MINIMUM,-InpScaleMax);
+      IndicatorSetDouble(INDICATOR_MAXIMUM, InpScaleMax);
+   }
    IndicatorSetString(INDICATOR_SHORTNAME,"Currency Slope Strength (CSS original)");
    IndicatorSetInteger(INDICATOR_DIGITS,3);
    EventSetTimer(2);

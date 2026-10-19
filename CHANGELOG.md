@@ -5,7 +5,27 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
 
 ## [Não lançado]
 
+### Alterado
+- **CSS sem clamp artificial em ±0.98**: remoção do `Clamp(..., -(InpScaleMax-0.02), InpScaleMax-0.02)` no indicador `CurrencySlopeStrength_v2_35_EXP.mq5` (`NormVal`, `ComputePairVals` e `FillPar`), permitindo que as linhas e os valores de força ultrapassem ±0.98 livremente em movimentos fortes sem achatamento artificial. No frontend (`live.js`), a escala vertical do gráfico agora se expande dinamicamente caso qualquer valor ou histórico supere `scale_max` (1.0), mantendo a visualização dos picos completa e sem cortes. Bump de cache do Service Worker para `v57`.
+
 ### Adicionado
+- **Temas de cores no app e seletor no modo tela cheia do CSS**: novos temas de tons profundos (Azul Midnight, Laranja Sunset, Esmeralda Matrix, Roxo Ametista, Grafite Escuro e Claro). No modo **tela cheia do gráfico CSS**, um novo botão/popover de paleta (`🎨`) permite escolher e alternar instantaneamente entre os tons de cor diretamente sobre o gráfico, com iluminação ambiente e alta legibilidade das linhas de moeda. Também disponível na toolbar inline do CSS e na aba Config com amostras de cor. Bump de cache do Service Worker para `v61`.
+- **Zoom vertical no modo tela cheia do CSS (`↕ 1.0` / `↕ Auto`)**: novo botão na barra de controles que permite alternar instantaneamente entre a visão de perto (`±1.0`, idêntica à visualização clássica com a box e exaustão bem ampliadas, como quando era com clamp) e a visão geral (`Auto`, que expande o eixo vertical para acomodar picos destravados como ±2.5 sem cortes). Também disponível na toolbar do card inline.
+- **Seletores de moedas agrupados por sessão de mercado**: tanto na legenda/filtro da tela cheia do CSS quanto no seletor de moedas da execução de ordens, as 8 moedas agora são organizadas nos três grandes grupos de sessão: **Tóquio** (`JPY`, `AUD`, `NZD`), **Londres** (`EUR`, `GBP`, `CHF`) e **Nova York** (`USD`, `CAD`). Na tela cheia, clicar no título da sessão isola instantaneamente todas as moedas daquele mercado (ou volta todas se já isolado).
+- **Opção de ordem com Stop Loss mas sem Take Profit (`use_tp=False`).**
+  Permite enviar ordens a mercado com Stop Loss protegido (dimensionado pela
+  distância de referência ATR/RR), mas sem Take Profit automático (`tp=0.0`),
+  deixando a saída no lucro livre para ser fechada manualmente na mão.
+- **Orçamento ATR com mais de 100% (até 500%).** O seletor de `% do orçamento`
+  agora aceita valores superiores a 100% (faixa de 1 a 500%), com presets
+  rápidos de 50%, 75%, 100%, 150% e 200%, e slider contínuo até 300%. O stop
+  e o lote se ajustam proporcionalmente ao novo alvo.
+- **Isolamento de pares na execução de ordens.** Nova grade de seleção de pares
+  específicos da moeda escolhida. Com 1 toque em qualquer par, ele é ISOLADO
+  (os demais são desativados); toque no isolado volta todos os pares, e novos
+  toques permitem compor qualquer subconjunto (ex.: operar apenas NZDUSD e NZDJPY).
+  O lote e o risco da cesta são recalculados divididos igualmente apenas entre os
+  pares isolados. Botão "todos" reseta a seleção para a cesta completa.
 - **Meta de lucro por calendário, para a conta de corretora** (objetivo "Meta
   de lucro", ao lado dos dois de mesa). Não são regras que reprovam: é um
   **alvo** (100k) e um **horizonte** (2 meses), e o app divide isso em meta do
@@ -28,6 +48,11 @@ Mudou algo relevante? Acrescente aqui (uma linha por mudança, agrupada).
   se anuncia ("segue a conta ativa") quando há mais de uma. O que fica
   amarrado a uma conta que sumiu do `accounts.json` **não desaparece**:
   aparece em todas, marcado, porque senão não haveria tela por onde reamarrar.
+
+### Modificado
+- **Aba Análise dedicada exclusivamente ao CSS:** removidos os cards do IFM e do
+  Orçamento (ATR) da aba de análise. O card do CSS agora cobre todo o espaço da
+  aba (largura e altura totais, sem restrições de coluna estreita ou max-width de 1180px).
 
 ### Corrigido
 - **Desafio sem conta amarrada era avaliado na PRIMEIRA conta configurada**, e
