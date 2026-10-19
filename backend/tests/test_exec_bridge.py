@@ -132,8 +132,20 @@ def captura_req(bridge, monkeypatch):
 def test_plan_sl_opcional(captura_req):
     exec_bridge.plan("main", "NZD", "sell", 2, 1, "D1")
     assert "sl=1" in captura_req["req"]
+    assert "tp=1" in captura_req["req"]
     exec_bridge.plan("main", "NZD", "sell", 2, 1, "D1", use_sl=False)
     assert "sl=0" in captura_req["req"]
+
+
+def test_plan_tp_opcional(captura_req):
+    # stop com take profit (padrão)
+    exec_bridge.plan("main", "NZD", "sell", 2, 1, "D1")
+    assert "tp=1" in captura_req["req"]
+    assert "sl=1" in captura_req["req"]
+    # stop SEM take profit (ordens com stop loss mas sem alvo automático)
+    exec_bridge.plan("main", "NZD", "sell", 2, 1, "D1", use_tp=False)
+    assert "tp=0" in captura_req["req"]
+    assert "sl=1" in captura_req["req"]
 
 
 def test_plan_alvo_manual(captura_req):
@@ -153,15 +165,44 @@ def test_plan_pct_do_orcamento(captura_req):
     assert "tp_pct=100.0" in captura_req["req"]        # default: orçamento inteiro
     exec_bridge.plan("main", "NZD", "sell", 2, 1, "D1", tp_pct=40)
     assert "tp_pct=40.0" in captura_req["req"]
+    # agora aceita mais de 100% do orçamento (ex.: 150%, 200%)
+    exec_bridge.plan("main", "NZD", "sell", 2, 1, "D1", tp_pct=150)
+    assert "tp_pct=150.0" in captura_req["req"]
+    exec_bridge.plan("main", "NZD", "sell", 2, 1, "D1", tp_pct=200)
+    assert "tp_pct=200.0" in captura_req["req"]
     # alvo manual não usa a % (o número de pips já é absoluto)
     exec_bridge.plan("main", "NZD", "sell", 2, 1, "D1", tp_mode="manual", tp_pips=30, tp_pct=40)
     assert "tp_pct=" not in captura_req["req"]
 
 
 def test_plan_valida_pct(bridge):
-    for pct in (0, 0.5, 101, "abc"):
+    for pct in (0, 0.5, 501, "abc"):
         r = exec_bridge.plan("main", "NZD", "sell", 2, 1, "D1", tp_pct=pct)
-        assert r["ok"] is False and "1..100" in r["error"]
+        assert r["ok"] is False and "1..500" in r["error"]
+
+
+def test_plan_isolar_pares(captura_req):
+    # isolar por lista de pares
+    exec_bridge.plan("main", "NZD", "sell", 2, 1, "D1", pairs=["NZDUSD", "NZDJPY"])
+    assert "pairs=NZDUSD,NZDJPY" in captura_req["req"]
+    # isolar por string CSV
+    exec_bridge.plan("main", "NZD", "sell", 2, 1, "D1", pairs="NZDUSD, AUDNZD")
+    assert "pairs=NZDUSD,AUDNZD" in captura_req["req"]
+    # isolar um único par
+    exec_bridge.plan("main", "NZD", "sell", 2, 1, "D1", pairs=["NZDUSD"])
+    assert "pairs=NZDUSD" in captura_req["req"]
+    # sem isolar (default / None)
+    exec_bridge.plan("main", "NZD", "sell", 2, 1, "D1")
+    assert "pairs=" not in captura_req["req"]
+
+
+def test_plan_isolar_pares_valida(bridge):
+    # par fora do universo G8
+    r = exec_bridge.plan("main", "USD", "buy", 2, 1, "D1", pairs=["BTCUSD"])
+    assert r["ok"] is False and "fora do universo G8" in r["error"]
+    # par não pertence à moeda da cesta
+    r = exec_bridge.plan("main", "NZD", "sell", 2, 1, "D1", pairs=["EURUSD"])
+    assert r["ok"] is False and "não pertence à cesta NZD" in r["error"]
 
 
 def test_plan_lote_por_ganho(captura_req):
@@ -188,3 +229,29 @@ def test_plan_valida_alvo_manual(bridge):
         assert r["ok"] is False and "1..20000" in r["error"]
     r = exec_bridge.plan("main", "NZD", "sell", 2, 1, "D1", tp_mode="xpto")
     assert r["ok"] is False and "atr ou manual" in r["error"]
+
+
+def test_api_exec_plan_tp_and_pairs(bridge, monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.main import app
+    monkeypatch.setattr(settings, "api_token", "tok-teste")
+
+    captured = {}
+
+    def fake_wait(files_dir, rid, timeout=1.0):
+        captured["req"] = (bridge / "Files" / "app_cmd" / "order_request.txt").read_text()
+        return {"id": rid, "ok": True, "stage": "plan",
+                "plan": {"plan_id": rid, "use_sl": True, "use_tp": False, "legs": []}}
+
+    monkeypatch.setattr(exec_bridge, "_wait_result", fake_wait)
+    client = TestClient(app)
+    res = client.post("/api/exec/plan", params={"token": "tok-teste"}, json={
+        "account": "main", "ccy": "NZD", "dir": "sell", "rr": 2, "risk_pct": 1,
+        "sl": True, "tp": False, "tp_pct": 150, "pairs": ["NZDUSD"]
+    })
+    assert res.status_code == 200
+    req = captured["req"]
+    assert "sl=1" in req
+    assert "tp=0" in req
+    assert "tp_pct=150.0" in req
+    assert "pairs=NZDUSD" in req

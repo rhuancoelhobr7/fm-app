@@ -13,13 +13,13 @@
 (function () {
   var pref = "auto";
   try { pref = localStorage.getItem("fm_theme") || "auto"; } catch (e) {}
-  var dark = pref === "dark" || (pref !== "light" && !matchMedia("(prefers-color-scheme: light)").matches);
-  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  var eff = pref === "auto" ? (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark") : pref;
+  document.documentElement.dataset.theme = eff;
 })();
 </script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="styles.css?v=65">
 </head>
 <body>
 
@@ -92,10 +92,12 @@
     <!-- resumo do que está selecionado, numa linha só (montado no live.js) -->
     <div class="exec-resumo" id="exec-resumo"></div>
     <div class="exec-row stack" id="exec-ccy"></div>
+    <div class="exec-row stack" id="exec-pairs"></div>
     <div class="exec-row" id="exec-dir"></div>
     <div class="exec-row" id="exec-tp"></div>
     <div class="exec-row" id="exec-tp-pips" hidden></div>
     <div class="exec-row" id="exec-tp-pct" hidden></div>
+    <div class="exec-row" id="exec-tp-toggle"></div>
     <div class="exec-row" id="exec-sl"></div>
     <div class="exec-row" id="exec-rr"></div>
     <div class="exec-row" id="exec-size"></div>
@@ -121,13 +123,33 @@
     </div>
     <div class="meta" id="css-meta"></div>
     <div class="css-toolbar">
-      <span class="tlabel">escala</span>
+      <span class="tlabel">zoom x</span>
       <button class="mini" id="css-zoom-out" title="afastar (menos px/barra)">−</button>
       <button class="mini" id="css-zoom-in" title="aproximar (mais px/barra)">+</button>
+      <div class="yzoom-group">
+        <span class="tlabel">zoom y</span>
+        <div class="yzoom-tabs" id="css-yzoom-tabs">
+          <button class="yzoom-btn" data-z="auto" title="Escala automática: acomoda picos para ver além de ±1.0">Auto</button>
+          <button class="yzoom-btn" data-z="1.0" title="Escala fixa ±1.0 (visão de perto)">±1.0</button>
+          <button class="yzoom-btn" data-z="2.0" title="Escala fixa ±2.0">±2.0</button>
+          <button class="yzoom-btn" data-z="3.0" title="Escala fixa ±3.0">±3.0</button>
+        </div>
+      </div>
       <span class="tlabel">margem</span>
       <button class="mini" id="css-shift-dec" title="menos margem">−</button>
       <button class="mini" id="css-shift-inc" title="mais margem">+</button>
       <button class="mini" id="css-cursor" title="cursor: data/hora e valores do ponto">✛</button>
+      <div class="theme-tabs-group" id="css-theme-group">
+        <span class="tlabel">tema</span>
+        <div class="theme-tabs" id="css-theme-tabs">
+          <button type="button" class="theme-tab-btn" data-th="dark" title="Escuro Grafite"><span class="theme-tab-dot" style="--dot-col:#7aa8ff"></span><span>🌙</span></button>
+          <button type="button" class="theme-tab-btn" data-th="blue" title="Azul Midnight"><span class="theme-tab-dot" style="--dot-col:#38bdf8"></span><span>🌊</span></button>
+          <button type="button" class="theme-tab-btn" data-th="orange" title="Laranja Sunset"><span class="theme-tab-dot" style="--dot-col:#f97316"></span><span>🔥</span></button>
+          <button type="button" class="theme-tab-btn" data-th="emerald" title="Esmeralda Matrix"><span class="theme-tab-dot" style="--dot-col:#10b981"></span><span>🌲</span></button>
+          <button type="button" class="theme-tab-btn" data-th="purple" title="Roxo Ametista"><span class="theme-tab-dot" style="--dot-col:#a855f7"></span><span>🔮</span></button>
+          <button type="button" class="theme-tab-btn" data-th="light" title="Claro Daylight"><span class="theme-tab-dot" style="--dot-col:#2563eb"></span><span>☀️</span></button>
+        </div>
+      </div>
       <button class="mini fs" id="css-fs" title="tela cheia">⛶ tela cheia</button>
     </div>
     <div class="css-replay" id="css-replay">
@@ -141,45 +163,6 @@
     </div>
     <div class="css-chart" id="css-chart"></div>
     <div id="css-rows"></div>
-  </section>
-  </div>
-
-  <div class="col">
-  <section class="card" id="card-ifm">
-    <div class="card-head">
-      <h2>Índice de força <em>IFM</em></h2>
-      <div class="tf-tabs" id="ifm-tabs"></div>
-    </div>
-    <div class="ml-card" id="ifm-active"></div>
-    <div id="ifm-rows"></div>
-    <div id="met-wrap">
-      <div class="met-head">
-        <h3>Métricas-Z</h3>
-        <div class="tf-tabs" id="met-tabs"></div>
-      </div>
-      <div class="met-scroll">
-        <table class="met-table">
-          <thead>
-            <tr><th>#</th><th>moeda</th><th>força</th><th>zS</th><th>vel</th><th>zvel</th><th>acel</th><th>zMov</th><th>zHist</th><th>cesta</th><th>mtf</th><th>dia%</th><th>score</th></tr>
-          </thead>
-          <tbody id="met-body"></tbody>
-        </table>
-      </div>
-    </div>
-  </section>
-
-  <section class="card" id="card-atr">
-    <div class="card-head">
-      <h2>Orçamento <em>ATR</em></h2>
-      <span class="tag" id="atr-tf">—</span>
-    </div>
-    <div class="meta" id="atr-meta"></div>
-    <table class="atr-table">
-      <thead>
-        <tr><th>Par</th><th>Orçam%</th><th>Andou%</th><th>Saldo%</th><th>Net%</th><th>Pips</th><th></th></tr>
-      </thead>
-      <tbody id="atr-body"></tbody>
-    </table>
   </section>
   </div>
  </section>
@@ -250,19 +233,59 @@
     <div class="chart-fs-panel" id="fs-panel">
       <button class="mini fs-panel-toggle" id="fs-panel-toggle" title="minimizar painel">–</button>
       <div class="fs-panel-body">
-        <div class="tf-tabs" id="fs-tabs"></div>
+        <div class="fs-nav-row">
+          <div class="tf-tabs" id="fs-tabs"></div>
+          <div class="yzoom-group">
+            <span class="yzoom-label">ZOOM Y</span>
+            <div class="yzoom-tabs" id="fs-yzoom-tabs">
+              <button class="yzoom-btn" data-z="auto" title="Escala automática: acomoda picos para ver além de ±1.0">Auto (além)</button>
+              <button class="yzoom-btn" data-z="1.0" title="Escala fixa ±1.0 (visão de perto)">±1.0</button>
+              <button class="yzoom-btn" data-z="2.0" title="Escala fixa ±2.0">±2.0</button>
+              <button class="yzoom-btn" data-z="3.0" title="Escala fixa ±3.0">±3.0</button>
+            </div>
+          </div>
+          <div class="theme-tabs-group" id="fs-theme-group">
+            <span class="theme-tabs-label">TEMA</span>
+            <div class="theme-tabs" id="fs-theme-tabs">
+              <button type="button" class="theme-tab-btn" data-th="dark" title="Escuro Grafite"><span class="theme-tab-dot" style="--dot-col:#7aa8ff"></span><span>🌙</span><span class="theme-tab-name">Grafite</span></button>
+              <button type="button" class="theme-tab-btn" data-th="blue" title="Azul Midnight"><span class="theme-tab-dot" style="--dot-col:#38bdf8"></span><span>🌊</span><span class="theme-tab-name">Azul</span></button>
+              <button type="button" class="theme-tab-btn" data-th="orange" title="Laranja Sunset"><span class="theme-tab-dot" style="--dot-col:#f97316"></span><span>🔥</span><span class="theme-tab-name">Laranja</span></button>
+              <button type="button" class="theme-tab-btn" data-th="emerald" title="Esmeralda Matrix"><span class="theme-tab-dot" style="--dot-col:#10b981"></span><span>🌲</span><span class="theme-tab-name">Esmeralda</span></button>
+              <button type="button" class="theme-tab-btn" data-th="purple" title="Roxo Ametista"><span class="theme-tab-dot" style="--dot-col:#a855f7"></span><span>🔮</span><span class="theme-tab-name">Roxo</span></button>
+              <button type="button" class="theme-tab-btn" data-th="light" title="Claro Daylight"><span class="theme-tab-dot" style="--dot-col:#2563eb"></span><span>☀️</span><span class="theme-tab-name">Claro</span></button>
+            </div>
+          </div>
+        </div>
         <div class="ccy-legend fs" id="fs-legend"></div>
       </div>
     </div>
     <div class="chart-fs-ctrl">
-      <button class="mini" id="fs-zoom-out" title="afastar">⊖</button>
-      <button class="mini" id="fs-zoom-in" title="aproximar">⊕</button>
-      <button class="mini" id="fs-shift-dec" title="menos margem">−</button>
-      <button class="mini" id="fs-shift-inc" title="mais margem">+</button>
+      <div class="ctrl-btn-group" title="Zoom horizontal (barras)">
+        <button class="mini" id="fs-zoom-out" title="zoom horizontal: afastar">⊖</button>
+        <button class="mini" id="fs-zoom-in" title="zoom horizontal: aproximar">⊕</button>
+      </div>
+      <div class="ctrl-btn-group" title="Margem à direita (shift)">
+        <button class="mini" id="fs-shift-dec" title="menos margem (shift)">⇤</button>
+        <button class="mini" id="fs-shift-inc" title="mais margem (shift)">⇥</button>
+      </div>
       <button class="mini" id="fs-cursor" title="cursor: data/hora e valores do ponto">✛</button>
+      <div class="fs-theme-wrap" id="fs-theme-wrap">
+        <button class="mini" id="fs-theme" title="tema de cores do gráfico">🎨</button>
+        <div class="fs-theme-popover" id="fs-theme-popover" hidden>
+          <div class="fs-theme-head">
+            <span class="fs-theme-title">Temas de cor</span>
+            <button class="fs-theme-close" id="fs-theme-close" type="button" title="fechar">✕</button>
+          </div>
+          <div class="fs-theme-grid" id="fs-theme-grid"></div>
+          <div class="fs-theme-foot">
+            <button type="button" class="mini ghost fs-reload-pwa" id="fs-reload-pwa" title="Forçar limpeza de cache e recarregar app">↻ Atualizar app (PWA)</button>
+          </div>
+        </div>
+      </div>
       <button class="mini" id="fs-rotate" title="girar">⟳</button>
-      <button class="mini" id="fs-close" title="fechar">✕</button>
+      <button class="mini close" id="fs-close" title="fechar">✕</button>
     </div>
+    <div class="fs-theme-toast" id="fs-theme-toast" hidden></div>
   </div>
   <!-- MEIO: o gráfico (inner gira 90° no retrato) -->
   <div class="chart-fs-stage" id="chart-fs-stage">
@@ -286,12 +309,12 @@
 
 <!-- clássicos e nesta ordem, de propósito: um escopo global só, sem bundler
      (ver docs/ECOSSISTEMA.md §2). core.js declara o que live.js usa. -->
-<script src="core.js"></script>
-<script src="charts.js"></script>
-<script src="live.js"></script>
-<script src="reports.js"></script>
-<script src="metas.js"></script>
-<script src="diario.js"></script>
-<script src="config.js"></script>
+<script src="core.js?v=65"></script>
+<script src="charts.js?v=65"></script>
+<script src="live.js?v=65"></script>
+<script src="reports.js?v=65"></script>
+<script src="metas.js?v=65"></script>
+<script src="diario.js?v=65"></script>
+<script src="config.js?v=65"></script>
 </body>
 </html>

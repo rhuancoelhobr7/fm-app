@@ -176,16 +176,17 @@ Mudou um exporter? Atualizar TAMBÉM o mock correspondente e este contrato.
 - [x] **Fase 3 — Execução da cesta**: EA `OrderBridge` (Experts/) executa;
   backend só orquestra via `MQL5/Files/app_cmd/` (order_request.txt →
   order_result.json). Montador no EA: moeda+direção → pares do Market
-  Watch; TP = pips do orçamento ATR (réplica do ComputeBudget, TF D1/W1) —
-  inteiro ou só `tp_pct`% dele, p/ alvo mais curto — **ou** alvo manual em pips
+  Watch (com opção de **isolar pares** específicos ou operar pares avulsos);
+  TP = pips do orçamento ATR (réplica do ComputeBudget, TF D1/W1) —
+  fatia customizável via `tp_pct`% (agora aceita mais de 100%, até 500%) **ou** alvo manual em pips
   (`tp_mode=manual`), SL = TP/RR. Lote: `size_mode=risk` → risco% ÷ pares
   válidos; `size_mode=money` → ganho alvo em dinheiro (`target_money`) ÷ pares,
   e o risco cai onde cair (alvo/RR, clampado pelo teto: quem encolhe é o alvo,
-  `target_capped`). Encurtar o alvo não
-  mexe no risco: o SL encolhe junto (alvo/RR) e o lote sobe na mesma proporção.
-  O SL é **opcional** (`sl=0`): a ordem vai sem stop e o lote segue
-  dimensionado pela distância de referência TP/RR — o risco mostrado vira só
-  referência e a perda fica sem trava (o app pede confirmação extra).
+  `target_capped`). Encurtar ou alongar o alvo não
+  mexe no risco: o SL acompanha (alvo/RR) e o lote se ajusta na proporção inversa.
+  O SL e o TP são **opcionais e independentes**:
+  - `sl=0`: ordem vai sem stop e o lote segue dimensionado pela distância de referência TP/RR (perda destravada).
+  - `tp=0`: ordem vai **com stop loss mas sem take profit** (`use_tp=False`), permitindo saída manual no lucro com proteção de stop garantida.
   As 4 camadas da regra 3 estão em
   `exec_bridge.py` + EA: dry-run (plan ≠ execute), kill switch persistido
   (backend/data/kill_switch.json ⇄ app_cmd/kill.txt), exposição

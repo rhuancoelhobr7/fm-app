@@ -8,6 +8,17 @@
 
 const $ = (id) => document.getElementById(id);
 const CCY_ORDER = ["USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD"];
+window.CCY_ORDER = CCY_ORDER;
+/* Grupos de moedas por sessão de mercado:
+   - Tóquio: JPY, AUD, NZD (Ásia / Pacífico)
+   - Londres: EUR, GBP, CHF (Europa)
+   - Nova York: USD, CAD (América) */
+const CCY_GROUPS = [
+  { id: "toquio", name: "Tóquio", ccys: ["JPY", "AUD", "NZD"] },
+  { id: "londres", name: "Londres", ccys: ["EUR", "GBP", "CHF"] },
+  { id: "ny", name: "Nova York", ccys: ["USD", "CAD"] },
+];
+window.CCY_GROUPS = CCY_GROUPS;
 /* Cores das moedas: os valores moram no styles.css (`--c-USD`…), um jogo por
    tema — no claro os tons neon do escuro somem no branco. Aqui só os tokens:
    var() vale tanto em style inline quanto em atributo de SVG inline, então a
@@ -23,50 +34,93 @@ let accId = localStorage.getItem("acc_id") || "";   // conta MT5 selecionada
 let accounts = [];
 
 /* ---------- tema ---------- */
-/* 3 estados no mesmo botão: auto (segue o sistema) → claro → escuro → auto.
-   Em "auto" a chave sai do localStorage — assim o sistema volta a mandar, em
-   vez de congelar o valor de hoje. O <head> já resolveu o tema inicial; aqui
-   só o ciclo, o ícone e a cor da barra do navegador. */
-const THEMES = ["auto", "light", "dark"];
-/* emoji (com VS16) em vez de glifo mono: ☀/☾ caem em fonte de símbolo e saem
-   minúsculos e desalinhados em parte dos aparelhos */
-const THEME_UI = {
-  auto: ["🌗", "automático (segue o sistema)"],
-  light: ["☀️", "claro"],
-  dark: ["🌙", "escuro"],
-};
+/* Temas disponíveis no app e especialmente no modo tela cheia do gráfico CSS:
+   - dark: Escuro padrão (grafite)
+   - blue: Azul noturno / Midnight Ocean
+   - orange: Laranja / Âmbar Sunset
+   - emerald: Esmeralda / Matrix
+   - purple: Roxo / Ametista Cyberpunk
+   - light: Claro (daylight)
+   - auto: Segue o sistema (claro no dia, escuro à noite)
+*/
+const THEME_DATA = [
+  { id: "dark", icon: "🌙", name: "Grafite", full: "Escuro (Grafite)", desc: "Neutro profissional", bg: "#070a11", acc: "#7aa8ff" },
+  { id: "blue", icon: "🌊", name: "Azul", full: "Azul (Midnight Ocean)", desc: "Oceano profundo", bg: "#091a38", acc: "#38bdf8" },
+  { id: "orange", icon: "🔥", name: "Laranja", full: "Laranja (Âmbar Sunset)", desc: "Sunset quente", bg: "#271205", acc: "#f97316" },
+  { id: "emerald", icon: "🌲", name: "Esmeralda", full: "Esmeralda (Matrix)", desc: "Floresta profunda", bg: "#062217", acc: "#10b981" },
+  { id: "purple", icon: "🔮", name: "Roxo", full: "Roxo (Ametista)", desc: "Cosmic neon", bg: "#1d0933", acc: "#a855f7" },
+  { id: "light", icon: "☀️", name: "Claro", full: "Claro (Daylight)", desc: "Alta legibilidade", bg: "#eef2f7", acc: "#2563eb" },
+  { id: "auto", icon: "🌗", name: "Automático", full: "Automático (sistema)", desc: "Segue o sistema", bg: "#070a11", acc: "#7aa8ff" },
+];
+window.THEME_DATA = THEME_DATA;
+
+const THEMES = THEME_DATA.map((t) => t.id);
+window.THEMES = THEMES;
+
+const THEME_UI = Object.fromEntries(THEME_DATA.map((t) => [t.id, [t.icon, t.full, t.bg, t.acc]]));
+window.THEME_UI = THEME_UI;
+
 const sysLight = window.matchMedia("(prefers-color-scheme: light)");
 let theme = localStorage.getItem("fm_theme") || "auto";
 if (!THEMES.includes(theme)) theme = "auto";
+window.getTheme = () => theme;
 
 function applyTheme() {
   const eff = theme === "auto" ? (sysLight.matches ? "light" : "dark") : theme;
   document.documentElement.dataset.theme = eff;
   /* a meta theme-color sai do próprio token: o CSS é a fonte única das cores */
   const bg = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
-  if (bg) $("meta-theme").setAttribute("content", bg);
-  const [icon, label] = THEME_UI[theme];
-  $("theme-btn").textContent = icon;
-  $("theme-btn").title = `tema: ${label} — toque p/ trocar`;
+  if (bg && $("meta-theme")) $("meta-theme").setAttribute("content", bg);
+  const info = THEME_UI[theme] || THEME_UI.auto;
+  const [icon, label] = info;
+  const b = $("theme-btn");
+  if (b) {
+    b.textContent = icon;
+    b.title = `tema: ${label} — toque p/ trocar`;
+  }
+  if (window.updateThemeUIs) window.updateThemeUIs();
 }
+window.applyTheme = applyTheme;
 
-function cycleTheme() {
-  theme = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length];
+function setTheme(t) {
+  if (!THEMES.includes(t)) t = "auto";
+  const changed = (theme !== t);
+  theme = t;
   if (theme === "auto") localStorage.removeItem("fm_theme");
   else localStorage.setItem("fm_theme", theme);
   applyTheme();
+  if (changed) {
+    for (const p of Object.values(PAGES)) {
+      if (p && p.reset) p.reset();
+    }
+    if (typeof render === "function" && last) {
+      render(last);
+    }
+  }
 }
+window.setTheme = setTheme;
+
+function cycleTheme() {
+  const next = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length];
+  setTheme(next);
+}
+window.cycleTheme = cycleTheme;
 
 function initTheme() {
-  $("theme-btn").addEventListener("click", cycleTheme);
+  const tb = $("theme-btn");
+  if (tb) tb.addEventListener("click", cycleTheme);
   sysLight.addEventListener("change", () => { if (theme === "auto") applyTheme(); });
   applyTheme();
 }
 
 /* ---------- gate ---------- */
 async function tryToken(t) {
-  const r = await fetch(`/api/ping?token=${encodeURIComponent(t)}`);
-  return r.ok;
+  try {
+    const r = await fetch(`/api/ping?token=${encodeURIComponent(t)}`);
+    return r.ok;
+  } catch (e) {
+    return null;   // null = erro de rede (distinto de false = token recusado)
+  }
 }
 
 function showGate(msg = "") {
@@ -79,7 +133,13 @@ function showGate(msg = "") {
 $("gate-go").addEventListener("click", async () => {
   const t = $("gate-token").value.trim();
   if (!t) return;
-  if (await tryToken(t)) {
+  $("gate-err").textContent = "Verificando…";
+  $("gate-go").disabled = true;
+  const ok = await tryToken(t);
+  $("gate-go").disabled = false;
+  if (ok === null) {
+    $("gate-err").textContent = "Erro de rede — verifique se o backend está acessível.";
+  } else if (ok) {
     token = t;
     localStorage.setItem("app_token", t);
     $("gate").classList.remove("show");
@@ -401,6 +461,21 @@ if ("serviceWorker" in navigator) {
     document.addEventListener("visibilitychange", checar);
   }).catch(() => {});
 }
+
+async function forceAppUpdate() {
+  try {
+    if ("serviceWorker" in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      for (const reg of regs) await reg.unregister();
+    }
+    if ("caches" in window) {
+      const keys = await caches.keys();
+      for (const k of keys) await caches.delete(k);
+    }
+  } catch (e) {}
+  location.reload(true);
+}
+window.forceAppUpdate = forceAppUpdate;
 // redimensionar a janela muda a largura da coluna: o `sig` do CSS já carrega
 // essa largura, então basta pedir um render (throttled) pra o gráfico refazer
 window.addEventListener("resize", scheduleRender);
