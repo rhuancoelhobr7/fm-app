@@ -60,6 +60,7 @@ input string InpWindows            = "4,12,26,52,104,156"; // janelas do orçame
 #define RES_FILE  "order_result.json"
 #define DONE_FILE CMD_DIR + "last_done.txt"
 #define KILL_FILE CMD_DIR + "kill.txt"
+#define PLAN_FILE CMD_DIR + "current_plan.txt"
 
 string CUR[8] = {"USD","EUR","GBP","JPY","CHF","CAD","AUD","NZD"};
 CTrade gTrade;
@@ -218,6 +219,86 @@ void SetDone(const string id)
 {
    int h = FileOpen(DONE_FILE, FILE_WRITE | FILE_TXT | FILE_ANSI);
    if(h != INVALID_HANDLE) { FileWriteString(h, id); FileClose(h); }
+}
+
+void ClearPlan()
+{
+   gPlanId = "";
+   gPlanTime = 0;
+   gPlanN = 0;
+   if(FileIsExist(PLAN_FILE)) FileDelete(PLAN_FILE);
+}
+
+// Persiste o plano corrente em app_cmd/current_plan.txt para sobreviver a
+// reinicializacoes do EA (troca de timeframe, alteracao de inputs, restart).
+void SavePlan()
+{
+   string tmp = PLAN_FILE + ".tmp";
+   int h = FileOpen(tmp, FILE_WRITE | FILE_TXT | FILE_ANSI);
+   if(h == INVALID_HANDLE) return;
+   FileWriteString(h, "id=" + gPlanId + "\n");
+   FileWriteString(h, "time=" + IntegerToString((long)gPlanTime) + "\n");
+   FileWriteString(h, "ccy=" + gPlanCcy + "\n");
+   FileWriteString(h, "dir=" + gPlanDir + "\n");
+   FileWriteString(h, "use_sl=" + (gPlanUseSL ? "1" : "0") + "\n");
+   FileWriteString(h, "use_tp=" + (gPlanUseTP ? "1" : "0") + "\n");
+   FileWriteString(h, "n=" + IntegerToString(gPlanN) + "\n");
+   for(int i = 0; i < gPlanN; i++)
+   {
+      FileWriteString(h, "leg=" + gLegSym[i] + "|" + IntegerToString(gLegSide[i]) + "|" +
+                         DoubleToString(gLegLot[i], 8) + "|" +
+                         DoubleToString(gLegSL[i], 8) + "|" +
+                         DoubleToString(gLegTP[i], 8) + "\n");
+   }
+   FileClose(h);
+   FileMove(tmp, 0, PLAN_FILE, FILE_REWRITE);
+}
+
+bool LoadPlan()
+{
+   int h = FileOpen(PLAN_FILE, FILE_READ | FILE_TXT | FILE_ANSI);
+   if(h == INVALID_HANDLE) return false;
+   string pid = "", ccy = "", dir = "";
+   datetime ptime = 0;
+   bool useSL = true, useTP = true;
+   int expectedN = 0, loadedN = 0;
+   while(!FileIsEnding(h))
+   {
+      string line = FileReadString(h);
+      int eq = StringFind(line, "=");
+      if(eq <= 0) continue;
+      string k = StringSubstr(line, 0, eq);
+      string v = StringSubstr(line, eq + 1);
+      if(k == "id")          pid = v;
+      else if(k == "time")   ptime = (datetime)StringToInteger(v);
+      else if(k == "ccy")    ccy = v;
+      else if(k == "dir")    dir = v;
+      else if(k == "use_sl") useSL = (v != "0");
+      else if(k == "use_tp") useTP = (v != "0");
+      else if(k == "n")      expectedN = (int)StringToInteger(v);
+      else if(k == "leg" && loadedN < MAXLEGS)
+      {
+         string parts[];
+         if(StringSplit(v, '|', parts) >= 5)
+         {
+            gLegSym[loadedN]  = parts[0];
+            gLegSide[loadedN] = (int)StringToInteger(parts[1]);
+            gLegLot[loadedN]  = StringToDouble(parts[2]);
+            gLegSL[loadedN]   = StringToDouble(parts[3]);
+            gLegTP[loadedN]   = StringToDouble(parts[4]);
+            loadedN++;
+         }
+      }
+   }
+   FileClose(h);
+   if(pid == "" || expectedN <= 0 || expectedN > MAXLEGS || loadedN != expectedN)
+   {
+      ClearPlan();
+      return false;
+   }
+   gPlanId = pid; gPlanTime = ptime; gPlanCcy = ccy; gPlanDir = dir;
+   gPlanUseSL = useSL; gPlanUseTP = useTP; gPlanN = loadedN;
+   return true;
 }
 
 bool KillOn() { return FileIsExist(KILL_FILE); }
@@ -547,6 +628,7 @@ void DoPlan(const string id)
    if(gPlanN == 0) { Fail(id, "plan", "nenhuma perna executável (lotes abaixo do mínimo?)"); return; }
 
    gPlanId = id; gPlanTime = TimeCurrent(); gPlanCcy = ccy; gPlanDir = dir; gPlanUseSL = useSL; gPlanUseTP = useTP;
+   SavePlan();
 
    WriteResult("{" + SE_Head() + ",\"id\":\"" + SE_JsonEsc(id) + "\",\"ok\":true,\"stage\":\"plan\"" +
                ",\"kill\":" + (KillOn() ? "true" : "false") +
@@ -578,9 +660,10 @@ void DoPlan(const string id)
 //+------------------------------------------------------------------+
 void DoExecute(const string id)
 {
+   if(gPlanId == "") LoadPlan();
    string pid = Req("plan_id");
    if(pid == "" || pid != gPlanId) { Fail(id, "execute", "plano desconhecido/expirado — monte de novo"); return; }
-   if(TimeCurrent() - gPlanTime > InpMaxPlanAgeSec) { Fail(id, "execute", "plano velho demais — monte de novo"); return; }
+   if(TimeCurrent() - gPlanTime > InpMaxPlanAgeSec) { ClearPlan(); Fail(id, "execute", "plano velho demais — monte de novo"); return; }
    // camada (c): exposição por moeda
    int openPairs = OpenPairsOfCcy(gPlanCcy);
    if(openPairs > InpMaxOpenPairsPerCcy)
@@ -617,7 +700,7 @@ void DoExecute(const string id)
                ",\"price\":" + SE_Num(gTrade.ResultPrice(), 5) + "}";
    }
    string oldPlan = gPlanId;
-   gPlanId = "";   // plano consumido: nunca executa duas vezes
+   ClearPlan();   // plano consumido: nunca executa duas vezes
    WriteResult("{" + SE_Head() + ",\"id\":\"" + SE_JsonEsc(id) + "\",\"ok\":" + (okCount > 0 ? "true" : "false") +
                ",\"stage\":\"executed\",\"kill\":false" +
                ",\"plan_id\":\"" + SE_JsonEsc(oldPlan) + "\"" +
@@ -672,6 +755,7 @@ void OnTimer()
 int OnInit()
 {
    BuildWindows();
+   LoadPlan();
    EventSetTimer(1);
    Print("OrderBridge: pronto. Aguardando comandos em MQL5/Files/app_cmd/.");
    return INIT_SUCCEEDED;
