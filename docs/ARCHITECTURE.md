@@ -139,7 +139,7 @@ Execução (fase 3): live.js ─POST /api/exec/*─► exec_bridge.py ─arquivo
   `plan/execute/close_basket` (escrevem `order_request.txt`, leem `order_result.json`), gates.
   Campos do `plan`: `ccy/dir/rr/risk_pct/tf` + `sl` (`0` = sem stop loss),
   `tp` (`0` = sem take profit, permitindo SL sem TP),
-  `tp_mode` (`atr` = saldo do orçamento × `tp_pct`% [1..500%] | `manual` + `tp_pips` = alvo fixo),
+  `tp_mode` (`atr` = saldo do orçamento × `tp_pct`% [1..500%] | `open` + `open_offset` = stop na abertura e take amplitude × RR | `manual` + `tp_pips` = alvo fixo),
   `pairs` (pares específicos da cesta a isolar) e `size_mode` (`risk` = lote pelo `risk_pct` | `money` + `target_money` = lote
   pelo ganho que se quer buscar; o risco vira alvo/RR).
 - **`config.py`** — `Settings` (`.env`): tokens, `MT5_FILES_DIR`, `mock`, `stale_*`, `exec_*`.

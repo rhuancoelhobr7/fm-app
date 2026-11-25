@@ -357,6 +357,83 @@ void TMA(const double &cl[], int copied, int N, double &out[])
 //| Continua ancorado em AnchorTime(): em REPLAY/backtest nenhuma    |
 //| barra posterior a ancora entra na conta.                         |
 //+------------------------------------------------------------------+
+//| v2.35: busca preco, maxima e minima de um simbolo entre tStart e |
+//| tEnd (instante da ancora de replay) sem contaminacao futura.     |
+//| Garante que barras ainda abertas na ancora (ex: W1, D1, MN)      |
+//| usem o fechamento daquele instante em vez do fechamento atual.   |
+//+------------------------------------------------------------------+
+void GetBarHistoryToAnchor(string sym, ENUM_TIMEFRAMES rtf, datetime tStart, datetime tEnd,
+                           double &outClose, double &outHigh, double &outLow)
+{
+   outClose = 0.0;
+   outHigh  = 0.0;
+   outLow   = 0.0;
+   if(tEnd <= 0) return;
+   if(tStart <= 0 || tStart > tEnd) tStart = tEnd;
+
+   // 1. Preco pontual no instante tEnd (close da barra na ancora)
+   ENUM_TIMEFRAMES fineTfs[5] = {PERIOD_M1, PERIOD_M5, PERIOD_M15, PERIOD_H1, PERIOD_CURRENT};
+   for(int i = 0; i < 5; i++)
+   {
+      double pc[]; ArraySetAsSeries(pc, true);
+      if(CopyClose(sym, fineTfs[i], tEnd, 1, pc) == 1 && pc[0] > 0)
+      {
+         outClose = pc[0];
+         break;
+      }
+   }
+   if(outClose <= 0) return;
+   outHigh = outClose;
+   outLow  = outClose;
+
+   // 2. Maxima e minima acumuladas de tStart ate tEnd
+   ENUM_TIMEFRAMES rangeTfs[4];
+   int nTfs = 0;
+   if(rtf >= PERIOD_D1)
+   {
+      rangeTfs[0] = PERIOD_H1;
+      rangeTfs[1] = PERIOD_M15;
+      rangeTfs[2] = PERIOD_M5;
+      rangeTfs[3] = PERIOD_M1;
+      nTfs = 4;
+   }
+   else if(rtf >= PERIOD_H1)
+   {
+      rangeTfs[0] = PERIOD_M5;
+      rangeTfs[1] = PERIOD_M15;
+      rangeTfs[2] = PERIOD_M1;
+      rangeTfs[3] = PERIOD_H1;
+      nTfs = 4;
+   }
+   else
+   {
+      rangeTfs[0] = PERIOD_M1;
+      rangeTfs[1] = PERIOD_M5;
+      rangeTfs[2] = PERIOD_CURRENT;
+      nTfs = 3;
+   }
+
+   for(int i = 0; i < nTfs; i++)
+   {
+      double ph[], pl[];
+      int nh = CopyHigh(sym, rangeTfs[i], tStart, tEnd, ph);
+      int nl = CopyLow (sym, rangeTfs[i], tStart, tEnd, pl);
+      int n = MathMin(nh, nl);
+      if(n > 0)
+      {
+         double mx = ph[0], mn = pl[0];
+         for(int k = 1; k < n; k++)
+         {
+            if(ph[k] > mx) mx = ph[k];
+            if(pl[k] < mn) mn = pl[k];
+         }
+         outHigh = MathMax(mx, outClose);
+         outLow  = MathMin(mn, outClose);
+         return;
+      }
+   }
+}
+//+------------------------------------------------------------------+
 bool PairSlopes(string sym, ENUM_TIMEFRAMES tf, int need, double &slope[])
 {
    if(need<1) return false;
@@ -394,6 +471,26 @@ bool PairSlopes(string sym, ENUM_TIMEFRAMES tf, int need, double &slope[])
    }
    int copied=MathMin(nc,MathMin(nh,nl));
    if(copied < need+pad+12+InpATRPeriod) return false;
+
+   // v2.35: em REPLAY (useAnchor), a barra 0 (em formacao na ancora)
+   // nao pode usar o fechamento futuro/atual do candle de MT5 (especialmente
+   // em W1, D1, MN onde o candle so fecharia dias/semanas depois ou hoje).
+   // Substitui cl[0], hi[0], lo[0] pelo estado real acumulado de t0 ate anchor.
+   if(useAnchor && copied > 0)
+   {
+      datetime t0[]; ArraySetAsSeries(t0, true);
+      if(CopyTime(sym, rtf, anchor, 1, t0) == 1)
+      {
+         double cCl = 0, cHi = 0, cLo = 0;
+         GetBarHistoryToAnchor(sym, rtf, t0[0], anchor, cCl, cHi, cLo);
+         if(cCl > 0)
+         {
+            cl[0] = cCl;
+            hi[0] = (cHi > 0) ? cHi : cCl;
+            lo[0] = (cLo > 0) ? cLo : cCl;
+         }
+      }
+   }
 
    if(pad>0)
    {
@@ -1570,9 +1667,9 @@ void OnTimer()
 // quando novas barras surgem. Chegou na barra 0 => volta ao vivo.
 void ReplayStep(int barsDelta)
 {
-   int cur=(gReplayTime>0)? iBarShift(_Symbol,_Period,gReplayTime,false) : 0;
+   int curShift=(gReplayTime>0)? iBarShift(_Symbol,_Period,gReplayTime,false) : 0;
    int maxBack=Bars(_Symbol,_Period)-2; if(maxBack<1) maxBack=1;
-   int ns=cur+barsDelta;
+   int ns=curShift+barsDelta;
    if(ns<0) ns=0;
    if(ns>maxBack) ns=maxBack;
    if(ns<=0) gReplayTime=0;                       // ao vivo

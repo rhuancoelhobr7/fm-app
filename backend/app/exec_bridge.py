@@ -191,7 +191,7 @@ def status(account_id: str | None = None) -> dict[str, Any]:
 
 def plan(account_id: str, ccy: str, direction: str, rr: float, risk_pct: float, tf: str,
          use_sl: bool = True, tp_mode: str = "atr", tp_pips: float = 0.0,
-         tp_pct: float = 100.0, size_mode: str = "risk",
+         tp_pct: float = 100.0, open_offset: float = 0.0, size_mode: str = "risk",
          target_money: float = 0.0, use_tp: bool = True,
          pairs: list[str] | str | None = None) -> dict[str, Any]:
     """Monta a cesta (dry-run).
@@ -221,8 +221,10 @@ def plan(account_id: str, ccy: str, direction: str, rr: float, risk_pct: float, 
     if ccy not in CCYS or direction not in ("buy", "sell"):
         return {"ok": False, "stage": "plan", "error": "ccy/dir inválidos"}
     tp_mode = (tp_mode or "atr").lower()
-    if tp_mode not in ("atr", "manual"):
-        return {"ok": False, "stage": "plan", "error": "alvo deve ser atr ou manual"}
+    if tp_mode == "opening":
+        tp_mode = "open"
+    if tp_mode not in ("atr", "manual", "open"):
+        return {"ok": False, "stage": "plan", "error": "alvo deve ser atr, open ou manual"}
     if tp_mode == "manual":
         try:
             tp_pips = float(tp_pips)
@@ -231,6 +233,15 @@ def plan(account_id: str, ccy: str, direction: str, rr: float, risk_pct: float, 
         if not 1.0 <= tp_pips <= 20000.0:
             return {"ok": False, "stage": "plan", "error": "alvo manual deve ser 1..20000 pips"}
         tf = "D1"                       # sem orçamento, o TF não é usado
+    elif tp_mode == "open":
+        if tf not in ("D1", "W1"):
+            return {"ok": False, "stage": "plan", "error": "tf deve ser D1 ou W1"}
+        try:
+            open_offset = float(open_offset)
+        except (TypeError, ValueError):
+            return {"ok": False, "stage": "plan", "error": "offset da abertura deve ser -50..200 pips"}
+        if not -50.0 <= open_offset <= 200.0:
+            return {"ok": False, "stage": "plan", "error": "offset da abertura deve ser -50..200 pips"}
     else:
         if tf not in ("D1", "W1"):
             return {"ok": False, "stage": "plan", "error": "tf deve ser D1 ou W1"}
@@ -261,6 +272,8 @@ def plan(account_id: str, ccy: str, direction: str, rr: float, risk_pct: float, 
         fields["target_money"] = f"{target_money:.2f}"
     if tp_mode == "manual":
         fields["tp_pips"] = f"{tp_pips:.1f}"
+    elif tp_mode == "open":
+        fields["open_offset"] = f"{open_offset:.1f}"
     else:
         fields["tp_pct"] = f"{tp_pct:.1f}"
     if pairs:

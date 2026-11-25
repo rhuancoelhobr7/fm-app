@@ -20,8 +20,9 @@
 //|  Montador: cesta = moeda+direção → pares dela no Market Watch;   |
 //|  TP = pips restantes do orçamento ATR (réplica EXATA do          |
 //|  ComputeBudget do ATR_Orcamento, TF selecionável), ou só uma     |
-//|  fatia deles (tp_pct%, 100 = orçamento inteiro), OU um alvo      |
-//|  manual em pips (tp_mode=manual), SL = TP/RR.                    |
+//|  fatia deles (tp_pct%, 100 = orçamento inteiro), OU alvo baseado |
+//|  na abertura dos pares (tp_mode=open, stop a X pips da abertura, |
+//|  take = amplitude × RR), OU um alvo manual (tp_mode=manual).                    |
 //|                                                                  |
 //|  Tamanho do lote (size_mode), dividido igualmente entre os pares: |
 //|   - "risk"  (padrão): risco% da conta — o clássico.              |
@@ -41,7 +42,7 @@
 //|  ILIMITADA até fechar na mão. As 4 camadas da regra 3 seguem      |
 //|  todas ativas (dry-run, kill, exposição, confirmação).           |
 //+------------------------------------------------------------------+
-#property version   "1.13"
+#property version   "1.14"
 #property description "Ponte de execucao do FM App: le app_cmd/order_request.txt, responde order_result.json"
 
 #include <Trade\Trade.mqh>
@@ -340,7 +341,9 @@ void DoPlan(const string id)
    bool   useSL    = (Req("sl", "1") != "0");        // sl=0 → ordens SEM stop loss
    bool   useTP    = (Req("tp", "1") != "0" && Req("use_tp", "1") != "0");  // tp=0 → ordens SEM take profit
    string reqPairs = Req("pairs", "");
-   string tpMode   = Req("tp_mode", "atr");          // atr = orçamento | manual = pips fixos
+   string tpMode   = Req("tp_mode", "atr");          // atr = orçamento | open = abertura | manual = pips fixos
+   if(tpMode == "opening") tpMode = "open";
+   double openOffset = StringToDouble(Req("open_offset", "0")); // pips de folga além da abertura
    double tpManual = StringToDouble(Req("tp_pips", "0"));
    double tpPct    = StringToDouble(Req("tp_pct", "100"));   // fatia do orçamento (100 = tudo)
    string sizeMode = Req("size_mode", "risk");       // risk = % da conta | money = alvo em $
@@ -355,11 +358,13 @@ void DoPlan(const string id)
    if(byMoney && (tgtMoney < 1 || tgtMoney > 1000000))
    { Fail(id, "plan", "alvo em dinheiro fora de 1..1000000"); return; }
    if(riskPct > InpMaxRiskPct) riskPct = InpMaxRiskPct;   // camada (c): teto
-   if(tpMode != "atr" && tpMode != "manual") { Fail(id, "plan", "tp_mode inválido"); return; }
+   if(tpMode != "atr" && tpMode != "manual" && tpMode != "open") { Fail(id, "plan", "tp_mode inválido"); return; }
    if(tpMode == "manual" && (tpManual < 1 || tpManual > 20000))
    { Fail(id, "plan", "alvo manual fora de 1..20000 pips"); return; }
    if(tpMode == "atr" && (tpPct < 1 || tpPct > 500))
    { Fail(id, "plan", "% do orçamento fora de 1..500"); return; }
+   if(tpMode == "open" && (openOffset < -50 || openOffset > 200))
+   { Fail(id, "plan", "offset da abertura fora de -50..200 pips"); return; }
 
    string syms[]; int sides[];
    int n = BuildPairs(ccy, syms, sides, dir, reqPairs);
@@ -383,21 +388,71 @@ void DoPlan(const string id)
       if(tgtMoney / rr > maxRisk) { tgtMoney = maxRisk * rr; tgtCapped = true; }
    }
 
-   // 1a passada: alvo de cada par (fatia do orçamento ATR restante ou pips manuais)
-   double tpPips[];  ArrayResize(tpPips, n);
-   double budPips[]; ArrayResize(budPips, n);      // orçamento cheio (só p/ mostrar)
-   bool   okB[];     ArrayResize(okB, n);
-   string why[];     ArrayResize(why, n);
+   // 1a passada: alvo de cada par (fatia do orçamento ATR restante, abertura ou pips manuais)
+   double tpPips[];       ArrayResize(tpPips, n);
+   double budPips[];      ArrayResize(budPips, n);      // orçamento cheio ou pips da abertura
+   double slPipsLeg[];    ArrayResize(slPipsLeg, n);
+   double openPriceLeg[]; ArrayResize(openPriceLeg, n);
+   bool   okB[];          ArrayResize(okB, n);
+   string why[];          ArrayResize(why, n);
    int valid = 0;
    for(int i = 0; i < n; i++)
    {
       budPips[i] = 0;
+      openPriceLeg[i] = 0;
+      slPipsLeg[i] = 0;
       if(tpMode == "manual")
       {
          // sem orçamento: só exige preço vivo pro par
          if(SymbolInfoDouble(syms[i], SYMBOL_BID) <= 0)
          { okB[i] = false; why[i] = "sem preço"; continue; }
-         okB[i] = true; tpPips[i] = tpManual; valid++;
+         okB[i] = true; tpPips[i] = tpManual;
+         slPipsLeg[i] = tpManual / rr;
+         valid++;
+         continue;
+      }
+      if(tpMode == "open")
+      {
+         // modo abertura: stop colocado próximo à abertura da barra (D1/W1)
+         // e o take é rr * amplitude (slPips)
+         string sym = syms[i];
+         double point  = SymbolInfoDouble(sym, SYMBOL_POINT);
+         int    digits = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
+         double pip    = (digits == 3 || digits == 5) ? point * 10.0 : point;
+         if(pip <= 0) pip = (point > 0) ? point : 0.0001;
+
+         MqlRates r[];
+         ArraySetAsSeries(r, true);
+         int got = CopyRates(sym, tf, 0, 1, r);
+         if(got < 1) { okB[i] = false; why[i] = "sem histórico"; continue; }
+         double op = r[0].open;
+         if(op <= 0) { okB[i] = false; why[i] = "abertura inválida"; continue; }
+         openPriceLeg[i] = op;
+
+         double ask = SymbolInfoDouble(sym, SYMBOL_ASK);
+         double bid = SymbolInfoDouble(sym, SYMBOL_BID);
+         double curPrice = (sides[i] > 0) ? ask : bid;
+         if(curPrice <= 0) { okB[i] = false; why[i] = "sem preço"; continue; }
+
+         // sides[i] > 0 é BUY: stop fica abaixo da abertura (op - openOffset*pip)
+         // sides[i] < 0 é SELL: stop fica acima da abertura (op + openOffset*pip)
+         double slPrice = (sides[i] > 0) ? (op - openOffset * pip)
+                                         : (op + openOffset * pip);
+         double slP = (sides[i] > 0) ? (curPrice - slPrice) / pip
+                                     : (slPrice - curPrice) / pip;
+
+         if(slP < 5.0)
+         {
+            okB[i] = false;
+            why[i] = (slP <= 0) ? "preço contra abertura" : "stop curto demais (<5p)";
+            continue;
+         }
+
+         slPipsLeg[i] = slP;
+         tpPips[i]    = slP * rr;   // take = amplitude (stop) * rr (1x -> 1:1, 2x -> 2:1)
+         budPips[i]   = MathAbs(curPrice - op) / pip; // pips que andou da abertura
+         okB[i] = true;
+         valid++;
          continue;
       }
       double orc, andou, saldo, pips, uso, net;
@@ -407,10 +462,16 @@ void DoPlan(const string id)
       budPips[i] = pips;
       tpPips[i]  = pips * tpPct / 100.0;            // só a fatia pedida do saldo
       if(tpPips[i] < 1) { okB[i] = false; why[i] = "alvo curto demais"; continue; }
+      slPipsLeg[i] = tpPips[i] / rr;
       valid++;
    }
    if(valid == 0)
-   { Fail(id, "plan", tpMode == "manual" ? "nenhum par com preço" : "nenhum par com orçamento válido"); return; }
+   {
+      Fail(id, "plan", tpMode == "manual" ? "nenhum par com preço" :
+                       (tpMode == "open" ? "nenhum par com preço a favor da abertura (mín. 5p)"
+                                         : "nenhum par com orçamento válido"));
+      return;
+   }
 
    double riskLeg = equity * riskPct / 100.0 / valid;   // modo "risk"
    double tgtLeg  = tgtMoney / valid;                   // modo "money"
@@ -440,7 +501,7 @@ void DoPlan(const string id)
       }
       double pipValue = tickVal * (pip / tickSz);        // $ por pip por 1.0 lote
       // distância do stop; sem SL ela vira só a referência que dimensiona o lote
-      double slPips = tpPips[i] / rr;
+      double slPips = slPipsLeg[i];
       // "money": o lote é o que faz esta perna ganhar tgtLeg no alvo.
       // "risk":  o lote é o que faz esta perna perder riskLeg no stop.
       double lot = NormalizeLot(sym, byMoney ? tgtLeg  / (tpPips[i] * pipValue)
@@ -477,6 +538,7 @@ void DoPlan(const string id)
               ",\"tp\":" + SE_Num(tp, digits) +
               ",\"tp_pips\":" + SE_Num(tpPips[i], 0) +
               ",\"budget_pips\":" + SE_Num(budPips[i], 0) +
+              ",\"open_price\":" + SE_Num(openPriceLeg[i], digits) +
               ",\"sl_pips\":" + SE_Num(useSL ? slPips : 0.0, 0) +
               ",\"ref_sl_pips\":" + SE_Num(slPips, 0) +
               ",\"risk_money\":" + SE_Num(riskMoney, 2) +
@@ -501,6 +563,7 @@ void DoPlan(const string id)
                ",\"use_sl\":" + (useSL ? "true" : "false") +
                ",\"use_tp\":" + (useTP ? "true" : "false") +
                ",\"tp_mode\":\"" + tpMode + "\"" +
+               ",\"open_offset\":" + SE_Num(openOffset, 1) +
                ",\"tp_pips_manual\":" + SE_Num(tpMode == "manual" ? tpManual : 0.0, 0) +
                ",\"tp_pct\":" + SE_Num(tpMode == "manual" ? 100.0 : tpPct, 1) +
                ",\"pairs\":\"" + SE_JsonEsc(reqPairs) + "\"" +

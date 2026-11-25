@@ -127,8 +127,11 @@ async def api_account(request: Request):
 async def api_day(request: Request):
     _check_token(_token_from(request))
     acc = _acc_from(request)
+    acc_id = acc.id if acc else "main"
     account = read_account(acc.trade if acc else None, acc.id if acc else None)
-    return read_day(account, acc.id if acc else "main")
+    day_data = read_day(account, acc_id)
+    _, week = _prop_and_week(acc_id, account, day_data)
+    return {**day_data, "week": week}
 
 
 # ---- fase B: histórico ----
@@ -206,9 +209,83 @@ async def api_reports(request: Request):
 
     srv = int(account.get("server_utc_offset") or 0)
     out = reports.build(hist, since=since, tz_offset=tz_offset - srv, balance=balance)
+    prop = _prop_summary(acc_id, account, hist)
     return {**out, "account_id": acc_id, "range": rng, "balance": balance,
             "tz": tz_offset, "tz_source": tz_src, "server_utc_offset": srv,
-            "reconcile": reconcile(hist, balance)}
+            "reconcile": reconcile(hist, balance), "prop": prop}
+
+
+def _active_challenge(acc_id: str) -> dict | None:
+    """Desafio de mesa ativo vinculado à conta (ou o primeiro sem amarra)."""
+    try:
+        chs = [c for c in goals.load() if not c.get("archived")]
+    except Exception:
+        return None
+    for c in chs:
+        if (c.get("account_id") or "") == acc_id:
+            return c
+    for c in chs:
+        if not c.get("account_id"):
+            return c
+    return None
+
+
+def _prop_summary(acc_id: str, account: dict, hist: dict | None = None,
+                  _dias_hoje: tuple[dict | None, list[dict], str] | None = None) -> dict | None:
+    """Resumo em tempo real da mesa proprietária para Topbar, Trade e Reports."""
+    if _dias_hoje is not None:
+        ch, dias, hoje = _dias_hoje
+    else:
+        ch, dias, hoje = _chal_days(acc_id, account, hist)
+    if not ch:
+        return None
+    st = goals.state(ch, dias, account, hoje)
+    r = ch.get("rules") or {}
+    return {
+        "id": st["id"],
+        "label": st["label"],
+        "firm": st["firm"],
+        "goal": st["goal"],
+        "status": st["status"],
+        "start_balance": st["start_balance"],
+        "tz_offset_h": st.get("tz_offset_h", 0),
+        "drawdown_basis": r.get("drawdown_basis", "static"),
+        "consistency_max_day_pct": r.get("consistency_max_day_pct"),
+        "max_daily_loss_pct": r.get("max_daily_loss_pct"),
+        "max_total_loss_pct": r.get("max_total_loss_pct"),
+        "max_trade_loss_pct": r.get("max_trade_loss_pct"),
+        "min_day_profit_pct": r.get("min_day_profit_pct"),
+        "min_total_profit_pct": r.get("min_total_profit_pct"),
+        "payout_caps": st.get("payout_caps"),
+        "totals": st["totals"],
+        "targets": st["targets"],
+        "checks_done": st["checks_done"],
+        "checks_total": st["checks_total"],
+    }
+
+
+def _chal_days(acc_id: str, account: dict, hist: dict | None = None) -> tuple[dict | None, list[dict], str]:
+    ch = _active_challenge(acc_id)
+    if hist is None:
+        acc = resolve_account(acc_id)
+        hist = read_history(acc.trade if acc else None, acc_id)
+    tz_h = float(ch.get("tz_offset_h") or 0) if ch else _tz_do_desafio(acc_id)[0]
+    tz_mesa = int(tz_h * 3600)
+    tz_trade = tz_mesa - int(account.get("server_utc_offset") or 0)
+    dias = reports.by_day(hist.get("trades") or [], hist.get("loose") or [], tz_trade)
+    hoje = reports.day_key(time.time(), tz_mesa)
+    return ch, dias, hoje
+
+
+def _prop_and_week(acc_id: str, account: dict, day_data: dict | None = None,
+                   hist: dict | None = None) -> tuple[dict | None, dict]:
+    ctx = _chal_days(acc_id, account, hist)
+    _, dias, hoje = ctx
+    prop = _prop_summary(acc_id, account, hist, _dias_hoje=ctx)
+    min_day = (prop.get("targets") or {}).get("min_day") if prop else None
+    floating = float((account.get("account") or {}).get("profit") or 0.0)
+    week = reports.week_summary(dias, hoje, day_data=day_data, floating=floating, min_day=min_day)
+    return prop, week
 
 
 def _tz_do_desafio(acc_id: str) -> tuple[float, str]:
@@ -464,6 +541,7 @@ async def api_exec_plan(request: Request):
         tp_mode=b.get("tp_mode", "atr"),
         tp_pips=float(b.get("tp_pips", 0)),
         tp_pct=float(b.get("tp_pct", 100)),
+        open_offset=float(b.get("open_offset", 0)),
         size_mode=b.get("size_mode", "risk"),
         target_money=float(b.get("target_money", 0)),
         use_tp=use_tp,
@@ -528,6 +606,9 @@ async def ws_endpoint(ws: WebSocket):
     acc_id = acc.id if acc else "main"
     last_sig = None
     last_push = 0.0
+    cached_prop = None
+    cached_week = None
+    last_prop_ts = 0.0
     try:
         while True:
             account = read_account(trade_dir, acc_id)
@@ -537,8 +618,13 @@ async def ws_endpoint(ws: WebSocket):
             sig = _payload_sig(state, account)
             now = asyncio.get_event_loop().time()
             if sig != last_sig or (now - last_push) >= _WS_HEARTBEAT_S:
+                day_data = read_day(account, acc_id)
+                if sig != last_sig or (now - last_prop_ts) >= 5.0 or cached_week is None:
+                    cached_prop, cached_week = _prop_and_week(acc_id, account, day_data)
+                    last_prop_ts = now
                 payload = {"account_id": acc_id, "state": state,
-                           "account": account, "day": read_day(account, acc_id)}
+                           "account": account, "day": day_data,
+                           "week": cached_week, "prop": cached_prop}
                 await ws.send_text(json.dumps(payload))
                 last_sig, last_push = sig, now
             await asyncio.sleep(_WS_POLL_S)

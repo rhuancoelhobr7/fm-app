@@ -137,22 +137,22 @@ function cfRender() {
         e reabrindo o app.</p>
     </div>
 
-    <h3 class="rp-h">Aparência &amp; Temas de Cor</h3>
+    <h3 class="rp-h">Aparência &amp; Tema</h3>
     <div class="rp-block">
       <div class="cf-inline">
         <span>Tema ativo: <b>${temaAtual}</b></span>
-        <button type="button" class="mini" id="cf-theme">próximo ↻</button>
+        <button type="button" class="mini" id="cf-theme">alternar ↻</button>
       </div>
       <div class="cf-theme-grid">
         ${(window.THEME_DATA || []).map((t) => {
           const isAct = (theme === t.id);
           return `<button type="button" class="cf-theme-btn${isAct ? " on" : ""}" data-th="${t.id}" title="${t.desc}">
             <span class="cf-theme-swatch" style="--sw-bg:${t.bg};--sw-acc:${t.acc}"></span>
-            <span class="cf-theme-lbl">${t.icon} ${t.name}</span>
+            <span class="cf-theme-lbl">${t.name}</span>
           </button>`;
         }).join("")}
       </div>
-      <p class="rp-note">Tons para todo o app e especialmente para o gráfico CSS (em janela e tela cheia): azul midnight, laranja sunset, grafite escuro, esmeralda matrix, roxo ametista ou claro. "Automático" segue o sistema.</p>
+      <p class="rp-note">Alterna entre Escuro, Claro e Automático (segue o tema do sistema).</p>
     </div>
 
     <h3 class="rp-h">Contas e terminais</h3>

@@ -20,20 +20,19 @@ PRESETS: list[dict[str, Any]] = [
     {
         "preset_id": "upcomers_oracle_instant",
         "preset_label": "Upcomers Oracle — instantâneo (50k)",
-        "preset_note": "Conta financiada desde o dia 1: NÃO tem alvo de lucro, "
-                       "só travas. Perda de 4% no dia (equity, contra o saldo "
-                       "de abertura do dia), 5% total em drawdown TRAILING "
-                       "(o piso sobe com o pico e nunca desce) e 2% por trade "
-                       "— essa é quebra dura. Para sacar: 5 dias válidos com "
-                       "≥0,5% cada e melhor dia abaixo de 20% do lucro do "
-                       "ciclo. Dia da mesa = 00:00–23:59 UTC.",
+        "preset_note": "Conta financiada desde o dia 1 (Instant Funding): NÃO tem alvo de lucro, "
+                       "só travas. Perda de 4% no dia ($2.000, reset 00:00 UTC sobre o maior entre "
+                       "balance e equity), 5% total em Dynamic Risk Shield TRAILING ($2.500 — nasce em "
+                       "$47.500 e TRAVA em $50.000 após +5% de lucro) e 2% por trade ($1.000 — quebra "
+                       "dura). Para sacar: 5 dias válidos com ≥0,5% ($250) cada, lucro mín. 1% ($500) "
+                       "e melhor dia abaixo de 20% do total (soft rule). Tetos de saque: 1º $500, "
+                       "2º $1.000, 3º $1.500. Notícias e fim de semana liberados.",
         "label": "Upcomers Oracle 50k",
         "firm": "Upcomers",
         "goal": "payout",
         "start_balance": 50000,
         "tz_offset_h": 0,
         "rules": {
-            # instantâneo não tem alvo: você já está financiado
             "profit_target_pct": None,
             "min_total_profit_pct": 1.0,
             "min_trading_days": 5,
@@ -42,15 +41,12 @@ PRESETS: list[dict[str, Any]] = [
             "max_daily_loss_pct": 4,
             "max_total_loss_pct": 5,
             "max_trade_loss_pct": 2,
-            # "Dynamic Risk Shield": o piso nasce 5% abaixo do saldo inicial e
-            # sobe junto com o pico de equity. Um dia bom APERTA a folga do dia
-            # seguinte — o contrário do que a intuição diz.
             "drawdown_basis": "trailing",
+            "trailing_lock_initial": True,
+            "payout_caps": [500, 1000, 1500],
             "deadline_days": None,
             "payout_cycle_days": None,
         },
-        # 0,6%/dia: 5 dias na meta dão 3% de lucro, o que deixa o teto da
-        # consistência (20%) folgado. Mirar mais alto num dia só atrasa o saque.
         "plan": {"daily_target": 300, "rr": 2, "max_risk_pct": 1.5},
     },
     {

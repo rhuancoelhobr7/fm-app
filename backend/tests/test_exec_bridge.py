@@ -228,7 +228,7 @@ def test_plan_valida_alvo_manual(bridge):
         r = exec_bridge.plan("main", "NZD", "sell", 2, 1, "D1", tp_mode="manual", tp_pips=pips)
         assert r["ok"] is False and "1..20000" in r["error"]
     r = exec_bridge.plan("main", "NZD", "sell", 2, 1, "D1", tp_mode="xpto")
-    assert r["ok"] is False and "atr ou manual" in r["error"]
+    assert r["ok"] is False and ("atr, open ou manual" in r["error"] or "atr ou manual" in r["error"])
 
 
 def test_api_exec_plan_tp_and_pairs(bridge, monkeypatch):
@@ -255,3 +255,26 @@ def test_api_exec_plan_tp_and_pairs(bridge, monkeypatch):
     assert "tp=0" in req
     assert "tp_pct=150.0" in req
     assert "pairs=NZDUSD" in req
+
+
+def test_plan_modo_abertura(captura_req):
+    exec_bridge.plan("main", "NZD", "sell", 2, 1, "D1", tp_mode="open", open_offset=5)
+    req = captura_req["req"]
+    assert "tp_mode=open" in req
+    assert "open_offset=5.0" in req
+    assert "tp_pct=" not in req
+    assert "tp_pips=" not in req
+
+    # alias "opening"
+    exec_bridge.plan("main", "NZD", "sell", 2, 1, "D1", tp_mode="opening", open_offset=0)
+    req = captura_req["req"]
+    assert "tp_mode=open" in req
+    assert "open_offset=0.0" in req
+
+
+def test_plan_valida_abertura(bridge):
+    for off in (-51, 201, "abc"):
+        r = exec_bridge.plan("main", "NZD", "sell", 2, 1, "D1", tp_mode="open", open_offset=off)
+        assert r["ok"] is False and "-50..200" in r["error"]
+    r = exec_bridge.plan("main", "NZD", "sell", 2, 1, "M15", tp_mode="open", open_offset=5)
+    assert r["ok"] is False and "tf deve ser D1 ou W1" in r["error"]

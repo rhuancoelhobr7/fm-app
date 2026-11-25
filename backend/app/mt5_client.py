@@ -158,12 +158,10 @@ def _read_account_file(files_dir: str | None) -> dict[str, Any] | None:
 def read_account(files_dir: str | None = None, account_id: str | None = None) -> dict[str, Any]:
     if settings.mock:
         return _mock_account(account_id)
+    from_file = _read_account_file(files_dir)
+    if from_file is not None:
+        return from_file
     if mt5 is None:
-        from_file = _read_account_file(files_dir)
-        if from_file is not None:
-            return from_file
-        return {"connected": False, "mock": False, "account": None, "positions": []}
-    if not _ensure_init():
         return {"connected": False, "mock": False, "account": None, "positions": []}
     if not _ensure_init():
         return {"connected": False, "mock": False, "account": None, "positions": []}

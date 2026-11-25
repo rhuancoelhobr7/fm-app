@@ -19,7 +19,7 @@ Duas decisões que valem para o arquivo inteiro:
 from __future__ import annotations
 
 import math
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from .day import group_baskets
@@ -210,7 +210,8 @@ def by_day(trades: list[dict[str, Any]], loose: list[dict[str, Any]],
         return dias.setdefault(k, {"date": k, "trades": 0, "wins": 0, "losses": 0,
                                    "gross": 0.0, "cost": 0.0, "loose": 0.0,
                                    "net": 0.0, "best": None, "worst": None,
-                                   "worst_t": None, "dur": [], "symbols": set()})
+                                   "worst_t": None, "dur": [], "symbols": set(),
+                                   "raw": [], "pair_agg": {}})
 
     for t in trades:
         if t.get("open"):
@@ -237,8 +238,17 @@ def by_day(trades: list[dict[str, Any]], loose: list[dict[str, Any]],
                             "net": round(t["net"], 2), "time": _t_ref(t)}
         if t.get("duration_s"):
             d["dur"].append(t["duration_s"])
-        if t.get("symbol"):
-            d["symbols"].add(t["symbol"])
+        sym = t.get("symbol") or ""
+        ttype = t.get("type") or ""
+        if sym:
+            d["symbols"].add(sym)
+            if ttype in ("buy", "sell"):
+                d["raw"].append({"symbol": sym, "type": ttype, "profit": t["net"]})
+            pa = d["pair_agg"].setdefault(sym, {"symbol": sym, "n": 0, "net": 0.0, "buy": 0, "sell": 0})
+            pa["n"] += 1
+            pa["net"] += t["net"]
+            if ttype in ("buy", "sell"):
+                pa[ttype] += 1
 
     for x in loose:
         d = bucket(day_key(x.get("time") or 0, tz_offset))
@@ -253,6 +263,14 @@ def by_day(trades: list[dict[str, Any]], loose: list[dict[str, Any]],
         d = dias[k]
         acc += d["net"]
         dur = d.pop("dur")
+        raw = d.pop("raw")
+        pair_agg = d.pop("pair_agg")
+        pairs_list = sorted(
+            [{"symbol": s, "n": p["n"], "net": round(p["net"], 2),
+              "buy": p["buy"], "sell": p["sell"]}
+             for s, p in pair_agg.items()],
+            key=lambda x: -abs(x["net"]),
+        )
         saida.append({**d,
                       "gross": round(d["gross"], 2), "cost": round(d["cost"], 2),
                       "loose": round(d["loose"], 2), "net": round(d["net"], 2),
@@ -262,9 +280,85 @@ def by_day(trades: list[dict[str, Any]], loose: list[dict[str, Any]],
                       "cum": round(acc, 2),
                       "dur_avg": round(sum(dur) / len(dur)) if dur else None,
                       "symbols": len(d["symbols"]),
+                      "baskets": group_baskets(raw),
+                      "pairs": pairs_list,
                       # a chave já está no fuso pedido: basta ler o dia dela
                       "dow": datetime.strptime(k, "%Y-%m-%d").weekday()})
     return saida
+
+
+_DOW_PT = ("Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom")
+
+
+def week_summary(days_all: list[dict[str, Any]], hoje: str,
+                 day_data: dict[str, Any] | None = None,
+                 floating: float = 0.0,
+                 min_day: float | None = None) -> dict[str, Any]:
+    """Resumo da semana corrente (segunda a domingo) para o painel de Operações."""
+    today_dt = datetime.strptime(hoje, "%Y-%m-%d")
+    monday = today_dt - timedelta(days=today_dt.weekday())
+    by_date = {d["date"]: d for d in (days_all or [])}
+
+    if hoje not in by_date and day_data and (day_data.get("closed") or day_data.get("net_total")):
+        closed = day_data.get("closed") or []
+        by_date[hoje] = {
+            "date": hoje,
+            "net": float(day_data.get("net_total") or 0.0),
+            "trades": len(closed),
+            "wins": sum(1 for c in closed if (c.get("profit") or 0) > 0),
+            "losses": sum(1 for c in closed if (c.get("profit") or 0) < 0),
+            "baskets": list(day_data.get("baskets_closed") or []),
+            "pairs": [],
+        }
+
+    week_rows: list[dict[str, Any]] = []
+    basket_agg: dict[tuple[str, str], dict[str, Any]] = {}
+    for offset in range(7):
+        dt = monday + timedelta(days=offset)
+        ds = dt.strftime("%Y-%m-%d")
+        row = by_date.get(ds)
+        if offset >= 5 and row is None:
+            continue
+        r = row or {}
+        bks = list(r.get("baskets") or [])
+        for b in bks:
+            key = (b["ccy"], b["dir"])
+            agg = basket_agg.setdefault(key, {"ccy": b["ccy"], "dir": b["dir"], "pnl": 0.0, "pairs": 0})
+            agg["pnl"] += float(b.get("pnl") or 0.0)
+            agg["pairs"] += int(b.get("pairs") or 0)
+        week_rows.append({
+            "date": ds,
+            "dow": offset,
+            "label": _DOW_PT[offset],
+            "net": round(float(r.get("net") or 0.0), 2),
+            "trades": int(r.get("trades") or 0),
+            "wins": int(r.get("wins") or 0),
+            "losses": int(r.get("losses") or 0),
+            "baskets": bks,
+            "is_today": ds == hoje,
+        })
+
+    baskets = sorted(
+        [{**v, "pnl": round(v["pnl"], 2)} for v in basket_agg.values()],
+        key=lambda b: -b["pnl"],
+    )
+    end_dt = monday + timedelta(days=max(4, week_rows[-1]["dow"] if week_rows else 4))
+    traded = [r for r in week_rows if r["trades"] > 0 or r["net"] != 0]
+    return {
+        "start": monday.strftime("%Y-%m-%d"),
+        "end": end_dt.strftime("%Y-%m-%d"),
+        "label": f"{monday.strftime('%d/%m')} – {end_dt.strftime('%d/%m')}",
+        "today": hoje,
+        "net": round(sum(r["net"] for r in week_rows), 2),
+        "floating": round(float(floating or 0.0), 2),
+        "trades": sum(r["trades"] for r in week_rows),
+        "wins": sum(r["wins"] for r in week_rows),
+        "losses": sum(r["losses"] for r in week_rows),
+        "valid_days": sum(1 for r in week_rows if min_day and r["net"] >= min_day),
+        "best_day": round(max((r["net"] for r in traded), default=0.0), 2),
+        "baskets": baskets,
+        "days": week_rows,
+    }
 
 
 def by_basket(trades: list[dict[str, Any]], tz_offset: int) -> list[dict[str, Any]]:

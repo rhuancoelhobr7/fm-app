@@ -533,6 +533,18 @@ def test_preset_oracle_avisa_que_o_piso_do_trailing_e_estimado():
     assert "estimado" in _check(st, "max_total_loss")["note"]
 
 
+def test_preset_oracle_trava_no_saldo_inicial_apos_5_por_cento():
+    """Dynamic Risk Shield (5% trailing) trava no saldo inicial ($50k) após +5%."""
+    p = next(x for x in goals_presets.PRESETS if x["preset_id"] == "upcomers_oracle_instant")
+    ch = {"id": "o", "start_balance": 50000, "rules": {**p["rules"]}, "plan": p["plan"]}
+    conta = {"account": {"equity": 53000.0, "balance": 53000.0, "profit": 0.0}}
+    st = goals.evaluate(ch, [{"date": "2026-08-17", "net": 3000.0, "trades": 5}], conta)
+    assert st["totals"]["dd_floor"] == 50000.0
+    assert st["totals"]["dd_locked"] is True
+    assert st["targets"]["dd_room_total"] == 3000.0
+    assert "travado" in _check(st, "max_total_loss")["note"]
+
+
 # ---------------- saldo inicial descasado ----------------
 
 

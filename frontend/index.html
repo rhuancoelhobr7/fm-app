@@ -5,276 +5,513 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="theme-color" content="#0b0e13" id="meta-theme">
+<meta name="theme-color" content="#0b0c0b" id="meta-theme">
 <title>FM App</title>
-<!-- tema resolvido ANTES do css/1ª pintura: sem flash de escuro ao abrir no claro.
-     Fica inline de propósito (o app.js carrega no fim do body). -->
 <script>
 (function () {
-  var pref = "auto";
-  try { pref = localStorage.getItem("fm_theme") || "auto"; } catch (e) {}
-  var eff = pref === "auto" ? (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark") : pref;
+  var pref = "dark";
+  try { pref = localStorage.getItem("fm_theme") || "dark"; } catch (e) {}
+  var eff = pref === "auto" ? (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark") : (pref === "light" ? "light" : "dark");
   document.documentElement.dataset.theme = eff;
 })();
 </script>
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="styles.css?v=65">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap">
+<link rel="manifest" href="manifest.webmanifest?v=89">
+<link rel="shortcut icon" href="favicon.ico?v=89">
+<link rel="icon" type="image/png" sizes="64x64" href="favicon.png?v=89">
+<link rel="apple-touch-icon" href="icon-192.png?v=89">
+<link rel="stylesheet" href="styles.css?v=89">
 </head>
 <body>
 
-<!-- SHELL: a cromagem (marca, controles, navegação) e o conteúdo.
-     A MESMA marcação vira duas coisas conforme a largura, só por CSS:
-       celular  -> `.side` é a barra de cima (sticky) e a `.tabbar` é fixa no
-                   pé da tela, onde o polegar alcança;
-       ≥ 860px  -> `.shell` vira uma linha e a `.side` é a BARRA LATERAL, com
-                   marca, controles e navegação empilhados na esquerda.
-     Por isso a `.tabbar` mora DENTRO da `.side`: no celular ela sai do fluxo
-     (`position: fixed`) e a `.side` fica só com a linha de cima. -->
 <div class="shell">
-<aside class="side" id="side">
-  <div class="side-top">
-    <div class="brand">FM<span>APP</span></div>
-    <div class="top-right">
-      <button class="theme-btn" id="theme-btn" title="tema"></button>
-      <button class="cfg-btn" id="cfg-btn" title="config" hidden>⚙</button>
-      <select class="acc-select" id="acc-select" hidden></select>
-      <div class="conn" id="conn"><span class="dot"></span><span id="conn-txt">conectando…</span></div>
-    </div>
-  </div>
+  <!-- RAIL LATERAL (desktop/tablet ≥860px) / BARRA INFERIOR + TOPO MOBILE (<860px) -->
+  <aside class="side" id="side">
+    <div class="side-top">
+      <div class="brand-wrap" title="FM App — Tactical Operations">
+        <div class="brand-mark" aria-hidden="true">
+          <img src="icon-192.png?v=89" alt="FM App">
+        </div>
+        <div class="brand-txt">FM<span>APP</span></div>
+      </div>
 
-  <!-- Navegação. O conteúdo é montado pelo core.js a partir do que as páginas
-       registram em PAGES — não repita os nomes aqui. Fica escondida enquanto o
-       gate do token está na tela. -->
-  <nav class="tabbar" id="tabbar" hidden></nav>
-</aside>
+      <!-- Controles compactos exibidos no mobile; no desktop ficam na topbar/rodapé do rail -->
+      <div class="mobile-actions">
+        <button class="icon-btn" id="mob-theme-btn" type="button" title="Tema de cores" aria-label="Tema"></button>
+        <button class="icon-btn" id="mob-cfg-btn" type="button" title="Configurações" aria-label="Configurações" hidden>
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1A1.6 1.6 0 0 0 9 19.4a1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1A1.6 1.6 0 0 0 4.6 9a1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></svg>
+        </button>
+        <button class="icon-btn" id="mob-bell-btn" type="button" title="Alertas" aria-label="Alertas">
+          <svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          <span class="bell-dot" id="mob-bell-dot" hidden></span>
+        </button>
+        <div class="conn" id="mob-conn"><span class="dot"></span><span id="mob-conn-txt">…</span></div>
+      </div>
+    </div>
 
-<!-- Uma seção .page por aba, e dentro dela as duas .col de sempre:
-     no desktop viram colunas independentes com rolagem própria; no celular
-     são `display: contents` e os cards seguem a ordem do HTML.
-     Card novo? Escolha a aba e ponha dentro de uma das .col dela. -->
-<main>
- <section class="page" data-page="trade">
-  <div class="col">
-  <section class="card" id="card-account">
-    <div class="card-head">
-      <h2>Conta</h2>
-      <span class="tag" id="acc-server">—</span>
-    </div>
-    <div class="acc-grid">
-      <div><label>Equity</label><b id="acc-equity">—</b></div>
-      <div><label>Balance</label><b id="acc-balance">—</b></div>
-      <div><label>P&amp;L aberto</label><b id="acc-profit">—</b></div>
-      <div><label>Margem livre</label><b id="acc-free">—</b></div>
-    </div>
-    <div id="positions"></div>
-  </section>
+    <nav class="tabbar" id="tabbar" hidden></nav>
 
-  <section class="card" id="card-day">
-    <div class="card-head">
-      <h2>Dia</h2>
-      <span class="tag" id="day-date">—</span>
+    <div class="side-foot">
+      <button class="rail-util" id="theme-btn" type="button" title="Tema de cores"></button>
+      <button class="rail-util" id="cfg-btn" type="button" title="Configurações & Diagnóstico" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1A1.6 1.6 0 0 0 9 19.4a1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1A1.6 1.6 0 0 0 4.6 9a1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></svg>
+      </button>
     </div>
-    <div class="eq-chart" id="eq-chart"></div>
-    <div id="baskets"></div>
-    <div class="day-head"><label>Fechados hoje</label><b id="day-total">—</b></div>
-    <div id="day-closed"></div>
-    <div id="day-costs"></div>
-  </section>
-  </div>
+  </aside>
 
-  <div class="col">
-  <section class="card" id="card-exec">
-    <div class="card-head">
-      <h2>Execução <em>CESTA</em></h2>
-      <button class="kill" id="kill-btn">KILL</button>
-    </div>
-    <!-- resumo do que está selecionado, numa linha só (montado no live.js) -->
-    <div class="exec-resumo" id="exec-resumo"></div>
-    <div class="exec-row stack" id="exec-ccy"></div>
-    <div class="exec-row stack" id="exec-pairs"></div>
-    <div class="exec-row" id="exec-dir"></div>
-    <div class="exec-row" id="exec-tp"></div>
-    <div class="exec-row" id="exec-tp-pips" hidden></div>
-    <div class="exec-row" id="exec-tp-pct" hidden></div>
-    <div class="exec-row" id="exec-tp-toggle"></div>
-    <div class="exec-row" id="exec-sl"></div>
-    <div class="exec-row" id="exec-rr"></div>
-    <div class="exec-row" id="exec-size"></div>
-    <div class="exec-row" id="exec-risk"></div>
-    <div class="exec-row" id="exec-money" hidden></div>
-    <div class="exec-row" id="exec-tf"></div>
-    <div class="exec-actions">
-      <button id="btn-plan">Montar cesta (dry-run)</button>
-      <button id="btn-close" class="ghost">Fechar cesta</button>
-    </div>
-    <div id="exec-plan"></div>
-    <div class="meta" id="exec-msg"></div>
-  </section>
-  </div>
- </section>
-
- <section class="page" data-page="analise" hidden>
-  <div class="col">
-  <section class="card" id="card-css">
-    <div class="card-head">
-      <h2>Força das moedas <em>CSS</em></h2>
-      <div class="tf-tabs" id="css-tabs"></div>
-    </div>
-    <div class="meta" id="css-meta"></div>
-    <div class="css-toolbar">
-      <span class="tlabel">zoom x</span>
-      <button class="mini" id="css-zoom-out" title="afastar (menos px/barra)">−</button>
-      <button class="mini" id="css-zoom-in" title="aproximar (mais px/barra)">+</button>
-      <div class="yzoom-group">
-        <span class="tlabel">zoom y</span>
-        <div class="yzoom-tabs" id="css-yzoom-tabs">
-          <button class="yzoom-btn" data-z="auto" title="Escala automática: acomoda picos para ver além de ±1.0">Auto</button>
-          <button class="yzoom-btn" data-z="1.0" title="Escala fixa ±1.0 (visão de perto)">±1.0</button>
-          <button class="yzoom-btn" data-z="2.0" title="Escala fixa ±2.0">±2.0</button>
-          <button class="yzoom-btn" data-z="3.0" title="Escala fixa ±3.0">±3.0</button>
+  <!-- ÁREA DE TRABALHO PRINCIPAL -->
+  <div class="workspace">
+    <!-- TOPBAR DE TELEMETRIA AO VIVO -->
+    <header class="topbar" id="topbar">
+      <div class="top-pills" id="top-pills">
+        <div class="conn pill-stat" id="conn"><span class="dot"></span><span id="conn-txt">conectando…</span></div>
+        <div class="pill-stat" id="tb-equity">
+          <svg viewBox="0 0 24 24"><path d="M3 17l5-6 4 3 5-8 4 4"/></svg>
+          <span class="pl-lab">Equity:</span>
+          <b class="pl-val" id="tb-equity-val">—</b>
+        </div>
+        <div class="pill-stat" id="tb-open">
+          <svg viewBox="0 0 24 24"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+          <span class="pl-lab">Aberto:</span>
+          <b class="pl-val" id="tb-open-val">—</b>
+        </div>
+        <div class="pill-stat" id="tb-day">
+          <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+          <span class="pl-lab">Dia:</span>
+          <b class="pl-val" id="tb-day-val">—</b>
+        </div>
+        <div class="pill-stat" id="tb-pos">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+          <span class="pl-lab">Posições:</span>
+          <b class="pl-val" id="tb-pos-val">0</b>
+        </div>
+        <div class="pill-stat prop-pill" id="tb-prop" hidden>
+          <svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          <span class="pl-lab" id="tb-prop-lab">Mesa:</span>
+          <b class="pl-val" id="tb-prop-val">—</b>
         </div>
       </div>
-      <span class="tlabel">margem</span>
-      <button class="mini" id="css-shift-dec" title="menos margem">−</button>
-      <button class="mini" id="css-shift-inc" title="mais margem">+</button>
-      <button class="mini" id="css-cursor" title="cursor: data/hora e valores do ponto">✛</button>
-      <div class="theme-tabs-group" id="css-theme-group">
-        <span class="tlabel">tema</span>
-        <div class="theme-tabs" id="css-theme-tabs">
-          <button type="button" class="theme-tab-btn" data-th="dark" title="Escuro Grafite"><span class="theme-tab-dot" style="--dot-col:#7aa8ff"></span><span>🌙</span></button>
-          <button type="button" class="theme-tab-btn" data-th="blue" title="Azul Midnight"><span class="theme-tab-dot" style="--dot-col:#38bdf8"></span><span>🌊</span></button>
-          <button type="button" class="theme-tab-btn" data-th="orange" title="Laranja Sunset"><span class="theme-tab-dot" style="--dot-col:#f97316"></span><span>🔥</span></button>
-          <button type="button" class="theme-tab-btn" data-th="emerald" title="Esmeralda Matrix"><span class="theme-tab-dot" style="--dot-col:#10b981"></span><span>🌲</span></button>
-          <button type="button" class="theme-tab-btn" data-th="purple" title="Roxo Ametista"><span class="theme-tab-dot" style="--dot-col:#a855f7"></span><span>🔮</span></button>
-          <button type="button" class="theme-tab-btn" data-th="light" title="Claro Daylight"><span class="theme-tab-dot" style="--dot-col:#2563eb"></span><span>☀️</span></button>
+
+      <div class="top-right">
+        <button class="search-pill" id="cmd-btn" type="button" title="Busca rápida e atalhos (Ctrl+K)">
+          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+          <span class="sp-txt">Buscar moeda, par, aba…</span>
+          <kbd>⌘K</kbd>
+        </button>
+
+        <div class="bell-wrap" id="bell-wrap">
+          <button class="icon-btn" id="bell-btn" type="button" title="Alertas e status do sistema" aria-label="Alertas">
+            <svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            <span class="bell-badge" id="bell-badge" hidden>0</span>
+          </button>
+          <div class="bell-pop" id="bell-pop" hidden>
+            <div class="bell-head">
+              <b>Central de Alertas</b>
+              <span id="bell-count">0 ativos</span>
+            </div>
+            <div class="bell-list" id="bell-list"></div>
+          </div>
+        </div>
+
+        <div class="profile-pill" id="profile-pill">
+          <div class="avatar" id="acc-avatar">FM</div>
+          <div class="profile-meta">
+            <div class="profile-sel-wrap">
+              <select class="acc-select" id="acc-select" hidden></select>
+              <span class="acc-single" id="acc-single">Conta MT5</span>
+            </div>
+            <span class="profile-sub" id="acc-sub">Terminal MT5</span>
+          </div>
         </div>
       </div>
-      <button class="mini fs" id="css-fs" title="tela cheia">⛶ tela cheia</button>
-    </div>
-    <div class="css-replay" id="css-replay">
-      <span class="tlabel">replay</span>
-      <button class="mini" id="rp-bb" title="voltar rápido">«</button>
-      <button class="mini" id="rp-b" title="voltar 1 barra">‹</button>
-      <button class="mini" id="rp-live" title="voltar ao vivo">LIVE</button>
-      <button class="mini" id="rp-f" title="avançar 1 barra">›</button>
-      <button class="mini" id="rp-ff" title="avançar rápido">»</button>
-      <span class="rp-at" id="rp-at"></span>
-    </div>
-    <div class="css-chart" id="css-chart"></div>
-    <div id="css-rows"></div>
-  </section>
-  </div>
- </section>
- <section class="page one" data-page="diario" hidden>
-  <div class="col">
-  <section class="card" id="card-diario">
-    <div class="card-head">
-      <h2>Diário</h2>
-      <div class="tf-tabs rp-ranges" id="dj-ranges"></div>
-    </div>
-    <div id="dj-body"></div>
-  </section>
-  </div>
- </section>
+    </header>
 
- <section class="page one" data-page="config" hidden>
-  <div class="col">
-  <section class="card" id="card-config">
-    <div class="card-head"><h2>Config</h2></div>
-    <div id="cf-body"></div>
-  </section>
-  </div>
- </section>
-
- <section class="page one" data-page="metas" hidden>
-  <div class="col">
-  <section class="card" id="card-metas">
-    <div class="card-head">
-      <h2>Metas <em>DESAFIOS</em></h2>
-      <button class="mini" id="mt-new" title="novo desafio">+ novo</button>
+    <!-- CABEÇALHO CONTEXTUAL DA PÁGINA ATIVA -->
+    <div class="page-head" id="page-head">
+      <div class="ph-left">
+        <h1 id="page-title">Painel de Operações</h1>
+        <p class="page-sub" id="page-sub">Visão em tempo real</p>
+      </div>
+      <div class="ph-right" id="page-head-right">
+        <span class="ph-pill" id="ph-clock">—</span>
+      </div>
     </div>
-    <div id="mt-body"></div>
-  </section>
-  </div>
- </section>
 
- <section class="page one" data-page="reports" hidden>
-  <!-- uma .col só: Reports é uma coluna de conteúdo. Ela existe pela rolagem
-       independente do desktop, que mora na regra `.page > .col`. -->
-  <div class="col">
-  <section class="card" id="card-reports">
-    <div class="card-head">
-      <h2>Reports</h2>
-      <button class="mini" id="rp-reload" title="atualizar">↻</button>
-    </div>
-    <div class="tf-tabs rp-ranges" id="rp-ranges"></div>
-    <div id="rp-body"></div>
-  </section>
-  </div>
- </section>
+    <main>
+      <!-- ==================== PÁGINA: TRADE ==================== -->
+      <section class="page" data-page="trade">
+        <!-- Barra de filtros & toggles (estilo Haulix) -->
+        <div class="filter-bar" id="trade-filter-bar">
+          <div class="seg-pills" id="trade-seg-pills">
+            <button type="button" class="seg-btn on" data-tf="all">Tudo <em id="tf-cnt-all">0</em></button>
+            <button type="button" class="seg-btn" data-tf="pos">Posições <em id="tf-cnt-pos">0</em></button>
+            <button type="button" class="seg-btn" data-tf="closed">Fechados <em id="tf-cnt-closed">0</em></button>
+            <button type="button" class="seg-btn" data-tf="exec">Execução</button>
+          </div>
+          <div class="filter-toggles">
+            <label class="ios-toggle" title="Exibir resumo detalhado dos gauges">
+              <span>Gauges</span>
+              <input type="checkbox" id="tog-gauges" checked>
+              <i class="tog-track"></i>
+            </label>
+            <label class="ios-toggle" title="Exibir cestas e fechamentos de hoje">
+              <span>Atividade</span>
+              <input type="checkbox" id="tog-activity" checked>
+              <i class="tog-track"></i>
+            </label>
+          </div>
+        </div>
 
-</main>
+        <div class="bento-cols">
+          <div class="col">
+            <!-- QUICK ACTIONS (Imagem 2) -->
+            <section class="card card-qa" id="card-actions">
+              <div class="card-head">
+                <h2><svg class="hd-ico" viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>Ações Rápidas</h2>
+                <span class="tag" id="qa-mode-tag">DRY-RUN</span>
+              </div>
+              <div class="qa-grid">
+                <button type="button" class="qa-tile" id="qa-plan">
+                  <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+                  <span>Montar Cesta</span>
+                </button>
+                <button type="button" class="qa-tile" id="qa-analise">
+                  <svg viewBox="0 0 24 24"><path d="M3 17l5-6 4 3 5-8 4 4"/></svg>
+                  <span>Mapa de Força</span>
+                </button>
+                <button type="button" class="qa-tile" id="qa-metas">
+                  <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg>
+                  <span>Metas &amp; Regras</span>
+                </button>
+                <button type="button" class="qa-tile warn" id="qa-kill">
+                  <svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                  <span>Kill Switch</span>
+                </button>
+              </div>
+            </section>
+
+            <!-- CARTÃO INSPETOR DA CONTA + GAUGES (Imagem 1) -->
+            <section class="card card-inspector" id="card-account">
+              <div class="card-head">
+                <div class="insp-title">
+                  <div class="insp-ico">
+                    <svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>
+                  </div>
+                  <div>
+                    <div class="insp-name-row">
+                      <h2>Conta MT5</h2>
+                      <span class="status-pill ok" id="acc-status-pill">Conectada</span>
+                    </div>
+                    <div class="insp-sub" id="acc-server">—</div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="acc-grid">
+                <div><label>Equity</label><b id="acc-equity">—</b></div>
+                <div><label>Balance</label><b id="acc-balance">—</b></div>
+                <div><label>P&amp;L aberto</label><b id="acc-profit">—</b></div>
+                <div><label>Margem livre</label><b id="acc-free">—</b></div>
+              </div>
+
+              <!-- Barra de progresso + 2 Gauges (Velocímetro + Tanque) -->
+              <div class="insp-telemetry" id="acc-telemetry">
+                <div class="insp-progress" id="acc-progress"></div>
+                <div class="insp-gauges" id="acc-gauges"></div>
+              </div>
+              <div id="acc-banner"></div>
+            </section>
+
+            <!-- ALERT PRIORITY QUEUE / POSIÇÕES ABERTAS (Imagem 2) -->
+            <section class="card" id="card-positions">
+              <div class="card-head">
+                <h2><svg class="hd-ico" viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>Posições &amp; Alertas</h2>
+                <span class="tag" id="pos-count-tag">0 abertas</span>
+              </div>
+              <div id="positions"></div>
+            </section>
+
+            <!-- RECENT ACTIVITY / FECHADOS DO DIA (Imagem 2) -->
+            <section class="card" id="card-closed">
+              <div class="card-head">
+                <h2><svg class="hd-ico" viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>Atividade de Hoje</h2>
+                <b class="day-tot-badge" id="day-total">—</b>
+              </div>
+              <div id="day-closed"></div>
+              <div id="day-costs"></div>
+            </section>
+          </div>
+
+          <div class="col">
+            <!-- GRÁFICO DE DESEMPENHO DA SEMANA + CESTAS -->
+            <section class="card" id="card-day">
+              <div class="card-head">
+                <h2><svg class="hd-ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>Desempenho da Semana</h2>
+                <span class="tag" id="day-date">—</span>
+              </div>
+              <div class="eq-chart" id="eq-chart"></div>
+              <div id="baskets"></div>
+            </section>
+
+            <!-- EXECUÇÃO DE CESTA (Fase 3) -->
+            <section class="card" id="card-exec">
+              <div class="card-head">
+                <h2><svg class="hd-ico" viewBox="0 0 24 24"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>Execução <em>CESTA</em></h2>
+                <button class="kill" id="kill-btn">KILL</button>
+              </div>
+              <div class="exec-resumo" id="exec-resumo"></div>
+              <div class="exec-row stack" id="exec-ccy"></div>
+              <div class="exec-row stack" id="exec-pairs"></div>
+              <div class="exec-row" id="exec-dir"></div>
+              <div class="exec-row" id="exec-tp"></div>
+              <div class="exec-row" id="exec-tp-pips" hidden></div>
+              <div class="exec-row" id="exec-tp-pct" hidden></div>
+              <div class="exec-row" id="exec-open-offset" hidden></div>
+              <div class="exec-row" id="exec-tp-toggle"></div>
+              <div class="exec-row" id="exec-sl"></div>
+              <div class="exec-row" id="exec-rr"></div>
+              <div class="exec-row" id="exec-size"></div>
+              <div class="exec-row" id="exec-risk"></div>
+              <div class="exec-row" id="exec-money" hidden></div>
+              <div class="exec-row" id="exec-tf"></div>
+              <div class="exec-actions">
+                <button id="btn-plan">Montar cesta (dry-run)</button>
+                <button id="btn-close" class="ghost">Fechar cesta</button>
+              </div>
+              <div id="exec-plan"></div>
+              <div class="meta" id="exec-msg"></div>
+            </section>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== PÁGINA: ANÁLISE ==================== -->
+      <section class="page" data-page="analise" hidden>
+        <div class="filter-bar" id="analise-filter-bar">
+          <div class="seg-pills">
+            <span class="bar-hint">Mapa de força em tempo real</span>
+          </div>
+          <div class="filter-toggles">
+            <label class="ios-toggle" title="Exibir ou ocultar o painel Orçamento ATR">
+              <span>Orçamento ATR</span>
+              <input type="checkbox" id="tog-atr" checked>
+              <i class="tog-track"></i>
+            </label>
+          </div>
+        </div>
+        <div class="bento-cols analise-cols">
+          <div class="col" id="col-css">
+            <section class="card card-canvas" id="card-css">
+              <div class="card-head">
+                <h2><svg class="hd-ico" viewBox="0 0 24 24"><path d="M4 20V9M9 20V4M14 20v-8M19 20v-5"/></svg>Força das moedas <em>CSS</em></h2>
+                <div class="tf-tabs" id="css-tabs"></div>
+              </div>
+              <div class="meta" id="css-meta"></div>
+
+              <div class="css-toolbar">
+                <span class="tlabel">zoom x</span>
+                <button class="mini" id="css-zoom-out" title="afastar (menos px/barra)">−</button>
+                <button class="mini" id="css-zoom-in" title="aproximar (mais px/barra)">+</button>
+                <div class="yzoom-group">
+                  <span class="tlabel">zoom y</span>
+                  <div class="yzoom-tabs" id="css-yzoom-tabs">
+                    <button class="yzoom-btn" data-z="auto" title="Escala automática: acomoda picos para ver além de ±1.0">Auto</button>
+                    <button class="yzoom-btn" data-z="1.0" title="Escala fixa ±1.0 (visão de perto)">±1.0</button>
+                    <button class="yzoom-btn" data-z="1.5" title="Escala fixa ±1.5">±1.5</button>
+                    <button class="yzoom-btn" data-z="2.0" title="Escala fixa ±2.0">±2.0</button>
+                    <button class="yzoom-btn" data-z="3.0" title="Escala fixa ±3.0">±3.0</button>
+                  </div>
+                </div>
+                <span class="tlabel">margem</span>
+                <button class="mini" id="css-shift-dec" title="menos margem">−</button>
+                <button class="mini" id="css-shift-inc" title="mais margem">+</button>
+                <button class="mini" id="css-cursor" title="cursor: data/hora e valores do ponto">✛</button>
+                <div class="theme-tabs-group" id="css-theme-group">
+                  <span class="tlabel">tema</span>
+                  <div class="theme-tabs" id="css-theme-tabs">
+                    <button type="button" class="theme-tab-btn" data-th="dark" title="Escuro">
+                      <svg class="th-ico" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+                      <span>Escuro</span>
+                    </button>
+                    <button type="button" class="theme-tab-btn" data-th="light" title="Claro">
+                      <svg class="th-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+                      <span>Claro</span>
+                    </button>
+                    <button type="button" class="theme-tab-btn" data-th="auto" title="Automático (sistema)">
+                      <svg class="th-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v18a9 9 0 0 0 0-18z" fill="currentColor" stroke="none"/></svg>
+                      <span>Auto</span>
+                    </button>
+                  </div>
+                </div>
+                <button class="mini fs" id="css-fs" title="tela cheia">⛶ tela cheia</button>
+              </div>
+
+              <div class="css-replay" id="css-replay">
+                <span class="tlabel">replay</span>
+                <button class="mini" id="rp-bb" title="voltar rápido">«</button>
+                <button class="mini" id="rp-b" title="voltar 1 barra">‹</button>
+                <button class="mini" id="rp-live" title="voltar ao vivo">LIVE</button>
+                <button class="mini" id="rp-f" title="avançar 1 barra">›</button>
+                <button class="mini" id="rp-ff" title="avançar rápido">»</button>
+                <span class="rp-at" id="rp-at"></span>
+              </div>
+
+              <div class="css-stage-wrap">
+                <div class="css-chart" id="css-chart"></div>
+                <div class="css-compass" id="css-compass" aria-hidden="true"></div>
+              </div>
+              <div id="css-rows"></div>
+            </section>
+          </div>
+
+          <div class="col" id="col-atr">
+            <section class="card" id="card-atr">
+              <div class="card-head">
+                <h2><svg class="hd-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>Orçamento <em>ATR</em></h2>
+                <div class="card-head-r">
+                  <span class="tag" id="atr-tf">—</span>
+                  <button type="button" class="mini" id="btn-hide-atr" title="Ocultar painel de orçamento">Ocultar</button>
+                </div>
+              </div>
+              <div class="meta" id="atr-meta"></div>
+              <div class="atr-scroll">
+                <table class="atr-table">
+                  <thead>
+                    <tr><th>Par</th><th>Orçam%</th><th>Andou%</th><th>Saldo%</th><th>Net%</th><th>Pips</th><th></th></tr>
+                  </thead>
+                  <tbody id="atr-body"></tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== PÁGINA: DIÁRIO ==================== -->
+      <section class="page one" data-page="diario" hidden>
+        <div class="col">
+          <section class="card" id="card-diario">
+            <div class="card-head">
+              <h2><svg class="hd-ico" viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4z"/></svg>Registros &amp; Etiquetas</h2>
+              <div class="tf-tabs rp-ranges" id="dj-ranges"></div>
+            </div>
+            <div id="dj-body"></div>
+          </section>
+        </div>
+      </section>
+
+      <!-- ==================== PÁGINA: CONFIG ==================== -->
+      <section class="page one" data-page="config" hidden>
+        <div class="col">
+          <section class="card" id="card-config">
+            <div class="card-head">
+              <h2><svg class="hd-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1A1.6 1.6 0 0 0 9 19.4a1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1A1.6 1.6 0 0 0 4.6 9a1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></svg>Sistema &amp; Terminais</h2>
+            </div>
+            <div id="cf-body"></div>
+          </section>
+        </div>
+      </section>
+
+      <!-- ==================== PÁGINA: METAS ==================== -->
+      <section class="page one" data-page="metas" hidden>
+        <div class="col">
+          <section class="card" id="card-metas">
+            <div class="card-head">
+              <h2><svg class="hd-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg>Desafios <em>MESA</em></h2>
+              <button class="mini accent" id="mt-new" title="novo desafio">+ novo desafio</button>
+            </div>
+            <div id="mt-body"></div>
+          </section>
+        </div>
+      </section>
+
+      <!-- ==================== PÁGINA: REPORTS ==================== -->
+      <section class="page one" data-page="reports" hidden>
+        <div class="col">
+          <section class="card" id="card-reports">
+            <div class="card-head">
+              <h2><svg class="hd-ico" viewBox="0 0 24 24"><path d="M5 3h9l5 5v13H5z"/><path d="M14 3v5h5"/></svg>Resumo do Período</h2>
+              <div class="rp-head-ctrl">
+                <div class="tf-tabs rp-ranges" id="rp-ranges"></div>
+                <button class="mini" id="rp-reload" title="atualizar">↻</button>
+              </div>
+            </div>
+            <div id="rp-body"></div>
+          </section>
+        </div>
+      </section>
+    </main>
+  </div><!-- /.workspace -->
 </div><!-- /.shell -->
 
+<!-- MODAL BUSCA RÁPIDA (⌘K) -->
+<div class="cmd-modal" id="cmd-modal" hidden>
+  <div class="cmd-box">
+    <div class="cmd-inp-wrap">
+      <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+      <input type="text" id="cmd-input" placeholder="Ir para aba, selecionar moeda (USD, EUR...) ou par..." autocomplete="off">
+      <button type="button" class="mini" id="cmd-close">ESC</button>
+    </div>
+    <div class="cmd-results" id="cmd-results"></div>
+  </div>
+</div>
+
+<!-- GATE DE TOKEN -->
 <div class="gate" id="gate">
   <div class="gate-box">
-    <div class="brand big">FM<span>APP</span></div>
-    <p>Cole o token de acesso do backend.</p>
-    <input type="password" id="gate-token" autocomplete="off" placeholder="token">
-    <button id="gate-go">Entrar</button>
+    <div class="gate-brand">
+      <div class="brand-mark big"><img src="icon-192.png?v=89" alt="FM App"></div>
+      <div class="brand-txt big">FM<span>APP</span></div>
+    </div>
+    <p>Cole o token de acesso do backend para conectar ao terminal.</p>
+    <input type="password" id="gate-token" autocomplete="off" placeholder="token de acesso">
+    <button id="gate-go">Conectar ao Painel</button>
     <p class="gate-err" id="gate-err"></p>
   </div>
 </div>
 
+<!-- TELA CHEIA DO GRÁFICO CSS -->
 <div class="chart-fs" id="chart-fs">
-  <!-- faixa de CIMA: TF + moedas + controles (não sobrepõem o gráfico) -->
   <div class="chart-fs-top">
     <div class="chart-fs-panel" id="fs-panel">
-      <button class="mini fs-panel-toggle" id="fs-panel-toggle" title="minimizar painel">–</button>
+      <button class="mini fs-panel-toggle" id="fs-panel-toggle" title="Minimizar/Expandir barra superior">–</button>
       <div class="fs-panel-body">
         <div class="fs-nav-row">
           <div class="tf-tabs" id="fs-tabs"></div>
           <div class="yzoom-group">
-            <span class="yzoom-label">ZOOM Y</span>
             <div class="yzoom-tabs" id="fs-yzoom-tabs">
-              <button class="yzoom-btn" data-z="auto" title="Escala automática: acomoda picos para ver além de ±1.0">Auto (além)</button>
-              <button class="yzoom-btn" data-z="1.0" title="Escala fixa ±1.0 (visão de perto)">±1.0</button>
-              <button class="yzoom-btn" data-z="2.0" title="Escala fixa ±2.0">±2.0</button>
-              <button class="yzoom-btn" data-z="3.0" title="Escala fixa ±3.0">±3.0</button>
-            </div>
-          </div>
-          <div class="theme-tabs-group" id="fs-theme-group">
-            <span class="theme-tabs-label">TEMA</span>
-            <div class="theme-tabs" id="fs-theme-tabs">
-              <button type="button" class="theme-tab-btn" data-th="dark" title="Escuro Grafite"><span class="theme-tab-dot" style="--dot-col:#7aa8ff"></span><span>🌙</span><span class="theme-tab-name">Grafite</span></button>
-              <button type="button" class="theme-tab-btn" data-th="blue" title="Azul Midnight"><span class="theme-tab-dot" style="--dot-col:#38bdf8"></span><span>🌊</span><span class="theme-tab-name">Azul</span></button>
-              <button type="button" class="theme-tab-btn" data-th="orange" title="Laranja Sunset"><span class="theme-tab-dot" style="--dot-col:#f97316"></span><span>🔥</span><span class="theme-tab-name">Laranja</span></button>
-              <button type="button" class="theme-tab-btn" data-th="emerald" title="Esmeralda Matrix"><span class="theme-tab-dot" style="--dot-col:#10b981"></span><span>🌲</span><span class="theme-tab-name">Esmeralda</span></button>
-              <button type="button" class="theme-tab-btn" data-th="purple" title="Roxo Ametista"><span class="theme-tab-dot" style="--dot-col:#a855f7"></span><span>🔮</span><span class="theme-tab-name">Roxo</span></button>
-              <button type="button" class="theme-tab-btn" data-th="light" title="Claro Daylight"><span class="theme-tab-dot" style="--dot-col:#2563eb"></span><span>☀️</span><span class="theme-tab-name">Claro</span></button>
+              <button class="yzoom-btn" data-z="auto" title="Escala Y automática (acomoda picos além de ±1.0)">Auto</button>
+              <button class="yzoom-btn" data-z="1.0" title="Escala Y fixa ±1.0 (visão de perto)">±1.0</button>
+              <button class="yzoom-btn" data-z="1.5" title="Escala Y fixa ±1.5">±1.5</button>
+              <button class="yzoom-btn" data-z="2.0" title="Escala Y fixa ±2.0">±2.0</button>
+              <button class="yzoom-btn" data-z="3.0" title="Escala Y fixa ±3.0">±3.0</button>
             </div>
           </div>
         </div>
-        <div class="ccy-legend fs" id="fs-legend"></div>
       </div>
     </div>
     <div class="chart-fs-ctrl">
+      <button class="mini fs-draw-toggle" id="fs-draw-toggle" title="Ferramentas de desenho (D)">
+        <svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
+        <span>Desenhar</span>
+      </button>
       <div class="ctrl-btn-group" title="Zoom horizontal (barras)">
-        <button class="mini" id="fs-zoom-out" title="zoom horizontal: afastar">⊖</button>
-        <button class="mini" id="fs-zoom-in" title="zoom horizontal: aproximar">⊕</button>
+        <button class="mini" id="fs-zoom-out" title="Zoom horizontal: afastar"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3M8 11h6"/></svg></button>
+        <button class="mini" id="fs-zoom-in" title="Zoom horizontal: aproximar"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3M11 8v6M8 11h6"/></svg></button>
       </div>
       <div class="ctrl-btn-group" title="Margem à direita (shift)">
-        <button class="mini" id="fs-shift-dec" title="menos margem (shift)">⇤</button>
-        <button class="mini" id="fs-shift-inc" title="mais margem (shift)">⇥</button>
+        <button class="mini" id="fs-shift-dec" title="Menos margem à direita"><svg viewBox="0 0 24 24"><path d="M11 17l-5-5 5-5M18 17l-5-5 5-5"/></svg></button>
+        <button class="mini" id="fs-shift-inc" title="Mais margem à direita"><svg viewBox="0 0 24 24"><path d="M13 17l5-5-5-5M6 17l5-5-5-5"/></svg></button>
       </div>
-      <button class="mini" id="fs-cursor" title="cursor: data/hora e valores do ponto">✛</button>
+      <button class="mini" id="fs-cursor" title="Cursor: data/hora e valores do ponto (C)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
       <div class="fs-theme-wrap" id="fs-theme-wrap">
-        <button class="mini" id="fs-theme" title="tema de cores do gráfico">🎨</button>
+        <button class="mini" id="fs-theme" title="Tema de cores"></button>
         <div class="fs-theme-popover" id="fs-theme-popover" hidden>
           <div class="fs-theme-head">
             <span class="fs-theme-title">Temas de cor</span>
-            <button class="fs-theme-close" id="fs-theme-close" type="button" title="fechar">✕</button>
+            <button class="fs-theme-close" id="fs-theme-close" type="button" title="Fechar">✕</button>
           </div>
           <div class="fs-theme-grid" id="fs-theme-grid"></div>
           <div class="fs-theme-foot">
@@ -282,39 +519,79 @@
           </div>
         </div>
       </div>
-      <button class="mini" id="fs-rotate" title="girar">⟳</button>
-      <button class="mini close" id="fs-close" title="fechar">✕</button>
+      <button class="mini" id="fs-rotate" title="Girar orientação"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg></button>
+      <button class="mini close" id="fs-close" title="Fechar tela cheia (Esc)"><svg viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
     </div>
     <div class="fs-theme-toast" id="fs-theme-toast" hidden></div>
   </div>
-  <!-- MEIO: o gráfico (inner gira 90° no retrato) -->
   <div class="chart-fs-stage" id="chart-fs-stage">
     <div class="chart-fs-inner" id="chart-fs-inner"></div>
+    <div class="fs-draw-dock" id="fs-draw-dock" hidden>
+      <div class="fs-draw-tools" id="fs-draw-tools">
+        <button type="button" class="fs-dt on" data-tool="none" title="Mover / Cursor (sem desenho)">
+          <svg viewBox="0 0 24 24"><path d="M5 3l14 9-7 1.5L9 20z"/></svg>
+        </button>
+        <button type="button" class="fs-dt" data-tool="free" title="Desenho livre (caneta)">
+          <svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>
+        </button>
+        <button type="button" class="fs-dt" data-tool="line" title="Linha / Tendência">
+          <svg viewBox="0 0 24 24"><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="6" r="2.2"/><path d="M7.6 16.4L16.4 7.6"/></svg>
+        </button>
+        <button type="button" class="fs-dt" data-tool="hline" title="Linha horizontal no nível clicado">
+          <svg viewBox="0 0 24 24"><path d="M3 12h18"/><circle cx="12" cy="12" r="2.2"/></svg>
+        </button>
+        <button type="button" class="fs-dt" data-tool="rect" title="Zona / Retângulo">
+          <svg viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="2"/></svg>
+        </button>
+        <button type="button" class="fs-dt" data-tool="arrow" title="Seta direcional">
+          <svg viewBox="0 0 24 24"><path d="M5 19L19 5"/><path d="M10 5h9v9"/></svg>
+        </button>
+        <button type="button" class="fs-dt" data-tool="erase" title="Borracha (toque no traço para apagar)">
+          <svg viewBox="0 0 24 24"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></svg>
+        </button>
+      </div>
+      <div class="fs-draw-sep"></div>
+      <div class="fs-draw-colors" id="fs-draw-colors">
+        <button type="button" class="fs-dc on" data-col="#d9ff52" style="--sw:#d9ff52" title="Lima"></button>
+        <button type="button" class="fs-dc" data-col="#22c55e" style="--sw:#22c55e" title="Verde"></button>
+        <button type="button" class="fs-dc" data-col="#ef4444" style="--sw:#ef4444" title="Vermelho"></button>
+        <button type="button" class="fs-dc" data-col="#38bdf8" style="--sw:#38bdf8" title="Ciano"></button>
+        <button type="button" class="fs-dc" data-col="#f59e0b" style="--sw:#f59e0b" title="Âmbar"></button>
+        <button type="button" class="fs-dc" data-col="#a855f7" style="--sw:#a855f7" title="Roxo"></button>
+        <button type="button" class="fs-dc" data-col="#000000" style="--sw:#000000" title="Preto"></button>
+      </div>
+      <div class="fs-draw-sep"></div>
+      <div class="fs-draw-actions">
+        <button type="button" class="fs-da" id="fs-draw-undo" title="Desfazer último traço (Ctrl+Z)">
+          <svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
+        </button>
+        <button type="button" class="fs-da dn" id="fs-draw-clear" title="Limpar desenhos deste timeframe">
+          <svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="ccy-legend fs fs-ccy-dock" id="fs-legend"></div>
   </div>
-  <!-- faixa de BAIXO: replay -->
   <div class="chart-fs-bottom">
     <div class="css-replay fs" id="fs-replay">
-      <button class="mini" id="fsrp-bb" title="voltar rápido">«</button>
-      <button class="mini" id="fsrp-b" title="voltar 1 barra">‹</button>
-      <button class="mini" id="fsrp-live" title="voltar ao vivo">LIVE</button>
-      <button class="mini" id="fsrp-f" title="avançar 1 barra">›</button>
-      <button class="mini" id="fsrp-ff" title="avançar rápido">»</button>
+      <button class="mini" id="fsrp-bb" title="Voltar rápido"><svg viewBox="0 0 24 24"><path d="M11 17l-5-5 5-5M18 17l-5-5 5-5"/></svg></button>
+      <button class="mini" id="fsrp-b" title="Voltar 1 barra"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></button>
+      <button class="mini" id="fsrp-live" title="Voltar ao vivo">LIVE</button>
+      <button class="mini" id="fsrp-f" title="Avançar 1 barra"><svg viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></svg></button>
+      <button class="mini" id="fsrp-ff" title="Avançar rápido"><svg viewBox="0 0 24 24"><path d="M13 17l5-5-5-5M6 17l5-5-5-5"/></svg></button>
       <span class="rp-at" id="fsrp-at"></span>
     </div>
   </div>
 </div>
 
-<!-- leitura do cursor (crosshair): fixa no topo, upright em tela cheia e inline -->
 <div class="css-cursor-read" id="css-cursor-read" hidden></div>
 
-<!-- clássicos e nesta ordem, de propósito: um escopo global só, sem bundler
-     (ver docs/ECOSSISTEMA.md §2). core.js declara o que live.js usa. -->
-<script src="core.js?v=65"></script>
-<script src="charts.js?v=65"></script>
-<script src="live.js?v=65"></script>
-<script src="reports.js?v=65"></script>
-<script src="metas.js?v=65"></script>
-<script src="diario.js?v=65"></script>
-<script src="config.js?v=65"></script>
+<script src="core.js?v=89"></script>
+<script src="charts.js?v=89"></script>
+<script src="live.js?v=89"></script>
+<script src="reports.js?v=89"></script>
+<script src="metas.js?v=89"></script>
+<script src="diario.js?v=89"></script>
+<script src="config.js?v=89"></script>
 </body>
 </html>

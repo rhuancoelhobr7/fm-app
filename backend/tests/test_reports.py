@@ -449,3 +449,38 @@ def test_dia_carrega_a_identidade_do_pior_trade():
     assert d["worst"] == -414.23
     assert d["worst_t"]["symbol"] == "EURJPY"
     assert d["worst_t"]["gross"] == -380.0 and d["worst_t"]["cost"] == -34.23
+
+
+def test_by_day_retorna_cestas_e_pares_e_week_summary_agrega_semana(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.config import settings
+    from app.main import app
+
+    # 2026-08-17 = segunda-feira 12:00 UTC (1786968000); 2026-08-18 = terça-feira (+86400)
+    trades = [
+        {"symbol": "EURUSD", "type": "buy", "gross": 120.0, "cost": -4.0, "net": 116.0,
+         "close_time": 1786968000, "open_time": 1786960000},
+        {"symbol": "EURJPY", "type": "buy", "gross": 150.0, "cost": -5.0, "net": 145.0,
+         "close_time": 1786968200, "open_time": 1786960000},
+        {"symbol": "USDCHF", "type": "sell", "gross": -40.0, "cost": -2.0, "net": -42.0,
+         "close_time": 1786968000 + 86400, "open_time": 1786960000 + 86400},
+    ]
+    dias = reports.by_day(trades, [], 0)
+    assert dias[0]["symbols"] == 2
+    assert dias[0]["baskets"][0]["ccy"] == "EUR"
+    assert dias[0]["baskets"][0]["dir"] == "buy"
+    assert dias[0]["baskets"][0]["pnl"] == 261.0
+    assert {p["symbol"] for p in dias[0]["pairs"]} == {"EURUSD", "EURJPY"}
+
+    wk = reports.week_summary(dias, "2026-08-18", floating=25.0, min_day=250.0)
+    assert wk["start"] == "2026-08-17" and wk["end"] == "2026-08-21"
+    assert wk["net"] == 219.0 and wk["floating"] == 25.0
+    assert wk["trades"] == 3 and wk["wins"] == 2 and wk["losses"] == 1
+    assert wk["valid_days"] == 1
+    assert len(wk["days"]) == 5
+    assert wk["days"][1]["is_today"] is True
+
+    monkeypatch.setattr(settings, "api_token", "tok-teste")
+    monkeypatch.setattr(settings, "mock", True)
+    r = TestClient(app).get("/api/day", params={"token": "tok-teste"}).json()
+    assert "week" in r and len(r["week"]["days"]) >= 5

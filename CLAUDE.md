@@ -178,8 +178,7 @@ Mudou um exporter? Atualizar TAMBÉM o mock correspondente e este contrato.
   order_result.json). Montador no EA: moeda+direção → pares do Market
   Watch (com opção de **isolar pares** específicos ou operar pares avulsos);
   TP = pips do orçamento ATR (réplica do ComputeBudget, TF D1/W1) —
-  fatia customizável via `tp_pct`% (agora aceita mais de 100%, até 500%) **ou** alvo manual em pips
-  (`tp_mode=manual`), SL = TP/RR. Lote: `size_mode=risk` → risco% ÷ pares
+  fatia customizável via `tp_pct`% (agora aceita mais de 100%, até 500%), alvo ancorado na abertura dos pares (`tp_mode=open`, stop a X pips da abertura e take = amplitude × RR), **ou** alvo manual em pips (`tp_mode=manual`), SL = TP/RR. Lote: `size_mode=risk` → risco% ÷ pares
   válidos; `size_mode=money` → ganho alvo em dinheiro (`target_money`) ÷ pares,
   e o risco cai onde cair (alvo/RR, clampado pelo teto: quem encolhe é o alvo,
   `target_capped`). Encurtar ou alongar o alvo não

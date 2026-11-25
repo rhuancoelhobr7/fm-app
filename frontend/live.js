@@ -12,15 +12,38 @@
 /* TF ativo do CSS (persistido) */
 let cssTf = localStorage.getItem("css_tf") || "H4";
 
-function renderAccount(acc) {
+function renderAccount(acc, prop = null) {
+  const stPill = $("acc-status-pill");
+  const gaugesEl = $("acc-gauges");
+  const progEl = $("acc-progress");
+  const bannerEl = $("acc-banner");
+  const posTag = $("pos-count-tag");
+
   if (!acc || !acc.connected || !acc.account) {
     $("acc-server").textContent = "offline";
+    if (stPill) { stPill.textContent = "Offline"; stPill.className = "status-pill off"; }
     ["acc-equity", "acc-balance", "acc-profit", "acc-free"].forEach((id) => ($(id).textContent = "—"));
+    if (progEl) progEl.innerHTML = "";
+    if (gaugesEl) gaugesEl.innerHTML = "";
+    if (bannerEl) bannerEl.innerHTML = `<div class="insp-banner dn"><svg viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg><span>Terminal MT5 desconectado — aguardando dados da conta.</span></div>`;
+    if (posTag) posTag.textContent = "0 abertas";
     $("positions").innerHTML = `<div class="empty">MT5 desconectado.</div>`;
     return;
   }
+
   const a = acc.account;
-  $("acc-server").textContent = `${a.login} · ${a.server}`;
+  const posList = acc.positions || [];
+  if (stPill) {
+    if (prop) {
+      const stLbl = prop.status === "liberado" ? "Saque Liberado" : prop.status === "violado" ? "Violado" : prop.status === "atencao" ? "Atenção" : prop.label;
+      stPill.textContent = stLbl;
+      stPill.className = "status-pill " + (prop.status === "violado" ? "off" : "ok");
+    } else {
+      stPill.textContent = "Conectada";
+      stPill.className = "status-pill ok";
+    }
+  }
+  $("acc-server").textContent = `${a.login} · ${a.server}${prop && prop.start_balance ? ` · Mesa $${fmt(prop.start_balance, 0)}` : ""}`;
   $("acc-equity").textContent = fmt(a.equity);
   $("acc-balance").textContent = fmt(a.balance);
   const p = $("acc-profit");
@@ -28,56 +51,170 @@ function renderAccount(acc) {
   p.className = clsPnl(a.profit);
   $("acc-free").textContent = fmt(a.margin_free);
 
+  const pt = prop && prop.targets ? prop.targets : null;
+  const pto = prop && prop.totals ? prop.totals : null;
+  const eq = Math.max(1e-9, a.equity || 0);
+  const marginPct = Math.max(0, Math.min(100, ((a.margin || 0) / eq) * 100));
+  const freePct = Math.max(0, Math.min(100, ((a.margin_free || 0) / eq) * 100));
+  const pnlPct = prop && prop.start_balance ? ((a.equity - prop.start_balance) / prop.start_balance) * 100 : (a.balance ? ((a.equity - a.balance) / a.balance) * 100 : 0);
+
+  if (progEl) {
+    if (prop && pt && pto) {
+      const needD = pto.need_days || 5;
+      const valD = pto.valid_days || 0;
+      const dayPct = Math.max(0, Math.min(100, (valD / needD) * 100));
+      const todayNet = (pto.today || 0) + (pto.floating || 0);
+      const minD = pt.min_day || 0;
+      progEl.innerHTML = `
+        <div class="ip-row">
+          <span>Dias Válidos (≥ ${fmt(minD, 0)}/dia)</span>
+          <b>${valD} / ${needD} dias</b>
+        </div>
+        <div class="ip-bar"><i style="width:${dayPct.toFixed(1)}%"></i></div>
+        <div class="ip-foot">
+          <span>Hoje: <b class="${cls(todayNet)}">${signed(todayNet)}</b>${pt.day_cap != null ? ` · Teto cons.: ${fmt(pt.day_cap, 0)}` : ""}</span>
+          <span class="${cls(pnlPct)}">Conta ${signed(pnlPct, 2)}%</span>
+        </div>`;
+    } else {
+      progEl.innerHTML = `
+        <div class="ip-row">
+          <span>Margem Livre vs Equity</span>
+          <b>${fmt(freePct, 1)}%</b>
+        </div>
+        <div class="ip-bar"><i style="width:${freePct.toFixed(1)}%"></i></div>
+        <div class="ip-foot">
+          <span>Alavancagem ${a.leverage ? `1:${a.leverage}` : "—"}</span>
+          <span class="${cls(pnlPct)}">Flutuante ${signed(pnlPct, 2)}%</span>
+        </div>`;
+    }
+  }
+
+  if (gaugesEl) {
+    if (prop && pt && pto && pt.daily_limit && pt.total_limit) {
+      const dailyUsed = Math.max(0, pto.daily_used || 0);
+      const dailyFrac = Math.min(1, dailyUsed / pt.daily_limit);
+      const dailyTone = dailyFrac >= 0.8 ? "dn" : dailyFrac >= 0.45 ? "warn" : "up";
+      const dailyBadge = dailyFrac >= 0.8 ? "Crítico" : dailyFrac >= 0.45 ? "Alerta" : "Seguro";
+
+      const roomTot = Math.max(0, pt.dd_room_total || 0);
+      const shieldFrac = Math.min(1, roomTot / pt.total_limit);
+      const shieldTone = shieldFrac <= 0.25 ? "dn" : shieldFrac <= 0.55 ? "warn" : "up";
+      const shieldSub = pto.dd_locked ? `Travado $${fmt(pto.dd_floor, 0)}` : `Piso $${fmt(pto.dd_floor, 0)}`;
+
+      gaugesEl.innerHTML = `
+        <div class="g-tile">
+          <div class="g-tile-head"><span>DD Diário (${prop.max_daily_loss_pct || 4}%)</span><span class="g-badge ${dailyTone}">${dailyBadge}</span></div>
+          ${radialGauge(dailyFrac, `${fmt(dailyFrac * 100, 0)}%`, `Folga $${fmt(pt.dd_room_today, 0)}`)}
+        </div>
+        <div class="g-tile">
+          <div class="g-tile-head"><span>Risk Shield (${prop.max_total_loss_pct || 5}%)</span><span class="g-badge ${shieldTone}">${fmt(shieldFrac * 100, 0)}%</span></div>
+          ${tankGauge(shieldFrac, `$${fmt(roomTot, 0)}`, shieldSub, shieldFrac <= 0.25 ? "var(--dn)" : shieldFrac <= 0.55 ? "var(--warn)" : "var(--up)")}
+        </div>`;
+    } else {
+      const riskTone = marginPct > 45 ? "dn" : marginPct > 20 ? "warn" : "up";
+      const riskBadge = marginPct > 45 ? "Alto" : marginPct > 20 ? "Médio" : "Baixo";
+      const freeTone = freePct < 40 ? "dn" : freePct < 75 ? "warn" : "up";
+      gaugesEl.innerHTML = `
+        <div class="g-tile">
+          <div class="g-tile-head"><span>Uso de Margem</span><span class="g-badge ${riskTone}">${riskBadge}</span></div>
+          ${radialGauge(marginPct / 100, `${fmt(marginPct, 1)}%`, `${posList.length} pos.`)}
+        </div>
+        <div class="g-tile">
+          <div class="g-tile-head"><span>Margem Livre</span><span class="g-badge ${freeTone}">${fmt(freePct, 0)}%</span></div>
+          ${tankGauge(freePct / 100, fmt(a.margin_free, 0), a.currency || "USD", freePct < 40 ? "var(--dn)" : "var(--warn)")}
+        </div>`;
+    }
+  }
+
+  if (bannerEl) {
+    const maxTrade = pt && pt.max_trade_loss;
+    const worstOpen = pto && pto.worst_open;
+    if (ex.kill) {
+      bannerEl.innerHTML = `<div class="insp-banner dn"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg><span><b>Kill Switch ativo:</b> toda execução de ordem está bloqueada.</span></div>`;
+    } else if (maxTrade && worstOpen && worstOpen.profit <= -maxTrade * 0.75) {
+      bannerEl.innerHTML = `<div class="insp-banner dn"><svg viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg><span><b>Risco de quebra por trade (2%):</b> ${worstOpen.symbol} está em ${signed(worstOpen.profit)} (teto -${fmt(maxTrade)}).</span></div>`;
+    } else if (!ex.enabled) {
+      bannerEl.innerHTML = `<div class="insp-banner"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg><span><b>Modo Dry-Run (EXEC_ENABLED=0):</b> planos simulados, sem envio real ao MT5.</span></div>`;
+    } else if (prop && pt && pt.max_trade_loss) {
+      bannerEl.innerHTML = `<div class="insp-banner"><svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg><span><b>Regras ${prop.label}:</b> máx. -$${fmt(pt.max_trade_loss, 0)} por trade · reset diário 00:00 UTC · piso do dia $${fmt(pto.daily_floor, 0)}.</span></div>`;
+    } else {
+      bannerEl.innerHTML = "";
+    }
+  }
+
+  if (posTag) posTag.textContent = `${posList.length} aberta(s)`;
+  if ($("tf-cnt-pos")) $("tf-cnt-pos").textContent = String(posList.length);
+
   const box = $("positions");
-  if (!acc.positions.length) {
-    box.innerHTML = `<div class="empty">Nenhuma posição aberta.</div>`;
+  if (!posList.length) {
+    box.innerHTML = `<div class="empty">Nenhuma posição aberta no momento.</div>`;
     return;
   }
-  box.innerHTML = acc.positions.map((pos) => `
-    <div class="pos">
-      <span><span class="sym">${pos.symbol}</span> <span class="side-${pos.type}">${pos.type === "buy" ? "▲ BUY" : "▼ SELL"}</span> ${fmt(pos.volume, 2)}</span>
-      <span>${fmt(pos.price_open, 5)} → ${fmt(pos.price_current, 5)}</span>
-      <span class="${clsPnl(pos.profit)}">${signed(pos.profit)}</span>
-      <span class="sub">SL ${pos.sl ? fmt(pos.sl, 5) : "—"} · TP ${pos.tp ? fmt(pos.tp, 5) : "—"}</span>
-    </div>`).join("");
+  const maxTradeLim = pt && pt.max_trade_loss ? pt.max_trade_loss : null;
+  box.innerHTML = `<div class="pos-list">` + posList.map((pos) => {
+    const nearHard = maxTradeLim && pos.profit <= -maxTradeLim * 0.7;
+    const tone = pos.profit > 0 ? "alert-up" : (nearHard || !pos.sl ? "alert-dn" : "alert-warn");
+    const tradeWarn = nearHard ? ` · ⚠ perto de -2% (-$${fmt(maxTradeLim, 0)})` : "";
+    return `
+      <div class="pos ${tone}">
+        <span><span class="sym">${pos.symbol}</span> <span class="side-${pos.type}">${pos.type === "buy" ? "▲ BUY" : "▼ SELL"}</span> ${fmt(pos.volume, 2)}</span>
+        <span>${fmt(pos.price_open, 5)} → ${fmt(pos.price_current, 5)}</span>
+        <span class="${clsPnl(pos.profit)}">${signed(pos.profit)}</span>
+        <span class="sub">SL ${pos.sl ? fmt(pos.sl, 5) : "SEM SL"} · TP ${pos.tp ? fmt(pos.tp, 5) : "SEM TP"}${tradeWarn}</span>
+      </div>`;
+  }).join("") + `</div>`;
 }
 
-/* ---------- render: dia (fase 2) ---------- */
-function eqSvg(pts) {
-  if (!pts || pts.length < 2) return `<div class="empty">Coletando equity…</div>`;
-  const W = 600, H = 110, P = 6;
-  const vs = pts.map((p) => p[1]);
-  const t0 = pts[0][0], t1 = pts[pts.length - 1][0];
-  let lo = Math.min(...vs), hi = Math.max(...vs);
-  if (hi - lo < 1e-9) { hi += 1; lo -= 1; }
-  const x = (t) => (P + (W - 2 * P) * (t - t0) / (t1 - t0)).toFixed(1);
-  const y = (v) => (P + (H - 2 * P) * (1 - (v - lo) / (hi - lo))).toFixed(1);
-  const line = pts.map((p) => `${x(p[0])},${y(p[1])}`).join(" ");
-  const first = vs[0], lastV = vs[vs.length - 1];
-  const col = lastV >= first ? "var(--up)" : "var(--dn)";
-  /* área em degradê (chAreaGrad, charts.js): id único por render, senão dois
-     gráficos na mesma tela dividiriam o mesmo <defs> */
-  const g = chGradId("eq");
+/* ---------- render: semana + atividades do dia ---------- */
+function weekChartHtml(week, day, prop) {
+  const days = (week && week.days) || [];
+  if (!days.length) {
+    const pts = day && day.equity_curve;
+    if (!pts || pts.length < 2) return `<div class="empty">Coletando dados da semana…</div>`;
+    const first = pts[0][1], lastV = pts[pts.length - 1][1];
+    return lineChart(pts, { H: 140, color: lastV >= first ? "var(--indigo)" : "var(--dn)" });
+  }
+  const sb = prop && prop.start_balance ? prop.start_balance : null;
+  const minDay = prop && prop.targets ? prop.targets.min_day : null;
+  const net = week.net || 0;
+  const netPct = sb ? (net / sb) * 100 : null;
+  const wr = week.trades ? (week.wins / week.trades) * 100 : null;
+  const bars = barChart(days.map((d) => {
+    const ccys = (d.baskets || []).slice(0, 3).map((b) => `${b.ccy} ${b.dir === "buy" ? "▲" : "▼"} ${signed(b.pnl)}`).join(" · ");
+    return {
+      label: d.is_today ? `${d.label}*` : d.label,
+      value: d.net,
+      hint: `${d.label} ${d.date.slice(8, 10)}/${d.date.slice(5, 7)} · ${d.trades} trade(s) · ${signed(d.net)}${ccys ? ` · ${ccys}` : ""}`,
+    };
+  }), { H: 132, bw: 30, w: 320 });
+
+  const strip = days.map((d) => `
+    <span class="wk-day${d.is_today ? " today" : ""}" title="${d.date} · ${d.trades} trade(s)">
+      <em>${d.label}</em>
+      <b class="${d.trades || d.net ? clsPnl(d.net) : "dim"}">${d.trades || d.net ? signed(d.net) : "—"}</b>
+    </span>`).join("");
+
   return `
-    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
-      <defs>${chAreaGrad(g, col, 0.3)}</defs>
-      <polygon points="${x(t0)},${H - P} ${line} ${x(t1)},${H - P}" fill="url(#${g})"/>
-      <polyline points="${line}" fill="none" stroke="${col}" stroke-width="2"
-        stroke-linejoin="round" stroke-linecap="round"/>
-      <circle cx="${x(t1)}" cy="${y(lastV)}" r="6" fill="${col}" opacity=".22"/>
-      <circle cx="${x(t1)}" cy="${y(lastV)}" r="3" fill="${col}"/>
-    </svg>
-    <div class="eq-legend">
-      <span>${hmReal(t0)} → ${hmReal(t1)}</span>
-      <span>min ${fmt(lo)} · max ${fmt(hi)}</span>
-      <span class="${clsPnl(lastV - first)}">${fmt(lastV)}</span>
-    </div>`;
+    <div class="wk-stats">
+      <div class="wk-stat">
+        <span>Semana</span>
+        <b class="${clsPnl(net)}">${signed(net)}${netPct != null ? ` <em>(${signed(netPct, 2)}%)</em>` : ""}</b>
+      </div>
+      <div class="wk-stat">
+        <span>Trades</span>
+        <b>${week.trades || 0} <em>(${week.wins || 0}G/${week.losses || 0}P${wr != null ? ` · ${fmt(wr, 0)}%` : ""})</em></b>
+      </div>
+      ${minDay ? `<div class="wk-stat"><span>Dias válidos</span><b>${week.valid_days || 0} <em>(≥ $${fmt(minDay, 0)})</em></b></div>` : ""}
+      ${week.floating ? `<div class="wk-stat"><span>Aberto</span><b class="${clsPnl(week.floating)}">${signed(week.floating)}</b></div>` : ""}
+    </div>
+    <div class="wk-chart">${bars}</div>
+    <div class="wk-days">${strip}</div>`;
 }
 
-function renderDay(day) {
+function renderDay(day, week = null, prop = null) {
   if (!day) return;
-  $("day-date").textContent = day.date || "—";
-  $("eq-chart").innerHTML = eqSvg(day.equity_curve);
+  $("day-date").textContent = (week && week.label) ? `Sem. ${week.label}` : (day.date || "—");
+  $("eq-chart").innerHTML = weekChartHtml(week, day, prop);
 
   const chips = (list) => list.map((b) => `
     <span class="chip">
@@ -88,23 +225,37 @@ function renderDay(day) {
     </span>`).join("");
   const parts = [];
   if ((day.baskets_open || []).length) parts.push(`<div class="bk-row"><label>Abertas</label>${chips(day.baskets_open)}</div>`);
-  if ((day.baskets_closed || []).length) parts.push(`<div class="bk-row"><label>Fechadas</label>${chips(day.baskets_closed)}</div>`);
-  $("baskets").innerHTML = parts.join("") || `<div class="empty">Nenhuma cesta hoje.</div>`;
+  const wkBaskets = week && Array.isArray(week.baskets) && week.baskets.length ? week.baskets : null;
+  if (wkBaskets) parts.push(`<div class="bk-row"><label>Semana</label>${chips(wkBaskets)}</div>`);
+  else if ((day.baskets_closed || []).length) parts.push(`<div class="bk-row"><label>Fechadas</label>${chips(day.baskets_closed)}</div>`);
+  $("baskets").innerHTML = parts.join("") || `<div class="empty">Nenhuma cesta registrada na semana.</div>`;
+
+  const closedList = day.closed || [];
+  if ($("tf-cnt-closed")) $("tf-cnt-closed").textContent = String(closedList.length);
+  if ($("tf-cnt-all")) {
+    const posN = Number(($("tf-cnt-pos") && $("tf-cnt-pos").textContent) || 0);
+    $("tf-cnt-all").textContent = String(posN + closedList.length);
+  }
 
   const tot = $("day-total");
   tot.textContent = signed(day.closed_total);
-  tot.className = clsPnl(day.closed_total);
-  $("day-closed").innerHTML = (day.closed || []).length ? day.closed.map((d) => `
-    <div class="pos">
-      <span><span class="sym">${d.symbol}</span> <span class="side-${d.type}">${d.type === "buy" ? "▲ BUY" : "▼ SELL"}</span> ${fmt(d.volume, 2)}</span>
-      <span class="sub2">${hmSrv(d.time)}</span>
-      <span class="${clsPnl(d.profit)}">${signed(d.profit)}</span>
+  tot.className = "day-tot-badge " + clsPnl(day.closed_total);
+  $("day-closed").innerHTML = closedList.length ? closedList.map((d) => `
+    <div class="act-row">
+      <div class="act-ico">
+        <svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
+      </div>
+      <div class="act-main">
+        <div class="act-top">
+          <span class="act-chip">${d.symbol}</span>
+          <span class="side-${d.type}">${d.type === "buy" ? "▲ BUY" : "▼ SELL"}</span>
+          <span class="dim">${fmt(d.volume, 2)} lot</span>
+        </div>
+        <div class="act-sub">Fechado às ${hmSrv(d.time)}</div>
+      </div>
+      <div class="act-pnl ${clsPnl(d.profit)}">${signed(d.profit)}</div>
     </div>`).join("") : `<div class="empty">Nenhum fechamento hoje.</div>`;
 
-  /* Custo avulso: comissão/swap que a corretora lança como deal próprio, sem
-     símbolo. Não é trade, então não vira linha na lista acima — mas saiu do
-     saldo. Sem esta linha o total dos fechados não explicaria o líquido, e o
-     líquido é o que a mesa conta. Só aparece quando existe. */
   const ct = day.costs_total || 0;
   $("day-costs").innerHTML = ct
     ? `<div class="day-head sub"><label>Custos avulsos</label><b class="${clsPnl(ct)}">${signed(ct)}</b></div>
@@ -211,7 +362,7 @@ function cssChart(hist, box, smax, tfName, opts = {}) {
     seps += `<line x1="${xs}" y1="0" x2="${xs}" y2="${yBot}" stroke="var(--line-2)" stroke-dasharray="2 4"/>`;
     const txt = seplabel(hist.t[j], withTime);
     const need = txt.length * 5.6 + 6;
-    if (xv - lastLx >= need) {
+    if (xv - lastLx >= need && xv >= need / 2) {
       seps += `<text x="${xs}" y="${H - 4}" fill="var(--mut)" font-size="9" font-family="monospace" text-anchor="middle">${txt}</text>`;
       lastLx = xv;
     }
@@ -220,34 +371,42 @@ function cssChart(hist, box, smax, tfName, opts = {}) {
   // replay (estilo MT5): desenha só até o playhead e marca o instante
   const upto = (opts.upto == null) ? n - 1 : Math.max(0, Math.min(n - 1, opts.upto));
   let lines = "";
+  let tips = "";
   for (const c of CCY_ORDER) {
     if (opts.hidden && opts.hidden.has(c)) continue;   // isolamento (tela cheia)
     const s = hist.vals[c];
     if (!s || s.length !== n) continue;
     const pts = [];
     for (let j = 0; j <= upto; j++) pts.push(`${x(j)},${y(s[j])}`);
-    lines += `<polyline points="${pts.join(" ")}" fill="none" stroke="${CCY_COLORS[c]}" stroke-width="1.5" opacity=".92"/>`;
+    lines += `<polyline points="${pts.join(" ")}" fill="none" stroke="${CCY_COLORS[c]}" stroke-width="1.65" stroke-linejoin="round" stroke-linecap="round" opacity=".94"/>`;
+    if (s[upto] != null) {
+      tips += `<circle cx="${x(upto)}" cy="${y(s[upto])}" r="2.7" fill="${CCY_COLORS[c]}" stroke="var(--bg)" stroke-width=".9"/>`;
+    }
   }
   const marker = (opts.upto != null && upto < n - 1)
     ? `<line x1="${x(upto)}" y1="0" x2="${x(upto)}" y2="${yBot}" stroke="var(--warn)" stroke-width="1.2" stroke-dasharray="4 3"/>`
     : "";
   const sid = opts.scrollId || "css-scroll";
-  // contexto p/ o cursor (crosshair): mapear pointer -> barra -> data/hora + valores
-  cssCurCtx[sid] = { n, P, dataW, H, FOOT, smax, t: hist.t, vals: hist.vals, tf: tfName, hidden: opts.hidden };
+  // contexto p/ o cursor (crosshair) e desenhos: mapear pointer <-> (t, v)
+  cssCurCtx[sid] = { n, P, dataW, W, PX, H, FOOT, smax, box, t: hist.t, vals: hist.vals, tf: tfName, hidden: opts.hidden, upto };
+  const drawClass = (sid === "css-scroll-fs" && cssDrawTool !== "none") ? " drawing" : "";
+  const drawDataAttr = (sid === "css-scroll-fs" && cssDrawTool !== "none") ? ` data-draw="${cssDrawTool}"` : "";
   return `
-    <div class="css-scroll${cssCursorOn ? " cursoron" : ""}" id="${sid}">
+    <div class="css-scroll${cssCursorOn ? " cursoron" : ""}${drawClass}" id="${sid}"${drawDataAttr}>
       <svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
         <rect x="0" y="${yB0}" width="${W}" height="${(yB1 - yB0).toFixed(1)}" fill="var(--boxzone)"/>
-        <line x1="0" y1="${yB0}" x2="${W}" y2="${yB0}" stroke="var(--line-2)" stroke-dasharray="3 3"/>
-        <line x1="0" y1="${yB1}" x2="${W}" y2="${yB1}" stroke="var(--line-2)" stroke-dasharray="3 3"/>
-        <line x1="0" y1="${yMid}" x2="${W}" y2="${yMid}" stroke="var(--line-2)"/>
-        ${extLines}${line10}${seps}${lines}${marker}
+        <line x1="0" y1="${yB0}" x2="${W}" y2="${yB0}" stroke="#22c55e" stroke-width="1" stroke-dasharray="4 3" opacity=".38"/>
+        <line x1="0" y1="${yB1}" x2="${W}" y2="${yB1}" stroke="#ef4444" stroke-width="1" stroke-dasharray="4 3" opacity=".38"/>
+        <line x1="0" y1="${yMid}" x2="${W}" y2="${yMid}" stroke="var(--line-2)" stroke-dasharray="2 3" opacity=".65"/>
+        ${extLines}${line10}${seps}${lines}${tips}${marker}
+        <g class="css-drawings" id="${sid}-draw"></g>
+        <g class="css-draw-prev" id="${sid}-draw-prev"></g>
         <g class="css-cur" id="${sid}-cur"></g>
       </svg>
     </div>
     <div class="eq-legend">
       <span>${hmSrv(hist.t[0])} → ${hmSrv(hist.t[n - 1])}</span>
-      <span>${n} barras · box ±${fmt(box, 2)} · escala ±${fmt(smax, 2)}${cssYZoom === "auto" ? " (Auto)" : (cssYZoom === "1.0" ? " (±1.0)" : ` (±${cssYZoom})`)}</span>
+      <span>${n} barras · gatilhos <b style="color:var(--up);opacity:.85">+${fmt(box, 2)}</b> / <b style="color:var(--dn);opacity:.85">-${fmt(box, 2)}</b> · ±${fmt(smax, 2)}${cssYZoom === "auto" ? " (Auto)" : ` (±${cssYZoom})`}</span>
     </div>`;
 }
 
@@ -292,7 +451,7 @@ function setYZoom(z) {
   render(last);
 }
 function toggleYZoom() {
-  const cycle = { "auto": "1.0", "1.0": "2.0", "2.0": "3.0", "3.0": "auto" };
+  const cycle = { "auto": "1.0", "1.0": "1.5", "1.5": "2.0", "2.0": "3.0", "3.0": "auto" };
   setYZoom(cycle[cssYZoom] || "auto");
 }
 function updYZoomBtns() {
@@ -328,7 +487,323 @@ function fsDims() {
   const rot = cssFsRotate === null ? (W < H) : cssFsRotate;
   return rot ? { rot, L: H, S: W } : { rot, L: W, S: H };
 }
+/* ---------- render: escala lateral & ferramentas de desenho (tela cheia CSS) ---------- */
+let cssDrawOpen = localStorage.getItem("css_draw_open") === "1";
+let cssDrawTool = "none";   // none | free | line | hline | rect | arrow | erase
+let cssDrawColor = localStorage.getItem("css_draw_color") || "#d9ff52";
+let cssIsDrawing = false;
+const CSS_DRAW_KEY = "css_drawings_v1";
+let cssDrawStore = (() => {
+  try { return JSON.parse(localStorage.getItem(CSS_DRAW_KEY) || "{}") || {}; }
+  catch (e) { return {}; }
+})();
+const saveCssDrawings = () => {
+  try { localStorage.setItem(CSS_DRAW_KEY, JSON.stringify(cssDrawStore)); } catch (e) {}
+};
+const tfDrawings = (tf) => (cssDrawStore[tf] = cssDrawStore[tf] || []);
+
+function cssPtToXY(ctx, pt) {
+  if (!ctx || !pt) return null;
+  const { n, P, dataW, PX, H, FOOT, smax, t } = ctx;
+  const barStep = (dataW - 2 * P) / Math.max(1, n - 1);
+  let x;
+  if (pt.dx > 0) {
+    x = dataW - P + pt.dx * (PX || barStep);
+  } else {
+    let j = 0;
+    if (t && t.length) {
+      if (pt.t <= t[0]) j = 0;
+      else if (pt.t >= t[t.length - 1]) j = t.length - 1;
+      else {
+        let best = 0, bestDiff = Infinity;
+        for (let i = 0; i < t.length; i++) {
+          const d = Math.abs(t[i] - pt.t);
+          if (d < bestDiff) { bestDiff = d; best = i; }
+        }
+        j = best;
+        if (j + 1 < t.length && pt.t > t[j] && t[j + 1] > t[j]) {
+          j += (pt.t - t[j]) / (t[j + 1] - t[j]);
+        } else if (j > 0 && pt.t < t[j] && t[j] > t[j - 1]) {
+          j -= (t[j] - pt.t) / (t[j] - t[j - 1]);
+        }
+      }
+    }
+    x = P + barStep * j;
+  }
+  const y = P + (H - FOOT - 2 * P) * (1 - (pt.v / smax + 1) / 2);
+  return { x, y };
+}
+
+function cssSvgPtFromClient(svg, ctx, cx, cy) {
+  const m = svg.getScreenCTM();
+  if (!m || !ctx) return null;
+  const pt = new DOMPoint(cx, cy).matrixTransform(m.inverse());
+  const { n, P, dataW, PX, H, FOOT, smax, t } = ctx;
+  const barStep = (dataW - 2 * P) / Math.max(1, n - 1);
+  const v = Math.max(-smax * 1.15, Math.min(smax * 1.15, (1 - 2 * ((pt.y - P) / Math.max(1, H - FOOT - 2 * P))) * smax));
+  let anchorT = t[n - 1], dx = 0;
+  if (pt.x > dataW - P) {
+    dx = (pt.x - (dataW - P)) / Math.max(2, PX || barStep);
+  } else {
+    const jf = Math.max(0, Math.min(n - 1, (pt.x - P) / Math.max(1e-6, barStep)));
+    const j0 = Math.floor(jf), j1 = Math.min(n - 1, j0 + 1);
+    const frac = jf - j0;
+    anchorT = t[j0] + (t[j1] - t[j0]) * frac;
+  }
+  return { t: Math.round(anchorT), dx: Number(dx.toFixed(3)), v: Number(v.toFixed(4)), sx: pt.x, sy: pt.y };
+}
+
+function drawShapeSvg(item, ctx) {
+  if (!item || !ctx) return "";
+  const col = item.color || "#d9ff52";
+  const W = ctx.W || ctx.dataW;
+  const pts = (item.pts || []).map((p) => cssPtToXY(ctx, p)).filter(Boolean);
+  if (!pts.length) return "";
+  if (item.tool === "hline") {
+    const y = pts[0].y.toFixed(1);
+    const lbl = signed(item.pts[0].v, 2);
+    const txtCol = col === "#000000" ? "#ffffff" : "#0b0c0b";
+    const brd = col === "#000000" ? ` stroke="rgba(255,255,255,.35)" stroke-width=".8"` : "";
+    return `<g class="css-drw-item" data-id="${item.id}">
+      <line x1="0" y1="${y}" x2="${W}" y2="${y}" stroke="${col}" stroke-width="1.6" stroke-dasharray="5 4" opacity=".92"/>
+      <rect x="6" y="${(pts[0].y - 9).toFixed(1)}" width="44" height="16" rx="4" fill="${col}" opacity=".92"${brd}/>
+      <text x="28" y="${(pts[0].y + 2.5).toFixed(1)}" text-anchor="middle" fill="${txtCol}" font-family="var(--mono)" font-size="9.5" font-weight="700">${lbl}</text>
+    </g>`;
+  }
+  if (item.tool === "free") {
+    if (pts.length < 2) return `<circle cx="${pts[0].x.toFixed(1)}" cy="${pts[0].y.toFixed(1)}" r="2" fill="${col}"/>`;
+    const pstr = pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+    return `<polyline class="css-drw-item" data-id="${item.id}" points="${pstr}" fill="none" stroke="${col}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" opacity=".95"/>`;
+  }
+  if (item.tool === "line" && pts.length >= 2) {
+    const a = pts[0], b = pts[pts.length - 1];
+    return `<g class="css-drw-item" data-id="${item.id}">
+      <line x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${b.x.toFixed(1)}" y2="${b.y.toFixed(1)}" stroke="${col}" stroke-width="2" stroke-linecap="round"/>
+      <circle cx="${a.x.toFixed(1)}" cy="${a.y.toFixed(1)}" r="2.8" fill="${col}"/>
+      <circle cx="${b.x.toFixed(1)}" cy="${b.y.toFixed(1)}" r="2.8" fill="${col}"/>
+    </g>`;
+  }
+  if (item.tool === "arrow" && pts.length >= 2) {
+    const a = pts[0], b = pts[pts.length - 1];
+    const ang = Math.atan2(b.y - a.y, b.x - a.x);
+    const hl = 9;
+    const h1x = b.x - hl * Math.cos(ang - 0.45), h1y = b.y - hl * Math.sin(ang - 0.45);
+    const h2x = b.x - hl * Math.cos(ang + 0.45), h2y = b.y - hl * Math.sin(ang + 0.45);
+    return `<g class="css-drw-item" data-id="${item.id}">
+      <line x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${b.x.toFixed(1)}" y2="${b.y.toFixed(1)}" stroke="${col}" stroke-width="2.1" stroke-linecap="round"/>
+      <polygon points="${b.x.toFixed(1)},${b.y.toFixed(1)} ${h1x.toFixed(1)},${h1y.toFixed(1)} ${h2x.toFixed(1)},${h2y.toFixed(1)}" fill="${col}"/>
+    </g>`;
+  }
+  if (item.tool === "rect" && pts.length >= 2) {
+    const a = pts[0], b = pts[pts.length - 1];
+    const rx = Math.min(a.x, b.x).toFixed(1), ry = Math.min(a.y, b.y).toFixed(1);
+    const rw = Math.max(2, Math.abs(b.x - a.x)).toFixed(1), rh = Math.max(2, Math.abs(b.y - a.y)).toFixed(1);
+    return `<rect class="css-drw-item" data-id="${item.id}" x="${rx}" y="${ry}" width="${rw}" height="${rh}" rx="3" fill="${col}" fill-opacity=".14" stroke="${col}" stroke-width="1.5"/>`;
+  }
+  return "";
+}
+
+function renderDrawingsLayer(sid) {
+  const g = $(sid + "-draw"), ctx = cssCurCtx[sid];
+  if (!g || !ctx) return;
+  const list = tfDrawings(ctx.tf);
+  g.innerHTML = list.map((it) => drawShapeSvg(it, ctx)).join("");
+}
+
+function updDrawUi() {
+  const dock = $("fs-draw-dock");
+  const btn = $("fs-draw-toggle");
+  if (dock) dock.hidden = !cssDrawOpen;
+  if (btn) btn.classList.toggle("on", cssDrawOpen || cssDrawTool !== "none");
+  document.querySelectorAll(".fs-dt").forEach((b) => {
+    b.classList.toggle("on", b.dataset.tool === cssDrawTool);
+  });
+  document.querySelectorAll(".fs-dc").forEach((b) => {
+    b.classList.toggle("on", b.dataset.col === cssDrawColor);
+  });
+  const sc = $("css-scroll-fs");
+  if (sc) {
+    sc.classList.toggle("drawing", cssDrawTool !== "none");
+    if (cssDrawTool !== "none") sc.dataset.draw = cssDrawTool;
+    else delete sc.dataset.draw;
+  }
+}
+
+function setDrawTool(tool) {
+  cssDrawTool = tool || "none";
+  if (cssDrawTool !== "none") cssDrawOpen = true;
+  updDrawUi();
+  attachCssDraw("css-scroll-fs");
+}
+
+function toggleDrawDock() {
+  cssDrawOpen = !cssDrawOpen;
+  localStorage.setItem("css_draw_open", cssDrawOpen ? "1" : "0");
+  if (cssDrawOpen && cssDrawTool === "none") cssDrawTool = "line";
+  if (!cssDrawOpen) cssDrawTool = "none";
+  updDrawUi();
+  attachCssDraw("css-scroll-fs");
+}
+
+function undoCssDraw() {
+  const list = tfDrawings(cssTf);
+  if (!list.length) return;
+  list.pop();
+  saveCssDrawings();
+  renderDrawingsLayer("css-scroll-fs");
+  renderDrawingsLayer("css-scroll");
+}
+
+function clearCssDraw() {
+  cssDrawStore[cssTf] = [];
+  saveCssDrawings();
+  renderDrawingsLayer("css-scroll-fs");
+  renderDrawingsLayer("css-scroll");
+}
+
+function attachCssDraw(sid) {
+  const el = $(sid);
+  if (!el) return;
+  const svg = el.querySelector("svg"), prev = $(sid + "-draw-prev"), ctx = cssCurCtx[sid];
+  if (!svg || !prev || !ctx) return;
+
+  if (sid !== "css-scroll-fs" || cssDrawTool === "none") {
+    el._drawActive = false;
+    attachCursor(sid);
+    return;
+  }
+
+  el._drawActive = true;
+  el.onpointerleave = null;
+  let curItem = null;
+
+  const hitErase = (cx, cy) => {
+    const p = cssSvgPtFromClient(svg, ctx, cx, cy);
+    if (!p) return false;
+    const list = tfDrawings(ctx.tf);
+    let hitIdx = -1, bestD = 18;
+    list.forEach((it, idx) => {
+      const pts = (it.pts || []).map((pt) => cssPtToXY(ctx, pt)).filter(Boolean);
+      if (!pts.length) return;
+      if (it.tool === "hline") {
+        const d = Math.abs(pts[0].y - p.sy);
+        if (d < bestD) { bestD = d; hitIdx = idx; }
+      } else if (it.tool === "rect" && pts.length >= 2) {
+        const x0 = Math.min(pts[0].x, pts[1].x) - 8, x1 = Math.max(pts[0].x, pts[1].x) + 8;
+        const y0 = Math.min(pts[0].y, pts[1].y) - 8, y1 = Math.max(pts[0].y, pts[1].y) + 8;
+        if (p.sx >= x0 && p.sx <= x1 && p.sy >= y0 && p.sy <= y1) { bestD = 0; hitIdx = idx; }
+      } else {
+        for (let i = 0; i < pts.length; i++) {
+          const d = Math.hypot(pts[i].x - p.sx, pts[i].y - p.sy);
+          if (d < bestD) { bestD = d; hitIdx = idx; }
+          if (i > 0) {
+            const a = pts[i - 1], b = pts[i];
+            const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
+            if (l2 > 0) {
+              const t = Math.max(0, Math.min(1, ((p.sx - a.x) * dx + (p.sy - a.y) * dy) / l2));
+              const ds = Math.hypot(p.sx - (a.x + t * dx), p.sy - (a.y + t * dy));
+              if (ds < bestD) { bestD = ds; hitIdx = idx; }
+            }
+          }
+        }
+      }
+    });
+    if (hitIdx >= 0) {
+      list.splice(hitIdx, 1);
+      saveCssDrawings();
+      renderDrawingsLayer("css-scroll-fs");
+      renderDrawingsLayer("css-scroll");
+      return true;
+    }
+    return false;
+  };
+
+  el.onpointerdown = (e) => {
+    if (e.button && e.button !== 0) return;
+    e.preventDefault();
+    if (cssDrawTool === "erase") { hitErase(e.clientX, e.clientY); return; }
+    const pt = cssSvgPtFromClient(svg, ctx, e.clientX, e.clientY);
+    if (!pt) return;
+    const anchor = { t: pt.t, dx: pt.dx, v: pt.v };
+    if (cssDrawTool === "hline") {
+      tfDrawings(ctx.tf).push({ id: "d" + Date.now() + Math.random().toString(36).slice(2, 6), tool: "hline", color: cssDrawColor, pts: [anchor] });
+      saveCssDrawings();
+      renderDrawingsLayer("css-scroll-fs");
+      renderDrawingsLayer("css-scroll");
+      return;
+    }
+    curItem = {
+      id: "d" + Date.now() + Math.random().toString(36).slice(2, 6),
+      tool: cssDrawTool,
+      color: cssDrawColor,
+      pts: cssDrawTool === "free" ? [anchor] : [anchor, { ...anchor }],
+    };
+    cssIsDrawing = true;
+    try { el.setPointerCapture(e.pointerId); } catch (_) {}
+    prev.innerHTML = drawShapeSvg(curItem, ctx);
+  };
+
+  el.onpointermove = (e) => {
+    if (!curItem) return;
+    e.preventDefault();
+    const pt = cssSvgPtFromClient(svg, ctx, e.clientX, e.clientY);
+    if (!pt) return;
+    const anchor = { t: pt.t, dx: pt.dx, v: pt.v };
+    if (curItem.tool === "free") {
+      const prevPt = cssPtToXY(ctx, curItem.pts[curItem.pts.length - 1]);
+      if (!prevPt || Math.hypot(pt.sx - prevPt.x, pt.sy - prevPt.y) >= 3) {
+        curItem.pts.push(anchor);
+      }
+    } else {
+      curItem.pts[1] = anchor;
+    }
+    prev.innerHTML = drawShapeSvg(curItem, ctx);
+  };
+
+  const finishDraw = (e) => {
+    cssIsDrawing = false;
+    if (!curItem) return;
+    prev.innerHTML = "";
+    try { el.releasePointerCapture(e.pointerId); } catch (_) {}
+    const pts = curItem.pts;
+    if (pts.length >= 2) {
+      tfDrawings(ctx.tf).push(curItem);
+      saveCssDrawings();
+      renderDrawingsLayer("css-scroll-fs");
+      renderDrawingsLayer("css-scroll");
+    }
+    curItem = null;
+  };
+  el.onpointerup = finishDraw;
+  el.onpointercancel = () => { cssIsDrawing = false; curItem = null; prev.innerHTML = ""; };
+}
+
+function buildFsYAxis(smax, box, S) {
+  const P = 4, FOOT = 16;
+  const levels = [
+    { v: smax, cls: "lim", txt: `+${fmt(smax, 1)}` },
+    { v: -smax, cls: "lim", txt: `-${fmt(smax, 1)}` },
+  ];
+  const yPx = (v) => Math.max(12, Math.min(S - FOOT - 12, P + (S - FOOT - 2 * P) * (1 - (v / smax + 1) / 2)));
+  return `<div class="fs-yaxis" id="fs-yaxis">${levels.map((l) =>
+    `<span class="fs-ytag ${l.cls}" style="top:${yPx(l.v).toFixed(1)}px">${l.txt}</span>`
+  ).join("")}</div>`;
+}
+
+function attachFsWheel(sid) {
+  const el = $(sid);
+  if (!el) return;
+  el.addEventListener("wheel", (e) => {
+    if (e.ctrlKey) return;
+    const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+    if (!delta) return;
+    e.preventDefault();
+    el.scrollLeft += delta;
+  }, { passive: false });
+}
+
 function renderCssFs(hist, box, smax, upto) {
+  if (cssIsDrawing) return;
   const inner = $("chart-fs-inner");
   if (!inner) return;
   // popula a FAIXA DE CIMA primeiro, pra o stage do meio já ter o tamanho final
@@ -340,12 +815,16 @@ function renderCssFs(hist, box, smax, upto) {
   inner.style.width = L + "px";
   inner.style.height = S + "px";
   try {
-    inner.innerHTML = chartOrEmpty(cssChart(hist, box, smax, cssTf,
+    const chartHtml = chartOrEmpty(cssChart(hist, box, smax, cssTf,
       { scrollId: "css-scroll-fs", H: S, minW: L, shiftPx: cssShiftPx, hidden: cssFsHidden, upto }), cssTf);
+    inner.innerHTML = chartHtml + buildFsYAxis(smax, box, S);
   } catch (e) {
     console.error("renderCssFs cssChart error", e);
   }
-  try { attachCursor("css-scroll-fs"); } catch (e) {}   // crosshair na tela cheia
+  try { renderDrawingsLayer("css-scroll-fs"); } catch (e) {}
+  try { updDrawUi(); } catch (e) {}
+  try { attachCssDraw("css-scroll-fs"); } catch (e) {}
+  try { attachFsWheel("css-scroll-fs"); } catch (e) {}
   if (upto != null) scrollToMarker("css-scroll-fs", upto);
   else keepScroll("css-scroll-fs", "fs", cssTf + "|fs");
   try { updateThemeUIs(); } catch (e) {}
@@ -382,6 +861,7 @@ function closeCssFs() {
   document.body.style.overflow = "";
   window.removeEventListener("resize", onFsResize);
   closeFsThemePopover();
+  render(last);
 }
 function onFsResize() { if (cssFs) render(last); }
 function setCssShift(px) {
@@ -423,7 +903,7 @@ window.handleThemeSelect = handleThemeSelect;
 function renderFsThemeGrid() {
   const grid = $("fs-theme-grid");
   if (!grid || !window.THEME_DATA) return;
-  const cur = (window.getTheme && window.getTheme()) || "auto";
+  const cur = (window.getTheme && window.getTheme()) || "dark";
   grid.innerHTML = window.THEME_DATA.map((t) => {
     const isAct = (cur === t.id);
     return `<button type="button" class="fs-theme-item${isAct ? " on" : ""}" data-th="${t.id}" title="${t.desc}">
@@ -469,25 +949,22 @@ function closeFsThemePopover() {
 }
 
 function updateThemeUIs() {
-  const cur = (window.getTheme && window.getTheme()) || "auto";
-  const eff = document.documentElement.dataset.theme || (cur === "auto" ? "dark" : cur);
-  const info = (window.THEME_UI && window.THEME_UI[cur]) || ["🎨", "tema"];
+  const cur = (window.getTheme && window.getTheme()) || "dark";
+  const info = (window.THEME_UI && window.THEME_UI[cur]) || ["", "Escuro"];
 
-  // Atualiza botões visíveis de abas (tanto inline quanto tela cheia)
   document.querySelectorAll(".theme-tab-btn").forEach((b) => {
-    const isAct = (cur === b.dataset.th || (cur === "auto" && b.dataset.th === eff));
-    b.classList.toggle("on", isAct);
+    b.classList.toggle("on", cur === b.dataset.th);
   });
 
   const fsBtn = $("fs-theme");
   if (fsBtn) {
-    fsBtn.textContent = info[0];
-    fsBtn.title = `tema: ${info[1]} — toque p/ escolher tom`;
+    fsBtn.innerHTML = info[0] || "Tema";
+    fsBtn.title = `Tema: ${info[1]} — toque p/ escolher`;
   }
   const cssBtn = $("css-theme");
   if (cssBtn) {
-    cssBtn.textContent = info[0];
-    cssBtn.title = `tema: ${info[1]} — toque p/ trocar`;
+    cssBtn.innerHTML = info[0] || "Tema";
+    cssBtn.title = `Tema: ${info[1]} — toque p/ trocar`;
   }
   renderFsThemeGrid();
 }
@@ -557,6 +1034,34 @@ function initCssControls() {
     };
   }
 
+  // Toggle de visibilidade do painel Orçamento ATR
+  const applyAtrVis = (show) => {
+    const colAtr = $("col-atr");
+    const tog = $("tog-atr");
+    if (colAtr) colAtr.hidden = !show;
+    if (tog) tog.checked = show;
+    localStorage.setItem("fm_show_atr", show ? "1" : "0");
+    if (last && activePage === "analise") render(last);
+  };
+  const savedAtr = localStorage.getItem("fm_show_atr");
+  applyAtrVis(savedAtr !== "0");
+  if ($("tog-atr")) $("tog-atr").onchange = () => applyAtrVis($("tog-atr").checked);
+  if ($("btn-hide-atr")) $("btn-hide-atr").onclick = () => applyAtrVis(false);
+
+  if ($("fs-draw-toggle")) $("fs-draw-toggle").onclick = toggleDrawDock;
+  document.querySelectorAll(".fs-dt").forEach((b) => {
+    b.onclick = () => setDrawTool(b.dataset.tool);
+  });
+  document.querySelectorAll(".fs-dc").forEach((b) => {
+    b.onclick = () => {
+      cssDrawColor = b.dataset.col;
+      localStorage.setItem("css_draw_color", cssDrawColor);
+      updDrawUi();
+    };
+  });
+  if ($("fs-draw-undo")) $("fs-draw-undo").onclick = undoCssDraw;
+  if ($("fs-draw-clear")) $("fs-draw-clear").onclick = clearCssDraw;
+
   document.addEventListener("click", (e) => {
     const wrap = $("fs-theme-wrap");
     if (wrap && !wrap.contains(e.target)) closeFsThemePopover();
@@ -566,9 +1071,17 @@ function initCssControls() {
       const pop = $("fs-theme-popover");
       if (pop && !pop.hasAttribute("hidden")) {
         closeFsThemePopover();
+      } else if (cssFs && cssDrawTool !== "none") {
+        setDrawTool("none");
       } else if (cssFs) {
         closeCssFs();
       }
+    } else if (cssFs && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+      e.preventDefault();
+      undoCssDraw();
+    } else if (cssFs && !/INPUT|TEXTAREA/.test(document.activeElement?.tagName || "")) {
+      if (e.key.toLowerCase() === "d") toggleDrawDock();
+      else if (e.key.toLowerCase() === "c") toggleCursor();
     }
   });
 
@@ -680,6 +1193,14 @@ function updCursorBtns() {
 function toggleCursor() {
   cssCursorOn = !cssCursorOn;
   localStorage.setItem("css_cursor", cssCursorOn ? "1" : "0");
+  if (!cssCursorOn) {
+    const read = $("css-cursor-read");
+    if (read) read.hidden = true;
+    const gInline = $("css-scroll-cur");
+    if (gInline) gInline.innerHTML = "";
+    const gFs = $("css-scroll-fs-cur");
+    if (gFs) gFs.innerHTML = "";
+  }
   render(last);
 }
 /* liga o crosshair no chart de id `sid`: pointer -> barra -> linha vertical +
@@ -725,11 +1246,18 @@ function attachCursor(sid) {
       read.innerHTML = `<b>${cursorFmt(ctx.t[j], ctx.tf)}</b><span class="cvals">${vals}</span>`;
     }
   };
+
+  // Se cursor está ativo, desenha imediatamente na barra recente ou no playhead do replay
+  const defaultJ = (ctx.upto != null) ? ctx.upto : ctx.n - 1;
+  draw(defaultJ);
+
   const onMove = (e) => draw(jFrom(e.clientX, e.clientY));
   el.onpointerdown = onMove;
   el.onpointermove = onMove;
-  el.onpointerleave = hide;
-  el.onpointerup = (e) => { if (e.pointerType !== "mouse") hide(); };
+  el.onpointerleave = (e) => {
+    if (e.pointerType === "mouse") draw(defaultJ);
+  };
+  el.onpointerup = null;
 }
 
 /* ---------- replay (estilo MT5) do gráfico CSS ---------- */
@@ -778,14 +1306,11 @@ function renderCSS(src) {
   const block = data.tfs.find((t) => t.tf === cssTf);
   const box = data.box || 0.2;
   const dHist = cutLeadingEmpty(block && block.hist);
-  // Escala vertical: Auto (acomoda picos além de ±1.0), ±1.0 (de perto), ±2.0 ou ±3.0
+  // Escala vertical: Auto (acomoda picos além de ±1.0) ou fixa (±1.0, ±1.5, ±2.0, ±3.0)
+  const fixedScale = cssYZoom !== "auto" ? parseFloat(cssYZoom) : NaN;
   let smax = 1.0;
-  if (cssYZoom === "1.0") {
-    smax = 1.0;
-  } else if (cssYZoom === "2.0") {
-    smax = 2.0;
-  } else if (cssYZoom === "3.0") {
-    smax = 3.0;
+  if (!Number.isNaN(fixedScale) && fixedScale > 0) {
+    smax = fixedScale;
   } else {
     // "auto" (padrão)
     smax = data.scale_max || 1.0;
@@ -823,11 +1348,11 @@ function renderCSS(src) {
   $("css-chart").innerHTML = chartOrEmpty(
     cssChart(dHist, box, smax, cssTf,
       { shiftPx: cssShiftPx, upto: pj, minW: cssInlineW() }), cssTf);
+  renderDrawingsLayer("css-scroll");
   attachCursor("css-scroll");
   updCursorBtns();
   updYZoomBtns();
   if (pj != null) scrollToMarker("css-scroll", pj); else keepScroll("css-scroll", "inline", cssTf);
-  if (cssFs) renderCssFs(dHist, box, smax, pj);
   updReplay(dHist.t, pj);
   // valores/direção do painel: no replay vêm da barra congelada; ao vivo, do export
   const rowVal = (c) => (pj != null ? (dHist.vals[c] ? dHist.vals[c][pj] : 0) : (block.vals[c] ?? 0));
@@ -840,6 +1365,19 @@ function renderCSS(src) {
   const rows = CCY_ORDER
     .map((c) => ({ c, v: rowVal(c) ?? 0, d: rowDir(c) }))
     .sort((a, b) => b.v - a.v);
+  if (cssFs) renderCssFs(dHist, box, smax, pj);
+
+  const comp = $("css-compass");
+  if (comp && rows.length) {
+    const top = rows[0], bot = rows[rows.length - 1];
+    comp.innerHTML = `<svg width="86" height="86" viewBox="0 0 86 86">
+      <circle cx="43" cy="43" r="40" fill="var(--glass-card)" stroke="var(--line-2)" stroke-width="1.5"/>
+      <circle cx="43" cy="43" r="32" fill="none" stroke="var(--line)" stroke-dasharray="2 3"/>
+      <text x="43" y="16" text-anchor="middle" fill="var(--dim)" font-family="var(--mono)" font-size="8" font-weight="700">${cssTf}</text>
+      <text x="43" y="40" text-anchor="middle" fill="${CCY_COLORS[top.c]}" font-family="var(--mono)" font-size="13" font-weight="700">${top.c} ▲</text>
+      <text x="43" y="56" text-anchor="middle" fill="${CCY_COLORS[bot.c]}" font-family="var(--mono)" font-size="11" font-weight="600">${bot.c} ▼</text>
+    </svg>`;
+  }
 
   $("css-rows").innerHTML = rows.map(({ c, v, d }) => {
     const half = 50;
@@ -865,13 +1403,52 @@ function renderCSS(src) {
   }).join("");
 }
 
+/* ---------- render: ATR ---------- */
+function renderATR(src) {
+  $("atr-meta").innerHTML = metaLine(src, "ATR");
+  const data = src && src.data;
+  if (!data) {
+    $("atr-tf").textContent = "—";
+    $("atr-body").innerHTML = `<tr><td colspan="7" class="empty">Aguardando atr_state.json…</td></tr>`;
+    return;
+  }
+
+  if (data.session) {
+    const stLabel = data.session_state === "PRE" ? "AGUARD"
+      : data.session_state === "DONE" ? "ENCERR" : "ATIVA";
+    const utcStr = data.user_utc != null
+      ? ` UTC${data.user_utc >= 0 ? "+" : ""}${data.user_utc}` : "";
+    $("atr-tf").textContent = `${data.session}${utcStr} (${data.tf}) · ${data.windows} · ${stLabel}`;
+  } else {
+    $("atr-tf").textContent = `${data.tf} · ${data.windows}`;
+  }
+
+  $("atr-body").innerHTML = (data.rows || []).map((r) => {
+    if (!r.ok) return `<tr><td>${r.sym}</td><td colspan="5">—</td><td><span class="badge nd">s/dados</span></td></tr>`;
+    const b = r.status === "OK" ? "ok"
+      : r.status === "APERTA" ? "aperta"
+      : r.status === "AGUARD" ? "aguard" : "esgot";
+    return `
+      <tr>
+        <td>${r.sym}</td>
+        <td>${fmt(r.orc, 2)}</td>
+        <td>${fmt(r.andou, 2)}</td>
+        <td>${fmt(r.saldo, 2)}</td>
+        <td class="${cls(r.net)}">${signed(r.net, 2)}</td>
+        <td>${fmt(r.pips, 0)}</td>
+        <td><span class="badge ${b}">${r.status}</span></td>
+      </tr>`;
+  }).join("");
+}
+
 /* ---------- execução (fase 3): dry-run -> confirmação -> execute ---------- */
 const ex = {
   ccy: "NZD", dir: "sell", rr: 2, risk: 1, tf: "D1",
   pairs: null,          // null = todos os pares da moeda; Set(['NZDUSD',...]) = pares isolados
-  tpMode: "atr",        // atr = saldo do orçamento | manual = pips fixos
+  tpMode: "atr",        // atr = saldo do orçamento | open = abertura dos pares | manual = pips fixos
   tpPips: 30,           // alvo manual (pips), usado só com tpMode="manual"
   tpPct: 100,           // % do orçamento a buscar (só com tpMode="atr"); aceita > 100%
+  openOffset: 5,        // pips de folga além da abertura (só com tpMode="open")
   useTp: true,          // false = ordens SEM take profit (saída no lucro na mão)
   sizeMode: "risk",     // risk = lote pelo risco% | money = lote pelo ganho alvo em $
   money: 300,           // ganho alvo da cesta (só com sizeMode="money"); risco = alvo/RR
@@ -1139,6 +1716,7 @@ function renderExecPickers() {
 
   pickerRow($("exec-tp"), "Alvo", EXI.alvo, [
     { v: "atr", txt: "Orçamento", icon: EXI.alvo },
+    { v: "open", txt: "Abertura", icon: EXI.relogio },
     { v: "manual", txt: "Manual", icon: EXI.regua },
   ], () => ex.tpMode, (v) => ex.tpMode = v);
 
@@ -1154,6 +1732,16 @@ function renderExecPickers() {
   numRow("exec-tp-pct", "% orç.", EXI.alvo, [50, 75, 100, 150, 200], () => ex.tpPct,
     (v) => ex.tpPct = v, 1, 500, "%", null,
     { min: 1, max: 300, step: 5, fmtLim: (v) => `${v}%` });
+
+  // stop a X pips da abertura dos pares: take vira amplitude × RR
+  const elOpenOff = $("exec-open-offset");
+  if (elOpenOff) {
+    elOpenOff.hidden = ex.tpMode !== "open";
+    numRow("exec-open-offset", "Stop abertura", EXI.escudo, [0, 2, 5, 10, 15], () => ex.openOffset,
+      (v) => ex.openOffset = v, -50, 200, "p",
+      () => (ex.openOffset === 0 ? "exatamente na abertura" : `${Math.abs(ex.openOffset)}p ${ex.openOffset > 0 ? "além da abertura" : "antes da abertura"}`),
+      { min: 0, max: 30, step: 1, fmtLim: (v) => `${v}p` });
+  }
 
   pickerRow($("exec-tp-toggle"), "Take", EXI.alvo, [
     { v: "on", txt: "Com TP", icon: EXI.alvo, tone: "up" },
@@ -1205,8 +1793,8 @@ function renderExecPickers() {
     // que é o miolo do uso — e quem precisar de mais digita no campo.
     { min: 10, max: 100000, log: true, fmtLim: (v) => fmt(v, 0) });
 
-  $("exec-tf").hidden = ex.tpMode !== "atr";        // sem orçamento, o TF não é usado
-  pickerRow($("exec-tf"), "TF orç.", EXI.relogio, ["D1", "W1"],
+  $("exec-tf").hidden = ex.tpMode === "manual";      // no modo manual o TF não é usado
+  pickerRow($("exec-tf"), ex.tpMode === "open" ? "TF abertura" : "TF orç.", EXI.relogio, ["D1", "W1"],
     () => ex.tf, (v) => ex.tf = v);
 
   renderExecResumo();
@@ -1221,7 +1809,9 @@ function renderExecResumo() {
   const compra = ex.dir === "buy";
   const alvo = ex.tpMode === "manual"
     ? `${fmt(ex.tpPips, 0)} pips`
-    : `orç. ${ex.tf}${ex.tpPct !== 100 ? ` · ${fmt(ex.tpPct, 0)}%` : ""}`;
+    : (ex.tpMode === "open"
+      ? `abertura ${ex.tf}${ex.openOffset !== 0 ? ` (${ex.openOffset > 0 ? `+${ex.openOffset}` : ex.openOffset}p)` : ""}`
+      : `orç. ${ex.tf}${ex.tpPct !== 100 ? ` · ${fmt(ex.tpPct, 0)}%` : ""}`);
   const lote = ex.sizeMode === "risk" ? `risco ${ex.risk}%` : `ganho ${fmt(ex.money, 0)}`;
   const pares = ex.pairs && ex.pairs.size
     ? (ex.pairs.size === 1 ? [...ex.pairs][0] : `${ex.pairs.size} pares`)
@@ -1247,11 +1837,22 @@ function renderKill() {
   b.textContent = ex.kill ? "KILL ATIVO" : "KILL";
   b.className = "kill" + (ex.kill ? " on" : "");
   $("btn-plan").disabled = ex.kill;
+  const qk = $("qa-kill");
+  if (qk) qk.classList.toggle("active", !!ex.kill);
+  const tag = $("qa-mode-tag");
+  if (tag) {
+    tag.textContent = ex.kill ? "KILL ATIVO" : (ex.enabled ? "EXEC REAL" : "DRY-RUN");
+    tag.className = "tag " + (ex.kill ? "dn" : (ex.enabled ? "warn" : ""));
+  }
 }
 
-/* rótulo do alvo: manual em pips, ou orçamento do TF (e a fatia dele, se != 100%) */
+/* rótulo do alvo: manual em pips, abertura do par, ou orçamento do TF */
 function alvoTxt(p, curto = true) {
   if (p.tp_mode === "manual") return `alvo${curto ? "" : " manual"} ${fmt(p.tp_pips_manual, 0)}p`;
+  if (p.tp_mode === "open" || p.tp_mode === "opening") {
+    const off = p.open_offset == null ? 0 : Number(p.open_offset);
+    return `abertura ${p.tf || "D1"}` + (off !== 0 ? ` (${off > 0 ? `+${off}` : off}p)` : "");
+  }
   const pct = p.tp_pct == null ? 100 : Number(p.tp_pct);
   return `${curto ? "orç." : "orçamento"} ${p.tf}` + (pct !== 100 ? ` · ${fmt(pct, 0)}%` : "");
 }
@@ -1266,7 +1867,7 @@ function renderPlan(res, blocked = "") {
   const legs = p.legs.map((l) => `
     <div class="pos">
       <span><span class="sym">${l.sym}</span> <span class="side-${l.side}">${l.side === "buy" ? "▲ BUY" : "▼ SELL"}</span> ${fmt(l.lot, 2)}</span>
-      <span class="sub2">${noTp ? "SEM TP" : `TP ${fmt(l.tp_pips, 0)}p${l.budget_pips !== l.tp_pips ? (l.tp_pips > l.budget_pips ? ` (${fmt(l.budget_pips, 0)}p orç.)` : ` de ${fmt(l.budget_pips, 0)}p`) : ""}`} · ${noSl ? "SEM SL" : `SL ${fmt(l.sl_pips, 0)}p`}</span>
+      <span class="sub2">${noTp ? "SEM TP" : `TP ${fmt(l.tp_pips, 0)}p${p.tp_mode === "open" ? ` (${fmt(p.rr, 1)}x)` : (l.budget_pips !== l.tp_pips ? (l.tp_pips > l.budget_pips ? ` (${fmt(l.budget_pips, 0)}p orç.)` : ` de ${fmt(l.budget_pips, 0)}p`) : "")}`} · ${noSl ? "SEM SL" : `SL ${fmt(l.sl_pips, 0)}p${p.tp_mode === "open" ? (l.open_price ? ` (@${l.open_price})` : "") : ""}`}</span>
       <span class="pnl2">${(!noTp && l.tp_money != null) ? `<span class="up">+${fmt(l.tp_money, 2)}</span>` : ""}<span class="dn">-${fmt(l.risk_money, 2)}</span></span>
       <span class="sub">@ ${l.price} · ${noSl ? "sem SL" : `SL ${l.sl}`} · ${noTp ? "sem TP" : `TP ${l.tp}`}</span>
     </div>`).join("");
@@ -1275,12 +1876,33 @@ function renderPlan(res, blocked = "") {
   // ganho da cesta se o alvo bater (EA antigo não manda target_total)
   const ganho = (!noTp && p.target_total != null)
     ? `ganho <b class="up">+${fmt(p.target_total, 2)}</b> · ` : "";
+
+  const prop = last && last.prop;
+  const pt = prop && prop.targets ? prop.targets : null;
+  const pto = prop && prop.totals ? prop.totals : null;
+  const propWarns = [];
+  if (prop && pt) {
+    if (pt.max_trade_loss && p.legs) {
+      const badLegs = p.legs.filter((l) => l.risk_money >= pt.max_trade_loss);
+      if (badLegs.length) {
+        propWarns.push(`<div class="insp-banner dn"><span><b>RISCO DE QUEBRA DURA (2% por trade):</b> ${badLegs.map((l) => `${l.sym} (-$${fmt(l.risk_money, 0)})`).join(", ")} atinge(m) o teto de -$${fmt(pt.max_trade_loss, 0)} por posição!</span></div>`);
+      }
+    }
+    if (pt.dd_room_today != null && p.risk_total > pt.dd_room_today) {
+      propWarns.push(`<div class="insp-banner dn"><span><b>Atenção DD Diário:</b> o risco total da cesta ($${fmt(p.risk_total, 0)}) supera a folga restante de hoje ($${fmt(pt.dd_room_today, 0)}).</span></div>`);
+    }
+    if (!noTp && pt.day_cap != null && p.target_total != null && ((pto && pto.today || 0) + p.target_total) > pt.day_cap) {
+      propWarns.push(`<div class="insp-banner"><span><b>Consistência 20%:</b> atingir o alvo total (+$${fmt(p.target_total, 0)}) passa do teto recomendado de hoje ($${fmt(pt.day_cap, 0)}).</span></div>`);
+    }
+  }
+
   el.innerHTML = `
     <div class="plan-head">
       <span><b>${p.ccy}</b> <span class="side-${p.dir}">${p.dir === "sell" ? "▼ VENDER" : "▲ COMPRAR"}</span>
         · RR ${fmt(p.rr, 1)}:1 · ${alvo}${noTp ? ' <span class="badge-notp">SEM TP</span>' : ""}${noSl ? ' <span class="badge-nosl">SEM SL</span>' : ""}</span>
       <span>${ganho}risco${noSl ? " ref." : ""} <b class="dn">${fmt(p.risk_total, 2)}</b> (${fmt(p.risk_pct, 2)}%)</span>
     </div>
+    ${propWarns.join("")}
     ${p.target_capped ? `<div class="meta stale">ganho alvo reduzido para
       ${fmt(p.target_money, 2)}: o pedido implicava risco (alvo/RR) acima do teto
       da conta.</div>` : ""}
@@ -1304,6 +1926,10 @@ async function doPlan() {
     execMsg("% do orçamento: informe de 1 a 500.", true);
     return;
   }
+  if (ex.tpMode === "open" && !(ex.openOffset >= -50 && ex.openOffset <= 200)) {
+    execMsg("stop da abertura: informe de -50 a 200 pips.", true);
+    return;
+  }
   if (ex.sizeMode === "money" && !(ex.money >= 1 && ex.money <= 1000000)) {
     execMsg("ganho alvo: informe de 1 a 1000000.", true);
     return;
@@ -1320,6 +1946,7 @@ async function doPlan() {
   const res = await api("/api/exec/plan", {
     ccy: ex.ccy, dir: ex.dir, rr: ex.rr, risk_pct: ex.risk, tf: ex.tf,
     sl: ex.useSl, tp: ex.useTp, use_tp: ex.useTp, tp_mode: ex.tpMode, tp_pips: ex.tpPips, tp_pct: ex.tpPct,
+    open_offset: ex.openOffset,
     size_mode: ex.sizeMode, target_money: ex.money, pairs: pairsParam,
   });
   if (!res.ok) { execMsg(`plano falhou: ${res.error || res.stage}`, true); return; }
@@ -1329,6 +1956,7 @@ async function doPlan() {
   const ignorou = (!ex.useSl && p.use_sl !== false) ||
                   (!ex.useTp && p.use_tp !== false) ||
                   (ex.tpMode === "manual" && p.tp_mode !== "manual") ||
+                  (ex.tpMode === "open" && p.tp_mode !== "open") ||
                   (ex.tpMode === "atr" && ex.tpPct !== 100 && Number(p.tp_pct) !== ex.tpPct) ||
                   (ex.sizeMode === "money" && p.size_mode !== "money");
   if (ignorou) {
@@ -1384,6 +2012,7 @@ async function toggleKill() {
   const res = await api("/api/exec/kill", { engaged: to });
   ex.kill = res.kill;
   renderKill();
+  if (last && last.account) renderAccount(last.account, last.prop || null);
 }
 
 async function initExec() {
@@ -1400,6 +2029,7 @@ async function initExec() {
       renderExecPickers();      // a faixa do slider de risco mudou
     }
     renderKill();
+    if (last && last.account) renderAccount(last.account, last.prop || null);
     if (!st.exec_enabled) execMsg("modo dry-run: execução real desligada (EXEC_ENABLED=0).");
   } catch (e) { /* backend antigo */ }
 }
@@ -1417,11 +2047,44 @@ const rvals = (o) => (o ? Object.keys(o).map((k) => Math.round((o[k] || 0) * 100
 
 /* ícones da barra de abas: SVG inline, traço em currentColor (segue o tema) */
 
+function initTradeUi() {
+  const pills = $("trade-seg-pills");
+  if (pills) {
+    pills.querySelectorAll("button").forEach((b) => {
+      b.onclick = () => {
+        pills.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+        const mode = b.dataset.tf;
+        if ($("card-actions")) $("card-actions").hidden = (mode !== "all");
+        if ($("card-account")) $("card-account").hidden = (mode !== "all");
+        if ($("card-positions")) $("card-positions").hidden = (mode !== "all" && mode !== "pos");
+        if ($("card-closed")) $("card-closed").hidden = (mode !== "all" && mode !== "closed");
+        if ($("card-day")) $("card-day").hidden = (mode !== "all" && mode !== "closed");
+        if ($("card-exec")) $("card-exec").hidden = (mode !== "all" && mode !== "exec");
+      };
+    });
+  }
+  const tgG = $("tog-gauges");
+  if (tgG) tgG.onchange = () => { if ($("acc-telemetry")) $("acc-telemetry").hidden = !tgG.checked; };
+  const tgA = $("tog-activity");
+  if (tgA) tgA.onchange = () => {
+    if ($("card-closed")) $("card-closed").hidden = !tgA.checked;
+    if ($("baskets")) $("baskets").hidden = !tgA.checked;
+  };
+  if ($("qa-plan")) $("qa-plan").onclick = () => {
+    const el = $("card-exec");
+    if (el) el.scrollIntoView({ behavior: "smooth" });
+    doPlan();
+  };
+  if ($("qa-analise")) $("qa-analise").onclick = () => goTo("analise");
+  if ($("qa-metas")) $("qa-metas").onclick = () => goTo("metas");
+  if ($("qa-kill")) $("qa-kill").onclick = toggleKill;
+}
+
 PAGES.trade = {
   label: "Trade",
   icon: svgIcon(`<path d="M3 17l5-6 4 3 5-8 4 4"/><path d="M3 21h18"/>`),
 
-  mount() { initExec(); },
+  mount() { initExec(); initTradeUi(); },
 
   reset() {
     rendered = {};
@@ -1431,15 +2094,17 @@ PAGES.trade = {
   },
 
   update(payload) {
-    const acc = payload.account || {}, day = payload.day || {};
+    const acc = payload.account || {}, day = payload.day || {}, week = payload.week || null, prop = payload.prop || null;
     const sig = {
       acc: JSON.stringify([acc.connected, acc.account,
-        (acc.positions || []).map((p) => [p.ticket, p.price_current, p.profit, p.sl, p.tp])]),
+        (acc.positions || []).map((p) => [p.ticket, p.price_current, p.profit, p.sl, p.tp]),
+        prop && prop.status, prop && prop.totals && [prop.totals.valid_days, prop.totals.today, prop.totals.dd_floor],
+        prop && prop.targets && [prop.targets.dd_room_today, prop.targets.dd_room_total]]),
       day: JSON.stringify([day.date, day.closed_total, day.baskets_open, day.baskets_closed,
-        (day.equity_curve || []).length, last1(day.equity_curve)]),
+        week && [week.label, week.net, week.trades, week.floating, week.baskets, week.days]]),
     };
-    if (sig.acc !== rendered.acc) { renderAccount(acc); rendered.acc = sig.acc; }
-    if (sig.day !== rendered.day) { renderDay(day); rendered.day = sig.day; }
+    if (sig.acc !== rendered.acc) { renderAccount(acc, prop); rendered.acc = sig.acc; }
+    if (sig.day !== rendered.day) { renderDay(day, week, prop); rendered.day = sig.day; }
   },
 };
 
@@ -1449,12 +2114,18 @@ PAGES.analise = {
 
   mount() { initCssControls(); },
 
+  leave() {
+    const read = $("css-cursor-read");
+    if (read) read.hidden = true;
+  },
+
   reset() { rendered = {}; },
 
   update(payload) {
     const s = (payload.state && payload.state.sources) || {};
     const cd = s.css && s.css.data;
     const cb = cd && cd.tfs && (cd.tfs.find((t) => t.tf === cssTf) || cd.tfs[0]);
+    const ad = s.atr && s.atr.data;
     const sig = {
       // cssInlineW: largura do card entra no sig pra o gráfico ser redesenhado
       // quando a janela do desktop muda de tamanho (troca de 1 pra 2 colunas)
@@ -1463,7 +2134,11 @@ PAGES.analise = {
         cssFs, cssFsRotate, cssFs ? window.innerWidth + "x" + window.innerHeight : 0,
         cssFs ? [...cssFsHidden].join(",") : "", cssCursorOn, cssReplayTime,
         cssFs ? cssFsPanelMin : 0, cssYZoom]),
+      atr: JSON.stringify([s.atr && s.atr.stale, ad && ad.tf, ad && ad.windows, ad && ad.session, ad && ad.session_state,
+        (ad && ad.rows || []).map((r) =>
+          r.ok ? `${r.sym}:${(r.orc || 0).toFixed(2)}:${(r.andou || 0).toFixed(2)}:${(r.saldo || 0).toFixed(2)}:${(r.net || 0).toFixed(2)}:${Math.round(r.pips || 0)}:${r.status}` : `${r.sym}:nd`)]),
     };
     if (sig.css !== rendered.css) { renderCSS(s.css); rendered.css = sig.css; }
+    if (sig.atr !== rendered.atr) { renderATR(s.atr); rendered.atr = sig.atr; }
   },
 };

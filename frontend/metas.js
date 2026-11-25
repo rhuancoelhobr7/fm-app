@@ -111,11 +111,18 @@ function mtToday(st) {
         t.day_cap == null ? "sem regra de consistência" : "acima disso, atrasa o saque")}
     ${cel("Stop do dia", t.day_stop == null ? "—" : fmt(t.day_stop), "dn", "sugerido")}
     ${cel("Folga do dia", t.dd_room_today == null ? "—" : fmt(t.dd_room_today),
-        t.dd_room_today != null && t.dd_room_today <= 0 ? "dn" : "", "limite diário")}
+        t.dd_room_today != null && t.dd_room_today <= 0 ? "dn" : "",
+        to.daily_floor != null ? `piso dia ${fmt(to.daily_floor)}` : "limite diário")}
     ${cel("Folga total", t.dd_room_total == null ? "—" : fmt(t.dd_room_total),
         t.dd_room_total != null && t.dd_room_total <= 0 ? "dn" : "",
-        to.dd_floor == null ? "" : `piso ${fmt(to.dd_floor)}`)}
-  </div>`;
+        to.dd_floor == null ? "" : `${to.dd_locked ? "travado " : "piso "}${fmt(to.dd_floor)}`)}
+  </div>
+  ${st.payout_caps && st.payout_caps.length ? `
+    <div class="mt-caps">
+      <span>Tetos de saque (Oracle 50k):</span>
+      ${st.payout_caps.map((v, i) => `<b>${i + 1}º $${fmt(v, 0)}</b>`).join("")}
+      <em>Notícias e fim de semana liberados · Reset 00:00 UTC</em>
+    </div>` : ""}`;
 }
 
 /* Plano de lucro utilizável? (desafio de mesa não tem; plano pela metade

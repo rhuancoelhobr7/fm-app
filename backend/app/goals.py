@@ -44,6 +44,8 @@ _RULES_DEFAULT: dict[str, Any] = {
     "max_total_loss_pct": None,
     "max_trade_loss_pct": None,       # perda máx. de UM trade (quebra dura)
     "drawdown_basis": "static",
+    "trailing_lock_initial": False,   # Dynamic Risk Shield: trava no saldo inicial
+    "payout_caps": None,              # tetos escalonados de saque (ex.: [500, 1000, 1500])
     "deadline_days": None,
     "payout_cycle_days": None,
 }
@@ -696,40 +698,36 @@ def evaluate(ch: dict[str, Any], dias: list[dict[str, Any]],
     pico_eod = max([sb] + [sb + x["cum"] for x in linhas]) if linhas else sb
     pico_eq = max(pico_eod, equity or 0.0)
     base = r["drawdown_basis"]
+    dd_locked = False
     if not lim_total:
         piso = None
     elif base == "trailing":
         piso = pico_eq - lim_total
+        if r.get("trailing_lock_initial") and sb > 0 and piso >= sb:
+            piso = sb
+            dd_locked = True
     elif base == "eod_trailing":
         piso = pico_eod - lim_total
+        if r.get("trailing_lock_initial") and sb > 0 and piso >= sb:
+            piso = sb
+            dd_locked = True
     else:
         piso = sb - lim_total
 
     ref_eq = equity if equity is not None else (sb + total)
     folga_total = round(ref_eq - piso, 2) if piso is not None else None
-    # perda de hoje já inclui o flutuante das posições abertas: a mesa mede a
-    # equity, não espera eu fechar
-    # `-min(0.0, x)` devolve -0.0 quando o dia está positivo, e isso chega na
-    # tela como "-0,00". max() em vez de negar mata o zero negativo.
     perdido_hoje = max(0.0, -(net_hoje + flutuante))
     folga_hoje = round(lim_diario - perdido_hoje, 2) if lim_diario else None
+    bal_open = (balance - net_hoje) if balance is not None else (sb + total - net_hoje)
+    daily_floor = round(bal_open - lim_diario, 2) if lim_diario else None
 
     if lim_total:
-        # `ok` continua vindo da FOLGA (é ela que diz se estourou); só o que
-        # aparece no medidor mudou para consumo
         ok_dd = folga_total is not None and folga_total > 0
-        # No trailing, o piso sobe com o PICO DE EQUITY — e o app não vê o pico
-        # intradiário de dias já fechados (só o saldo no fim do dia e a equity
-        # de agora). Se em algum dia a flutuação subiu e voltou, o piso real da
-        # mesa é mais alto que este, ou seja: esta folga erra para o lado
-        # OTIMISTA. Dizer isso na tela é o mínimo — o número não dá para
-        # consertar sem amostrar equity o pregão inteiro.
         nota = "" if ok_dd else "limite estourado"
-        if ok_dd and base in ("trailing", "eod_trailing"):
+        if ok_dd and dd_locked:
+            nota = f"piso travado no saldo inicial ({_br(sb)})"
+        elif ok_dd and base in ("trailing", "eod_trailing"):
             nota = "piso estimado — o pico intradiário de dias passados não é visível"
-        # o medidor mostra o CONSUMO (quanto da trava já foi gasto), não a
-        # folga: assim toda regra de consumo se lê igual — "X de Y" — e a
-        # folga, que é o número de operar, fica na faixa "hoje" logo acima.
         usado_total = round(lim_total - (folga_total or 0.0), 2)
         if nota:
             nota = f"folga {_br(folga_total or 0.0)} · {nota}"
@@ -747,21 +745,24 @@ def evaluate(ch: dict[str, Any], dias: list[dict[str, Any]],
                              f"folga {_br(folga_hoje or 0.0)}" if ok_dd
                              else "limite do dia estourado",
                              frac=_frac(perdido_hoje, lim_diario), kind="consumo"))
+    abertas = (account or {}).get("positions") or []
+    pior_aberta = min(abertas, key=lambda p: float(p.get("profit") or 0.0)) if abertas else None
+    pior_aberta_val = round(float(pior_aberta.get("profit") or 0.0), 2) if pior_aberta else None
     if lim_trade:
-        # quebra dura em várias mesas: não é "folga", é um trade que já
-        # aconteceu. Sem trade no período ainda não há o que reprovar.
-        ok_t = pior_trade is None or pior_trade > -lim_trade
-        # magnitude no medidor ("41,28 de 200,00"): o rótulo já diz que é
-        # perda, e "−41,28 de −200,00" faz o olho comparar sinais em vez de
-        # tamanhos. O valor com sinal fica na nota, que é onde ele informa.
-        perda = abs(min(0.0, pior_trade or 0.0))
-        # o número que quebrou a regra é o que mais interessa quando ela
-        # quebra — esconder ele justamente aí seria o pior momento
-        if pior_trade is None:
+        ok_closed = pior_trade is None or pior_trade > -lim_trade
+        ok_open = pior_aberta_val is None or pior_aberta_val > -lim_trade
+        ok_t = ok_closed and ok_open
+        worst_any = min([v for v in (pior_trade, pior_aberta_val) if v is not None], default=None)
+        perda = abs(min(0.0, worst_any or 0.0))
+        if worst_any is None:
             nota_t = "nenhum trade no período"
+        elif pior_aberta_val is not None and (pior_trade is None or pior_aberta_val < pior_trade):
+            nota_t = f"posição aberta {pior_aberta.get('symbol', '')} {_br(pior_aberta_val)}"
+            if not ok_open:
+                nota_t += " — passou do limite de 2%"
         else:
             nota_t = f"pior trade {_br(pior_trade)}{_quem(pior_linha)}"
-            if not ok_t:
+            if not ok_closed:
                 nota_t += " — passou sozinho do limite"
         checks.append(_check("max_trade_loss",
                              f"Perda máx. por trade ({r['max_trade_loss_pct']}%)",
@@ -922,12 +923,15 @@ def evaluate(ch: dict[str, Any], dias: list[dict[str, Any]],
     return {
         "id": ch["id"], "label": ch["label"], "firm": ch["firm"],
         "goal": ch["goal"], "start_balance": sb, "start_date": ch["start_date"],
+        "tz_offset_h": ch["tz_offset_h"],
+        "rules": r,
         "days": linhas,
         "totals": {
             "profit": round(total, 2),
             "best_day": round(best, 2),
             "best_day_pct": best_pct,
             "valid_days": validos,
+            "need_days": need_days,
             "traded_days": len(linhas),
             "today": round(net_hoje, 2),
             "floating": round(flutuante, 2),
@@ -935,6 +939,12 @@ def evaluate(ch: dict[str, Any], dias: list[dict[str, Any]],
             "equity": equity,
             "peak_eod": round(pico_eod, 2),
             "dd_floor": round(piso, 2) if piso is not None else None,
+            "dd_locked": dd_locked,
+            "daily_floor": daily_floor,
+            "daily_used": round(perdido_hoje, 2),
+            "worst_trade": pior_trade,
+            "worst_open": ({"symbol": pior_aberta.get("symbol"), "profit": pior_aberta_val}
+                           if pior_aberta else None),
         },
         "checks": checks,
         "targets": {
@@ -943,14 +953,18 @@ def evaluate(ch: dict[str, Any], dias: list[dict[str, Any]],
             "day_stop": stop,
             "days_left": k,
             "eta_date": eta,
-            # o que a data assume, para a tela poder dizer em vez de esconder
             "eta_days": eta_uteis,
             "pace": round(ritmo, 3) if ritmo else None,
             "deadline_left": prazo_restante,
             "dd_room_today": folga_hoje,
             "dd_room_total": folga_total,
+            "daily_limit": round(lim_diario, 2) if lim_diario else None,
+            "total_limit": round(lim_total, 2) if lim_total else None,
+            "max_trade_loss": round(lim_trade, 2) if lim_trade else None,
             "min_day": round(min_dia, 2) if min_dia else None,
+            "min_total": round(min_total, 2) if min_total else None,
         },
+        "payout_caps": r.get("payout_caps"),
         "plan": plano_p,
         "progress": progresso,
         "progress_profit": progresso_lucro,
