@@ -546,6 +546,10 @@ async def api_exec_plan(request: Request):
         target_money=float(b.get("target_money", 0)),
         use_tp=use_tp,
         pairs=b.get("pairs", None),
+        sl_mode=b.get("sl_mode", None),
+        sl_tf=b.get("sl_tf", "H1"),
+        sl_period=int(b.get("sl_period", 14)),
+        sl_mult=float(b.get("sl_mult", 1.5)),
     )
 
 

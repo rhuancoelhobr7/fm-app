@@ -42,7 +42,7 @@
 //|  ILIMITADA até fechar na mão. As 4 camadas da regra 3 seguem      |
 //|  todas ativas (dry-run, kill, exposição, confirmação).           |
 //+------------------------------------------------------------------+
-#property version   "1.14"
+#property version   "1.15"
 #property description "Ponte de execucao do FM App: le app_cmd/order_request.txt, responde order_result.json"
 
 #include <Trade\Trade.mqh>
@@ -413,6 +413,69 @@ double NormalizeLot(const string sym, double lot)
 //+------------------------------------------------------------------+
 //| plan: monta a cesta (dry-run) e guarda como plano corrente        |
 //+------------------------------------------------------------------+
+ENUM_TIMEFRAMES ParseSlTf(const string s)
+{
+   if(s == "M5")  return PERIOD_M5;
+   if(s == "M15") return PERIOD_M15;
+   if(s == "M30") return PERIOD_M30;
+   if(s == "H4")  return PERIOD_H4;
+   if(s == "D1")  return PERIOD_D1;
+   return PERIOD_H1;
+}
+
+bool ComputeRollingAtrSL(const string sym, ENUM_TIMEFRAMES slTf, int slPeriod, double slMult, double &slPips)
+{
+   slPips = 0.0;
+   int period = MathMax(2, slPeriod);
+   double mult = (slMult > 0.0) ? slMult : 1.0;
+   int needBars = period * 3 + 10;
+
+   MqlRates r[];
+   ArraySetAsSeries(r, false);
+   int got = CopyRates(sym, slTf, 0, needBars, r);
+   if(got < 3) return false;
+
+   int closedEnd = got - 2;
+   int trCount = closedEnd;
+   if(trCount < 1) return false;
+
+   double tr[];
+   ArrayResize(tr, trCount);
+   for(int i = 1; i <= closedEnd; i++)
+   {
+      double prevC = r[i - 1].close;
+      double hl    = r[i].high - r[i].low;
+      double hc    = MathAbs(r[i].high - prevC);
+      double lc    = MathAbs(r[i].low  - prevC);
+      tr[i - 1]    = MathMax(hl, MathMax(hc, lc));
+   }
+
+   double atr = 0.0;
+   if(trCount >= period)
+   {
+      double sum = 0.0;
+      for(int i = 0; i < period; i++) sum += tr[i];
+      atr = sum / (double)period;
+      for(int i = period; i < trCount; i++)
+         atr = (atr * (double)(period - 1) + tr[i]) / (double)period;
+   }
+   else
+   {
+      double sum = 0.0;
+      for(int i = 0; i < trCount; i++) sum += tr[i];
+      atr = sum / (double)trCount;
+   }
+   if(atr <= 0.0) return false;
+
+   double point  = SymbolInfoDouble(sym, SYMBOL_POINT);
+   int    digits = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
+   double pip    = (digits == 3 || digits == 5) ? point * 10.0 : point;
+   if(pip <= 0.0) pip = (point > 0.0) ? point : 0.0001;
+
+   slPips = (atr * mult) / pip;
+   return (slPips > 0.0);
+}
+
 void DoPlan(const string id)
 {
    string ccy = Req("ccy"), dir = Req("dir");
@@ -420,9 +483,15 @@ void DoPlan(const string id)
    double riskPct = StringToDouble(Req("risk_pct", "1"));
    ENUM_TIMEFRAMES tf = (Req("tf", "D1") == "W1") ? PERIOD_W1 : PERIOD_D1;
    bool   useSL    = (Req("sl", "1") != "0");        // sl=0 → ordens SEM stop loss
+   string slMode   = Req("sl_mode", useSL ? "rr" : "off"); // rr | atr | off
+   if(slMode == "off") useSL = false;
+   if(!useSL) slMode = "off";
+   ENUM_TIMEFRAMES slTf = ParseSlTf(Req("sl_tf", "H1"));
+   int    slPeriod = (int)StringToInteger(Req("sl_period", "14"));
+   double slMult   = StringToDouble(Req("sl_mult", "1.5"));
    bool   useTP    = (Req("tp", "1") != "0" && Req("use_tp", "1") != "0");  // tp=0 → ordens SEM take profit
    string reqPairs = Req("pairs", "");
-   string tpMode   = Req("tp_mode", "atr");          // atr = orçamento | open = abertura | manual = pips fixos
+   string tpMode   = Req("tp_mode", "atr");          // atr = orçamento | open = abertura | manual = pips fixos | rr = SL*RR
    if(tpMode == "opening") tpMode = "open";
    double openOffset = StringToDouble(Req("open_offset", "0")); // pips de folga além da abertura
    double tpManual = StringToDouble(Req("tp_pips", "0"));
@@ -439,7 +508,11 @@ void DoPlan(const string id)
    if(byMoney && (tgtMoney < 1 || tgtMoney > 1000000))
    { Fail(id, "plan", "alvo em dinheiro fora de 1..1000000"); return; }
    if(riskPct > InpMaxRiskPct) riskPct = InpMaxRiskPct;   // camada (c): teto
-   if(tpMode != "atr" && tpMode != "manual" && tpMode != "open") { Fail(id, "plan", "tp_mode inválido"); return; }
+   if(slMode != "rr" && slMode != "atr" && slMode != "off") { Fail(id, "plan", "sl_mode inválido"); return; }
+   if(slMode == "atr" && (slPeriod < 2 || slPeriod > 100 || slMult < 0.2 || slMult > 10.0))
+   { Fail(id, "plan", "parâmetros de SL ATR fora do intervalo"); return; }
+   if(tpMode != "atr" && tpMode != "manual" && tpMode != "open" && tpMode != "rr") { Fail(id, "plan", "tp_mode inválido"); return; }
+   if(tpMode == "rr" && slMode != "atr") { Fail(id, "plan", "tp_mode=rr requer sl_mode=atr"); return; }
    if(tpMode == "manual" && (tpManual < 1 || tpManual > 20000))
    { Fail(id, "plan", "alvo manual fora de 1..20000 pips"); return; }
    if(tpMode == "atr" && (tpPct < 1 || tpPct > 500))
@@ -482,13 +555,28 @@ void DoPlan(const string id)
       budPips[i] = 0;
       openPriceLeg[i] = 0;
       slPipsLeg[i] = 0;
+      if(slMode == "atr")
+      {
+         double atrSl = 0.0;
+         if(!ComputeRollingAtrSL(syms[i], slTf, slPeriod, slMult, atrSl) || atrSl < 1.0)
+         { okB[i] = false; why[i] = "sem dados ATR SL"; continue; }
+         slPipsLeg[i] = atrSl;
+      }
+
+      if(tpMode == "rr")
+      {
+         okB[i] = true;
+         tpPips[i] = slPipsLeg[i] * rr;
+         valid++;
+         continue;
+      }
       if(tpMode == "manual")
       {
          // sem orçamento: só exige preço vivo pro par
          if(SymbolInfoDouble(syms[i], SYMBOL_BID) <= 0)
          { okB[i] = false; why[i] = "sem preço"; continue; }
          okB[i] = true; tpPips[i] = tpManual;
-         slPipsLeg[i] = tpManual / rr;
+         if(slMode != "atr") slPipsLeg[i] = tpManual / rr;
          valid++;
          continue;
       }
@@ -543,14 +631,15 @@ void DoPlan(const string id)
       budPips[i] = pips;
       tpPips[i]  = pips * tpPct / 100.0;            // só a fatia pedida do saldo
       if(tpPips[i] < 1) { okB[i] = false; why[i] = "alvo curto demais"; continue; }
-      slPipsLeg[i] = tpPips[i] / rr;
+      if(slMode != "atr") slPipsLeg[i] = tpPips[i] / rr;
       valid++;
    }
    if(valid == 0)
    {
       Fail(id, "plan", tpMode == "manual" ? "nenhum par com preço" :
+                       (tpMode == "rr" ? "nenhum par com dados ATR SL" :
                        (tpMode == "open" ? "nenhum par com preço a favor da abertura (mín. 5p)"
-                                         : "nenhum par com orçamento válido"));
+                                         : "nenhum par com orçamento válido")));
       return;
    }
 
@@ -643,6 +732,10 @@ void DoPlan(const string id)
                ",\"target_total\":" + SE_Num(tgtTotal, 2) +
                ",\"tf\":\"" + SE_TfName(tf) + "\"" +
                ",\"use_sl\":" + (useSL ? "true" : "false") +
+               ",\"sl_mode\":\"" + slMode + "\"" +
+               ",\"sl_tf\":\"" + SE_TfName(slTf) + "\"" +
+               ",\"sl_period\":" + IntegerToString(slPeriod) +
+               ",\"sl_mult\":" + SE_Num(slMult, 2) +
                ",\"use_tp\":" + (useTP ? "true" : "false") +
                ",\"tp_mode\":\"" + tpMode + "\"" +
                ",\"open_offset\":" + SE_Num(openOffset, 1) +

@@ -1409,22 +1409,24 @@ function renderATR(src) {
   const data = src && src.data;
   if (!data) {
     $("atr-tf").textContent = "—";
-    $("atr-body").innerHTML = `<tr><td colspan="7" class="empty">Aguardando atr_state.json…</td></tr>`;
+    $("atr-body").innerHTML = `<tr><td colspan="8" class="empty">Aguardando atr_state.json…</td></tr>`;
     return;
   }
 
+  const slTag = data.sl_tf ? ` · SL ${fmt(data.sl_mult ?? 1.5, 1)}×ATR(${data.sl_tf})` : "";
   if (data.session) {
     const stLabel = data.session_state === "PRE" ? "AGUARD"
       : data.session_state === "DONE" ? "ENCERR" : "ATIVA";
     const utcStr = data.user_utc != null
       ? ` UTC${data.user_utc >= 0 ? "+" : ""}${data.user_utc}` : "";
-    $("atr-tf").textContent = `${data.session}${utcStr} (${data.tf}) · ${data.windows} · ${stLabel}`;
+    $("atr-tf").textContent = `${data.session}${utcStr} (${data.tf}) · ${data.windows} · ${stLabel}${slTag}`;
   } else {
-    $("atr-tf").textContent = `${data.tf} · ${data.windows}`;
+    $("atr-tf").textContent = `${data.tf} · ${data.windows}${slTag}`;
   }
 
   $("atr-body").innerHTML = (data.rows || []).map((r) => {
-    if (!r.ok) return `<tr><td>${r.sym}</td><td colspan="5">—</td><td><span class="badge nd">s/dados</span></td></tr>`;
+    const slCell = `<td>${r.sl_pips != null && r.sl_pips > 0 ? fmt(r.sl_pips, 0) : "—"}</td>`;
+    if (!r.ok) return `<tr><td>${r.sym}</td><td colspan="5">—</td>${slCell}<td><span class="badge nd">s/dados</span></td></tr>`;
     const b = r.status === "OK" ? "ok"
       : r.status === "APERTA" ? "aperta"
       : r.status === "AGUARD" ? "aguard" : "esgot";
@@ -1436,6 +1438,7 @@ function renderATR(src) {
         <td>${fmt(r.saldo, 2)}</td>
         <td class="${cls(r.net)}">${signed(r.net, 2)}</td>
         <td>${fmt(r.pips, 0)}</td>
+        ${slCell}
         <td><span class="badge ${b}">${r.status}</span></td>
       </tr>`;
   }).join("");
@@ -1453,6 +1456,10 @@ const ex = {
   sizeMode: "risk",     // risk = lote pelo risco% | money = lote pelo ganho alvo em $
   money: 300,           // ganho alvo da cesta (só com sizeMode="money"); risco = alvo/RR
   useSl: true,          // false = ordens SEM stop loss (perda ilimitada)
+  slMode: "rr",         // rr = SL alvo/RR | atr = SL ATR rolante (vol. local) | off = SEM SL
+  slTf: "H1",           // timeframe do ATR rolante para SL
+  slPeriod: 14,         // período do ATR rolante
+  slMult: 1.5,          // multiplicador do ATR rolante
   maxRisk: 2,           // teto de risco% da conta; o /api/exec/status manda o real
   plan: null, kill: false, enabled: false,
 };
@@ -1714,11 +1721,17 @@ function renderExecPickers() {
     { v: "buy", txt: "Comprar", icon: EXI.sobe, tone: "up" },
   ], () => ex.dir, (v) => ex.dir = v);
 
-  pickerRow($("exec-tp"), "Alvo", EXI.alvo, [
+  if (ex.slMode !== "atr" && ex.tpMode === "rr") ex.tpMode = "atr";
+  const tpOpts = [
     { v: "atr", txt: "Orçamento", icon: EXI.alvo },
+    ...(ex.slMode === "atr" ? [{ v: "rr", txt: "SL × RR", icon: EXI.balanca }] : []),
     { v: "open", txt: "Abertura", icon: EXI.relogio },
     { v: "manual", txt: "Manual", icon: EXI.regua },
-  ], () => ex.tpMode, (v) => ex.tpMode = v);
+  ];
+  pickerRow($("exec-tp"), "Alvo", EXI.alvo, tpOpts, () => ex.tpMode, (v) => {
+    ex.tpMode = v;
+    if (v === "open" && ex.slMode === "atr") ex.slMode = "rr";
+  });
 
   $("exec-tp-pips").hidden = ex.tpMode !== "manual";
   numRow("exec-tp-pips", "Pips", EXI.regua, [20, 30, 50, 100], () => ex.tpPips,
@@ -1753,13 +1766,35 @@ function renderExecPickers() {
   }
 
   pickerRow($("exec-sl"), "Stop", EXI.escudo, [
-    { v: "on", txt: "SL alvo/RR", icon: EXI.escudo, tone: "up" },
+    { v: "rr", txt: "SL alvo/RR", icon: EXI.escudo, tone: "up" },
+    { v: "atr", txt: "SL ATR rolante", icon: EXI.escudo, tone: "up" },
     { v: "off", txt: "SEM SL", icon: EXI.escudoOff, tone: "dn" },
-  ], () => (ex.useSl ? "on" : "off"), (v) => ex.useSl = v === "on");
+  ], () => ex.slMode, (v) => {
+    ex.slMode = v;
+    ex.useSl = v !== "off";
+    if (v === "atr" && (ex.tpMode === "open" || ex.tpMode === "atr")) ex.tpMode = "rr";
+    if (v !== "atr" && ex.tpMode === "rr") ex.tpMode = "atr";
+  });
   // sem SL o RR/risco só dimensionam o lote (distância de referência)
   if (!ex.useSl) {
     $("exec-sl").querySelector(".picks")
       .insertAdjacentHTML("beforeend", '<span class="unit">RR/risco só dão o lote</span>');
+  }
+
+  const isAtrSl = ex.slMode === "atr";
+  const elSlTf = $("exec-sl-tf");
+  const elSlMult = $("exec-sl-mult");
+  if (elSlTf) {
+    elSlTf.hidden = !isAtrSl;
+    pickerRow(elSlTf, "TF SL", EXI.relogio, ["M15", "H1", "H4"],
+      () => ex.slTf, (v) => ex.slTf = v);
+  }
+  if (elSlMult) {
+    elSlMult.hidden = !isAtrSl;
+    numRow("exec-sl-mult", "Mult ATR", EXI.escudo, [1, 1.5, 2, 2.5], () => ex.slMult,
+      (v) => ex.slMult = v, 0.2, 10, "×",
+      () => `ATR(${ex.slPeriod}) ${ex.slTf}`,
+      { min: 0.5, max: 4, step: 0.1, fmtLim: (v) => `${fmt(v, 1)}×` });
   }
 
   pickerRow($("exec-rr"), "RR", EXI.balanca,
@@ -1793,7 +1828,7 @@ function renderExecPickers() {
     // que é o miolo do uso — e quem precisar de mais digita no campo.
     { min: 10, max: 100000, log: true, fmtLim: (v) => fmt(v, 0) });
 
-  $("exec-tf").hidden = ex.tpMode === "manual";      // no modo manual o TF não é usado
+  $("exec-tf").hidden = ex.tpMode === "manual" || ex.tpMode === "rr"; // sem orçamento o TF não é usado
   pickerRow($("exec-tf"), ex.tpMode === "open" ? "TF abertura" : "TF orç.", EXI.relogio, ["D1", "W1"],
     () => ex.tf, (v) => ex.tf = v);
 
@@ -1809,20 +1844,25 @@ function renderExecResumo() {
   const compra = ex.dir === "buy";
   const alvo = ex.tpMode === "manual"
     ? `${fmt(ex.tpPips, 0)} pips`
-    : (ex.tpMode === "open"
-      ? `abertura ${ex.tf}${ex.openOffset !== 0 ? ` (${ex.openOffset > 0 ? `+${ex.openOffset}` : ex.openOffset}p)` : ""}`
-      : `orç. ${ex.tf}${ex.tpPct !== 100 ? ` · ${fmt(ex.tpPct, 0)}%` : ""}`);
+    : (ex.tpMode === "rr"
+      ? `SL × ${ex.rr}`
+      : (ex.tpMode === "open"
+        ? `abertura ${ex.tf}${ex.openOffset !== 0 ? ` (${ex.openOffset > 0 ? `+${ex.openOffset}` : ex.openOffset}p)` : ""}`
+        : `orç. ${ex.tf}${ex.tpPct !== 100 ? ` · ${fmt(ex.tpPct, 0)}%` : ""}`));
   const lote = ex.sizeMode === "risk" ? `risco ${ex.risk}%` : `ganho ${fmt(ex.money, 0)}`;
   const pares = ex.pairs && ex.pairs.size
     ? (ex.pairs.size === 1 ? [...ex.pairs][0] : `${ex.pairs.size} pares`)
     : "todos os pares";
+  const slTxt = ex.slMode === "atr"
+    ? `SL ${fmt(ex.slMult, 1)}×ATR(${ex.slTf})`
+    : (ex.useSl ? "com SL" : "SEM SL");
   el.innerHTML = `
     <span class="xr-ccy" style="--cc:var(--c-${ex.ccy})"><i></i>${ex.ccy}</span>
     <span class="xr-dir ${compra ? "up" : "dn"}">${compra ? EXI.sobe : EXI.desce}${compra ? "Comprar" : "Vender"}</span>
     <span class="xr-i">${EXI.regua}${pares}</span>
     <span class="xr-i">${EXI.alvo}${alvo}</span>
     <span class="xr-i ${ex.useTp ? "" : "dn"}">${ex.useTp ? EXI.alvo : EXI.alvoOff}${ex.useTp ? "com TP" : "SEM TP"}</span>
-    <span class="xr-i ${ex.useSl ? "" : "dn"}">${ex.useSl ? EXI.escudo : EXI.escudoOff}${ex.useSl ? "com SL" : "SEM SL"}</span>
+    <span class="xr-i ${ex.useSl ? "" : "dn"}">${ex.useSl ? EXI.escudo : EXI.escudoOff}${slTxt}</span>
     <span class="xr-i">${EXI.balanca}RR ${ex.rr}:1</span>
     <span class="xr-i">${EXI.lote}${lote}</span>`;
 }
@@ -1849,6 +1889,7 @@ function renderKill() {
 /* rótulo do alvo: manual em pips, abertura do par, ou orçamento do TF */
 function alvoTxt(p, curto = true) {
   if (p.tp_mode === "manual") return `alvo${curto ? "" : " manual"} ${fmt(p.tp_pips_manual, 0)}p`;
+  if (p.tp_mode === "rr") return `SL × ${fmt(p.rr, 1)}`;
   if (p.tp_mode === "open" || p.tp_mode === "opening") {
     const off = p.open_offset == null ? 0 : Number(p.open_offset);
     return `abertura ${p.tf || "D1"}` + (off !== 0 ? ` (${off > 0 ? `+${off}` : off}p)` : "");
@@ -1945,17 +1986,20 @@ async function doPlan() {
   const pairsParam = ex.pairs && ex.pairs.size ? [...ex.pairs].join(",") : "";
   const res = await api("/api/exec/plan", {
     ccy: ex.ccy, dir: ex.dir, rr: ex.rr, risk_pct: ex.risk, tf: ex.tf,
-    sl: ex.useSl, tp: ex.useTp, use_tp: ex.useTp, tp_mode: ex.tpMode, tp_pips: ex.tpPips, tp_pct: ex.tpPct,
+    sl: ex.useSl, sl_mode: ex.slMode, sl_tf: ex.slTf, sl_period: ex.slPeriod, sl_mult: ex.slMult,
+    tp: ex.useTp, use_tp: ex.useTp, tp_mode: ex.tpMode, tp_pips: ex.tpPips, tp_pct: ex.tpPct,
     open_offset: ex.openOffset,
     size_mode: ex.sizeMode, target_money: ex.money, pairs: pairsParam,
   });
   if (!res.ok) { execMsg(`plano falhou: ${res.error || res.stage}`, true); return; }
-  // EA antigo ignora sl/tp_mode/tp_pct/size_mode/use_tp e devolve SL + orçamento inteiro
+  // EA antigo ignora sl/sl_mode/tp_mode/tp_pct/size_mode/use_tp e devolve SL + orçamento inteiro
   // dimensionado pelo risco%, sem avisar — daria uma cesta com outro tamanho
   const p = res.plan || {};
   const ignorou = (!ex.useSl && p.use_sl !== false) ||
+                  (ex.slMode === "atr" && p.sl_mode !== "atr") ||
                   (!ex.useTp && p.use_tp !== false) ||
                   (ex.tpMode === "manual" && p.tp_mode !== "manual") ||
+                  (ex.tpMode === "rr" && p.tp_mode !== "rr") ||
                   (ex.tpMode === "open" && p.tp_mode !== "open") ||
                   (ex.tpMode === "atr" && ex.tpPct !== 100 && Number(p.tp_pct) !== ex.tpPct) ||
                   (ex.sizeMode === "money" && p.size_mode !== "money");
@@ -1982,7 +2026,8 @@ async function confirmExecute() {
     `\nrisco${noSl ? " de referência" : " total"} ${fmt(p.risk_total, 2)} (${fmt(p.risk_pct, 2)}% da conta)` +
     `\nRR ${fmt(p.rr, 1)}:1 · ${alvo}` +
     (noTp ? "\n\n*** SEM TAKE PROFIT (saída na mão) ***" : "\nalvo no take profit") +
-    (noSl ? "\n\n*** SEM STOP LOSS (perda destravada) ***" : "\nstop loss em alvo/RR");
+    (noSl ? "\n\n*** SEM STOP LOSS (perda destravada) ***" :
+      (p.sl_mode === "atr" ? `\nstop loss por ATR rolante (${fmt(p.sl_mult, 1)}×ATR ${p.sl_tf})` : "\nstop loss em alvo/RR"));
   if (!window.confirm(txt)) { execMsg("execução cancelada."); return; }
   if (noSl && !window.confirm(
     `Confirma ${p.legs.length} ${p.legs.length === 1 ? "ordem" : "ordens"} SEM STOP LOSS?\n\n` +

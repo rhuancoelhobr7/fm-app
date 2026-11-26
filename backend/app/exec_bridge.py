@@ -193,7 +193,9 @@ def plan(account_id: str, ccy: str, direction: str, rr: float, risk_pct: float, 
          use_sl: bool = True, tp_mode: str = "atr", tp_pips: float = 0.0,
          tp_pct: float = 100.0, open_offset: float = 0.0, size_mode: str = "risk",
          target_money: float = 0.0, use_tp: bool = True,
-         pairs: list[str] | str | None = None) -> dict[str, Any]:
+         pairs: list[str] | str | None = None,
+         sl_mode: str | None = None, sl_tf: str = "H1",
+         sl_period: int = 14, sl_mult: float = 1.5) -> dict[str, Any]:
     """Monta a cesta (dry-run).
 
     `tp_mode="atr"` = alvo é o saldo do orçamento ATR no `tf`, ou `tp_pct`%
@@ -220,12 +222,34 @@ def plan(account_id: str, ccy: str, direction: str, rr: float, risk_pct: float, 
         return err
     if ccy not in CCYS or direction not in ("buy", "sell"):
         return {"ok": False, "stage": "plan", "error": "ccy/dir inválidos"}
+    sl_mode = (sl_mode or ("rr" if use_sl else "off")).lower()
+    if sl_mode not in ("rr", "atr", "off"):
+        return {"ok": False, "stage": "plan", "error": "modo de SL deve ser rr, atr ou off"}
+    if sl_mode == "off":
+        use_sl = False
+    elif sl_mode == "atr":
+        use_sl = True
+        sl_tf = (sl_tf or "H1").upper()
+        if sl_tf not in ("M5", "M15", "M30", "H1", "H4", "D1"):
+            return {"ok": False, "stage": "plan", "error": "sl_tf inválido"}
+        try:
+            sl_period = int(sl_period)
+            sl_mult = float(sl_mult)
+        except (TypeError, ValueError):
+            return {"ok": False, "stage": "plan", "error": "parâmetros de SL ATR inválidos"}
+        if not 2 <= sl_period <= 100 or not 0.2 <= sl_mult <= 10.0:
+            return {"ok": False, "stage": "plan", "error": "sl_period (2..100) ou sl_mult (0.2..10) fora do intervalo"}
+
     tp_mode = (tp_mode or "atr").lower()
     if tp_mode == "opening":
         tp_mode = "open"
-    if tp_mode not in ("atr", "manual", "open"):
-        return {"ok": False, "stage": "plan", "error": "alvo deve ser atr, open ou manual"}
-    if tp_mode == "manual":
+    if tp_mode not in ("atr", "manual", "open", "rr"):
+        return {"ok": False, "stage": "plan", "error": "alvo deve ser atr, open, manual ou rr"}
+    if tp_mode == "rr":
+        if sl_mode != "atr":
+            return {"ok": False, "stage": "plan", "error": "alvo SL × RR requer SL por ATR rolante"}
+        tf = "D1"                       # sem orçamento, o TF não é usado
+    elif tp_mode == "manual":
         try:
             tp_pips = float(tp_pips)
         except (TypeError, ValueError):
@@ -264,8 +288,13 @@ def plan(account_id: str, ccy: str, direction: str, rr: float, risk_pct: float, 
     risk_pct = min(float(risk_pct), settings.max_risk_pct)
     fields = {"action": "plan", "ccy": ccy, "dir": direction,
               "rr": f"{float(rr):.2f}", "risk_pct": f"{risk_pct:.2f}", "tf": tf,
-              "sl": "1" if use_sl else "0", "tp": "1" if use_tp else "0",
+              "sl": "1" if use_sl else "0", "sl_mode": sl_mode,
+              "tp": "1" if use_tp else "0",
               "tp_mode": tp_mode, "size_mode": size_mode}
+    if sl_mode == "atr":
+        fields["sl_tf"] = sl_tf
+        fields["sl_period"] = str(sl_period)
+        fields["sl_mult"] = f"{sl_mult:.2f}"
     if size_mode == "money":
         # o teto de risco vira teto do alvo (alvo/RR <= max_risk_pct) — quem tem
         # a equity é o EA, então o clamp mora lá; aqui só vai o número pedido

@@ -10,6 +10,7 @@
 //|   - Saldo% : orçamento - andou (>=0) = quanto ainda sobra        |
 //|   - Net%   : deslocamento líquido (direção até agora)            |
 //|   - Pips   : Saldo% convertido em pips = TETO REALISTA do alvo    |
+//|   - SL(p)  : Stop Loss sugerido via ATR rolante (vol. local)     |
 //|   - Status : OK / APERTA / ESGOT / AGUARD                        |
 //|                                                                  |
 //|  Material de estudo. Não é recomendação de investimento.         |
@@ -65,6 +66,11 @@ input string          InpWindows         = "5,10,20,60";    // Janelas p/ CALC_M
 input double          InpWarnPct         = 70.0;            // Amarelo (APERTA) a partir deste % consumido
 input double          InpDangerPct       = 95.0;            // Vermelho (ESGOT) a partir deste % consumido
 
+//--- Stop Loss por ATR Rolante (Volatilidade Local)
+input ENUM_TIMEFRAMES InpSlTF            = PERIOD_H1;       // Timeframe do ATR rolante para Stop Loss
+input int             InpSlPeriod        = 14;              // Período do ATR rolante (candles)
+input double          InpSlMult          = 1.5;             // Multiplicador do ATR para o Stop Loss (ex: 1.5x)
+
 //--- Layout
 input int             InpX               = 20;              // Posição X (pixels)
 input int             InpY               = 28;              // Posição Y (pixels)
@@ -85,6 +91,8 @@ struct RowCache
    double          saldo;
    double          net;
    double          pips;
+   double          sl_pips;
+   double          sl_pct;
    double          uso;
    string          status;
    ENUM_SESS_STATE state;
@@ -725,6 +733,70 @@ bool ComputeBudget(const string sym, double &orcPct, double &andouPct,
 }
 
 //+------------------------------------------------------------------+
+//| Stop Loss por ATR Rolante (Volatilidade Local, sem trava)        |
+//+------------------------------------------------------------------+
+bool ComputeRollingAtrSL(const string sym, double &slPips, double &slPct)
+{
+   slPips = 0.0;
+   slPct  = 0.0;
+
+   int period = MathMax(2, InpSlPeriod);
+   double mult = (InpSlMult > 0.0) ? InpSlMult : 1.0;
+   int needBars = period * 3 + 10;
+
+   MqlRates r[];
+   ArraySetAsSeries(r, false);
+   int got = CopyRates(sym, InpSlTF, 0, needBars, r);
+   // usa apenas candles fechados (0 .. got-2) para o SL não oscilar no tick inicial
+   if(got < 3) return false;
+
+   int closedEnd = got - 2;
+   int trCount = closedEnd; // índices 1 .. closedEnd
+   if(trCount < 1) return false;
+
+   double tr[];
+   ArrayResize(tr, trCount);
+   for(int i = 1; i <= closedEnd; i++)
+   {
+      double prevC = r[i - 1].close;
+      double hl    = r[i].high - r[i].low;
+      double hc    = MathAbs(r[i].high - prevC);
+      double lc    = MathAbs(r[i].low  - prevC);
+      tr[i - 1]    = MathMax(hl, MathMax(hc, lc));
+   }
+
+   double atr = 0.0;
+   if(trCount >= period)
+   {
+      double sum = 0.0;
+      for(int i = 0; i < period; i++) sum += tr[i];
+      atr = sum / (double)period;
+
+      // Suavização de Wilder nos candles subsequentes
+      for(int i = period; i < trCount; i++)
+         atr = (atr * (double)(period - 1) + tr[i]) / (double)period;
+   }
+   else
+   {
+      double sum = 0.0;
+      for(int i = 0; i < trCount; i++) sum += tr[i];
+      atr = sum / (double)trCount;
+   }
+
+   if(atr <= 0.0) return false;
+
+   double price = r[got - 1].close;
+   if(price <= 0.0) price = SymbolInfoDouble(sym, SYMBOL_BID);
+   if(price <= 0.0) return false;
+
+   double pip = GetPipSize(sym);
+   double slPrice = atr * mult;
+   slPips = slPrice / pip;
+   slPct  = slPrice / price * 100.0;
+   return true;
+}
+
+//+------------------------------------------------------------------+
 //| Desenho                                                          |
 //+------------------------------------------------------------------+
 void RectLabel(string name, int x, int y, int w, int h, color bg)
@@ -801,8 +873,8 @@ void Build()
    // cabeçalho
    RectLabel("hdr_bg", x, y, w, h, InpHeaderBg);
    TextLabel("hdr", x + 4, y + 2,
-             StringFormat("%-8s %7s %7s %7s %6s %7s  %-6s",
-                          "Par", "Orcam%", "Andou%", "Saldo%", "Net%", "Pips", "Status"),
+             StringFormat("%-8s %7s %7s %7s %6s %7s %6s  %-6s",
+                          "Par", "Orcam%", "Andou%", "Saldo%", "Net%", "Pips", "SL(p)", "Status"),
              InpTextColor);
    y += h;
 
@@ -815,25 +887,30 @@ void Build()
       gRows[i].sym = sym;
 
       double orc = 0.0, andou = 0.0, saldo = 0.0, pips = 0.0, uso = 0.0, net = 0.0;
+      double slPips = 0.0, slPct = 0.0;
       ENUM_SESS_STATE state = SESS_LIVE;
       bool ok = ComputeBudget(sym, orc, andou, saldo, pips, uso, net, state);
+      bool slOk = ComputeRollingAtrSL(sym, slPips, slPct);
 
-      gRows[i].ok     = ok;
-      gRows[i].orc    = orc;
-      gRows[i].andou  = andou;
-      gRows[i].saldo  = saldo;
-      gRows[i].pips   = pips;
-      gRows[i].uso    = uso;
-      gRows[i].net    = net;
-      gRows[i].state  = state;
+      gRows[i].ok      = ok;
+      gRows[i].orc     = orc;
+      gRows[i].andou   = andou;
+      gRows[i].saldo   = saldo;
+      gRows[i].pips    = pips;
+      gRows[i].sl_pips = slOk ? slPips : 0.0;
+      gRows[i].sl_pct  = slOk ? slPct  : 0.0;
+      gRows[i].uso     = uso;
+      gRows[i].net     = net;
+      gRows[i].state   = state;
 
       if(!ok)
       {
          gRows[i].status = "s/dados";
          RectLabel("row" + IntegerToString(i), x, y, w, h, (color)C'40,40,40');
          TextLabel("txt" + IntegerToString(i), x + 4, y + 2,
-                   StringFormat("%-8s %7s %7s %7s %6s %7s  %-6s",
-                                sym, "-", "-", "-", "-", "-", "s/dados"),
+                   StringFormat("%-8s %7s %7s %7s %6s %7s %6s  %-6s",
+                                sym, "-", "-", "-", "-", "-",
+                                slOk ? StringFormat("%.0f", slPips) : "-", "s/dados"),
                    InpTextColor);
          y += h;
          continue;
@@ -866,8 +943,9 @@ void Build()
 
       RectLabel("row" + IntegerToString(i), x, y, w, h, bg);
       TextLabel("txt" + IntegerToString(i), x + 4, y + 2,
-                StringFormat("%-8s %7.2f %7.2f %7.2f %+6.2f %7.0f  %-6s",
-                             sym, orc, andou, saldo, net, pips, status),
+                StringFormat("%-8s %7.2f %7.2f %7.2f %+6.2f %7.0f %6s  %-6s",
+                             sym, orc, andou, saldo, net, pips,
+                             slOk ? StringFormat("%.0f", slPips) : "-", status),
                 InpTextColor);
       y += h;
    }
@@ -894,6 +972,8 @@ void SE_ExportATR()
               ",\"saldo\":" + SE_Num(gRows[i].ok ? gRows[i].saldo : 0.0, 3) +
               ",\"net\":"   + SE_Num(gRows[i].ok ? gRows[i].net   : 0.0, 3) +
               ",\"pips\":"  + SE_Num(gRows[i].ok ? gRows[i].pips  : 0.0, 0) +
+              ",\"sl_pips\":" + SE_Num(gRows[i].sl_pips, 1) +
+              ",\"sl_pct\":"  + SE_Num(gRows[i].sl_pct,  3) +
               ",\"uso\":"   + SE_Num(gRows[i].ok ? gRows[i].uso   : 0.0, 1) +
               ",\"status\":\"" + gRows[i].status + "\"}";
    }
@@ -920,6 +1000,9 @@ void SE_ExportATR()
                                              (ArraySize(gWins) > 0 ? InpWindows : IntegerToString(InpSingleWin))) + "\"" +
               ",\"warn_pct\":" + SE_Num(InpWarnPct, 1) +
               ",\"danger_pct\":" + SE_Num(InpDangerPct, 1) +
+              ",\"sl_tf\":\"" + SE_TfName(InpSlTF) + "\"" +
+              ",\"sl_period\":" + IntegerToString(InpSlPeriod) +
+              ",\"sl_mult\":" + SE_Num(InpSlMult, 2) +
               ",\"session\":\"" + SE_JsonEsc(sessStr) + "\"" +
               ",\"session_state\":\"" + sessStateJson + "\"" +
               ",\"user_utc\":" + IntegerToString(InpUserUtcOffset) +

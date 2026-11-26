@@ -108,6 +108,7 @@ Para cada par, `Build()` exibe uma linha com as colunas abaixo:
 | **Saldo%** | `saldo` | Orçamento restante: `max(0.0, orc - andou)`. |
 | **Net%** | `net` | Deslocamento líquido direcional: `(close - open) / open * 100` (com sinal `+/-`). |
 | **Pips** | `pips` | `Saldo%` convertido em pips no preço atual: `(saldo / 100 * price) / pip`, onde `pip = point * 10` para ativos de 3 ou 5 dígitos (`GetPipSize`). |
+| **SL(p)** | `sl_pips` | Stop Loss sugerido em pips via ATR rolante (`ComputeRollingAtrSL`), independente da sessão: `(ATR_Wilder(InpSlTF, InpSlPeriod) * InpSlMult) / pip`. |
 | **Status** | `status` | Classificação baseada no estado da sessão e em `uso = (andou / orc) * 100`. |
 
 ### Cores e Status das Linhas
@@ -138,8 +139,8 @@ Ao final de cada execução de `Build()`, o indicador lê o cache `gRows[]` (sem
 
 Estrutura do JSON gerado:
 - Cabeçalho padrão de [`StateExport.mqh`](../../Include/StateExport.mqh) (`SE_Head()`): `ts` (último tick), `ts_local`, `ts_gmt`, `ts_srv` (`TimeTradeServer()`).
-- Metadados: `tf`, `windows` (ex.: `"P75(40)"` ou `"5,10,20,60"`), `warn_pct`, `danger_pct`, `session` (`"HH:MM-HH:MM"` ou `""`), `session_state` (`"PRE"`, `"LIVE"`, `"DONE"` ou `""`), `user_utc`, `broker_utc`.
-- Array `rows`: objetos contendo `sym`, `ok`, `orc`, `andou`, `saldo`, `net`, `pips`, `uso` e `status`.
+- Metadados: `tf`, `windows` (ex.: `"P75(40)"` ou `"5,10,20,60"`), `warn_pct`, `danger_pct`, `sl_tf`, `sl_period`, `sl_mult`, `session` (`"HH:MM-HH:MM"` ou `""`), `session_state` (`"PRE"`, `"LIVE"`, `"DONE"` ou `""`), `user_utc`, `broker_utc`.
+- Array `rows`: objetos contendo `sym`, `ok`, `orc`, `andou`, `saldo`, `net`, `pips`, `sl_pips`, `sl_pct`, `uso` e `status`.
 
 ---
 
@@ -172,6 +173,13 @@ Estrutura do JSON gerado:
 | `InpWindows` | `"5,10,20,60"` | Janelas separadas por vírgula para `CALC_MULTI_MEAN`. |
 | `InpWarnPct` | `70.0` | Percentual de uso para status `APERTA` (amarelo). |
 | `InpDangerPct` | `95.0` | Percentual de uso para status `ESGOT` (vermelho). |
+
+### Stop Loss por ATR Rolante (Volatilidade Local)
+| Parâmetro | Padrão | Descrição |
+| :--- | :--- | :--- |
+| `InpSlTF` | `PERIOD_H1` | Timeframe usado para o cálculo do ATR rolante (candles fechados). |
+| `InpSlPeriod` | `14` | Período do ATR de Wilder. |
+| `InpSlMult` | `1.5` | Multiplicador aplicado ao ATR para sugerir o Stop Loss em pips (`SL(p)`). |
 
 ### Layout
 | Parâmetro | Padrão | Descrição |
