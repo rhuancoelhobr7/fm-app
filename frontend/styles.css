@@ -1485,5 +1485,121 @@ body.fs-active .shell { visibility: hidden !important; }
 .rp-ccy-pill.dn { color: var(--dn); border-color: color-mix(in srgb, var(--dn) 35%, var(--line)); }
 .rp-ccy-pill.more { color: var(--mut); }
 
+/* ==================== EXPORT DAS LINHAS (CSS → PNG) ==================== */
+/* Painel inline logo abaixo da toolbar do gráfico. Escolhe período, moedas e
+   TFs; o backend grava uma pasta com um PNG por moeda (+ "todas") por TF. */
+.xp-btn.on {
+  color: var(--accent);
+  border-color: var(--brand-brd);
+  background: var(--brand-bg);
+}
+
+.css-export {
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r2);
+  background: var(--glass-card);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.xp-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px;
+}
+.xp-head .tlabel { margin: 0; }
+.xp-tip { margin-left: auto; font-size: 10px; color: var(--mut); }
+
+.xp-row {
+  display: flex; align-items: center; flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.xp-row .tlabel { min-width: 44px; }
+
+.xp-field {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-family: var(--mono); font-size: 10.5px;
+  text-transform: uppercase; letter-spacing: .04em; color: var(--mut);
+}
+.xp-field input[type="date"] {
+  font-family: var(--mono); font-size: 12px;
+  padding: 4px 8px;
+  color: var(--text);
+  background: var(--tile);
+  border: 1px solid var(--line-2);
+  border-radius: var(--r1);
+  color-scheme: inherit;
+}
+.xp-field input[type="date"]:focus {
+  outline: none;
+  border-color: var(--brand-brd);
+  box-shadow: 0 0 0 2px var(--brand-bg);
+}
+
+.xp-quick { display: inline-flex; gap: 4px; }
+
+.xp-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.xp-chip {
+  font-family: var(--mono); font-size: 10.5px; font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line-2);
+  background: var(--tile);
+  color: var(--mut);
+  cursor: pointer;
+  transition: color var(--t1) var(--e), border-color var(--t1) var(--e),
+              background var(--t1) var(--e);
+}
+.xp-chip:hover { color: var(--text); border-color: var(--line-2); }
+.xp-chip.on {
+  color: var(--on-accent);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.xp-chip.off {
+  opacity: .38;
+  cursor: not-allowed;
+  text-decoration: line-through;
+}
+
+.xp-foot {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; flex-wrap: wrap;
+}
+.xp-hint { font-family: var(--mono); font-size: 10.5px; color: var(--mut); }
+.xp-hint.warn { color: var(--warn); }
+.xp-go {
+  color: var(--on-accent);
+  background: var(--accent);
+  border-color: var(--accent);
+  font-weight: 700;
+}
+.xp-go:disabled { opacity: .55; cursor: progress; }
+
+.xp-out:empty { display: none; }
+.xp-out {
+  font-family: var(--mono); font-size: 11px; color: var(--dim);
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.xp-out.err { color: var(--dn); }
+.xp-out .warn, .xp-list .warn { color: var(--warn); }
+.xp-ok { color: var(--text); margin-bottom: 4px; }
+.xp-ok code { color: var(--accent); font-size: 10.5px; word-break: break-all; }
+.xp-links { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; flex-wrap: wrap; }
+.xp-links a { color: var(--cyan); text-decoration: none; }
+.xp-links a:hover { text-decoration: underline; }
+.xp-list { margin: 0; padding-left: 16px; color: var(--mut); }
+.xp-list li { line-height: 1.6; }
+.xp-list b { color: var(--text); }
+
+@media (max-width: 640px) {
+  .xp-field input[type="date"] { font-size: 16px; }  /* iOS não dá zoom */
+  .xp-row .tlabel { min-width: 100%; }
+}
+
+
 
 

@@ -970,6 +970,197 @@ function updateThemeUIs() {
 }
 window.updateThemeUIs = updateThemeUIs;
 
+/* ---------- export: linhas do CSS em PNG (pasta no servidor) ---------- */
+/* A janela é pedida na MESMA base de tempo que o app mostra (dSrv/dReal):
+   o "13/10 00:00" do input vira o ts que o gráfico carimba como 00:00. Por
+   isso o srvShift entra aqui, dos dois lados — o backend só formata. */
+const xpIsoOf = (ts) => {
+  const d = dSrv(ts);
+  return `${d.getUTCFullYear()}-${p2(d.getUTCMonth() + 1)}-${p2(d.getUTCDate())}`;
+};
+const xpTsOf = (iso, end) => {
+  const [y, m, d] = iso.split("-").map(Number);
+  return Math.round(Date.UTC(y, m - 1, d) / 1000) + (end ? 86399 : 0) + srvShift;
+};
+const xpToday = () => {
+  const d = dReal(Date.now() / 1000);   // mesma base dos rótulos do app
+  return `${d.getUTCFullYear()}-${p2(d.getUTCMonth() + 1)}-${p2(d.getUTCDate())}`;
+};
+const xpAddDays = (iso, n) => {
+  const [y, m, d] = iso.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d) + n * 86400000);
+  return `${dt.getUTCFullYear()}-${p2(dt.getUTCMonth() + 1)}-${p2(dt.getUTCDate())}`;
+};
+
+function xpCss() {
+  const src = last && last.state && last.state.sources && last.state.sources.css;
+  return (src && src.data) || null;
+}
+
+/* cobertura real de um TF: ignora as barras com t=0 (W1/MN saem assim) */
+function xpCover(block) {
+  const t = (block && block.hist && block.hist.t) || [];
+  let a = null, b = null, n = 0;
+  for (const v of t) if (v > 0) { if (a === null) a = v; b = v; n++; }
+  return n >= 2 ? { from: a, to: b, n } : null;
+}
+
+const xpChip = (v, on, title, off) =>
+  `<button type='button' class='xp-chip${on ? ' on' : ''}${off ? ' off' : ''}' data-v='${v}' title='${title || ''}'>${v}</button>`;
+
+function xpOut(html, tone) {
+  const el = $("xp-out");
+  if (!el) return;
+  el.className = "xp-out" + (tone ? " " + tone : "");
+  el.innerHTML = html;
+}
+
+function xpSelected(boxId) {
+  return [...document.querySelectorAll("#" + boxId + " .xp-chip.on")].map((b) => b.dataset.v);
+}
+
+/* marca/desmarca um grupo inteiro (os TF sem série ficam de fora) */
+function xpSetAll(boxId, on) {
+  document.querySelectorAll("#" + boxId + " .xp-chip").forEach((b) => {
+    if (b.classList.contains("off")) return;
+    b.classList.toggle("on", on);
+  });
+  xpHint();
+}
+
+/* O resumo LISTA o que está marcado. Antes era só "6 TF(s)" e o chip ligado
+   por padrão lia como "escolhido" — dava para gerar 7 TFs achando que tinha
+   pedido 1. */
+function xpHint() {
+  const ccys = xpSelected("xp-ccys");
+  const tfs = xpSelected("xp-tfs");
+  const data = xpCss();
+  const from = $("xp-from").value, to = $("xp-to").value;
+  const t0 = from ? xpTsOf(from, false) : 0, t1 = to ? xpTsOf(to, true) : 0;
+  let empty = 0;
+  const thin = [];   // TF marcado que quase não tem barra na janela (MN em 7d = 1)
+  if (data && t1 > t0) {
+    for (const b of data.tfs) {
+      if (!tfs.includes(b.tf)) continue;
+      const cov = xpCover(b);
+      if (!cov || cov.to < t0 || cov.from > t1) { empty++; continue; }
+      const hist = (b.hist && b.hist.t) || [];
+      let k = 0;
+      for (const v of hist) if (v > 0 && v >= t0 && v <= t1) k++;
+      if (k > 0 && k < 3) thin.push(`${b.tf} ${k === 1 ? "1 barra" : k + " barras"}`);
+    }
+  }
+  const parts = [
+    tfs.length ? "TFs: " + tfs.join(", ") : "nenhum TF marcado",
+    ccys.length === CCY_ORDER.length ? "todas as moedas"
+      : ccys.length ? "moedas: " + ccys.join(", ") : "nenhuma moeda",
+  ];
+  if (empty) parts.push(`${empty} sem barras nessa janela`);
+  if (thin.length) parts.push(`janela curta p/ ${thin.join(", ")}`);
+  const el = $("xp-hint");
+  el.textContent = parts.join(" · ");
+  el.classList.toggle("warn", !tfs.length || !ccys.length);
+}
+
+function xpRangeDays(n) {
+  const today = xpToday();
+  $("xp-to").value = today;
+  $("xp-from").value = xpAddDays(today, -n);
+  xpHint();
+}
+
+function xpRangeAll() {
+  const data = xpCss();
+  if (!data) return;
+  const tfs = xpSelected("xp-tfs");
+  let a = null, b = null;
+  for (const blk of data.tfs) {
+    if (!tfs.includes(blk.tf)) continue;
+    const cov = xpCover(blk);
+    if (!cov) continue;
+    a = a === null ? cov.from : Math.min(a, cov.from);
+    b = b === null ? cov.to : Math.max(b, cov.to);
+  }
+  if (a === null) return;
+  $("xp-from").value = xpIsoOf(a);
+  $("xp-to").value = xpIsoOf(b);
+  xpHint();
+}
+
+function openCssExport() {
+  const panel = $("css-export-panel");
+  panel.hidden = false;
+  $("css-export").classList.add("on");
+  const data = xpCss();
+  if (!data || !data.tfs || !data.tfs.length) {
+    $("xp-ccys").innerHTML = "";
+    $("xp-tfs").innerHTML = "";
+    $("xp-hint").textContent = "";
+    xpOut("Aguardando css_state.json — sem dados para exportar.", "err");
+    return;
+  }
+  $("xp-ccys").innerHTML = CCY_ORDER.map((c) => xpChip(c, true)).join("");
+  $("xp-tfs").innerHTML = data.tfs.map((b) => {
+    const cov = xpCover(b);
+    return xpChip(b.tf, !!cov, cov
+      ? `${cov.n} barras · ${xpIsoOf(cov.from)} → ${xpIsoOf(cov.to)}`
+      : "sem barras válidas (histórico ainda baixando?)", !cov);
+  }).join("");
+  if (!$("xp-from").value || !$("xp-to").value) xpRangeDays(7);
+  xpOut("");
+  xpHint();
+}
+
+function closeCssExport() {
+  $("css-export-panel").hidden = true;
+  $("css-export").classList.remove("on");
+}
+
+function toggleCssExport() {
+  if ($("css-export-panel").hidden) openCssExport(); else closeCssExport();
+}
+
+async function runCssExport() {
+  const ccys = xpSelected("xp-ccys");
+  const tfs = xpSelected("xp-tfs");
+  const from = $("xp-from").value, to = $("xp-to").value;
+  if (!ccys.length) return xpOut("Escolha pelo menos uma moeda.", "err");
+  if (!tfs.length) return xpOut("Escolha pelo menos um timeframe.", "err");
+  if (!from || !to) return xpOut("Preencha as duas datas.", "err");
+  const t0 = xpTsOf(from, false), t1 = xpTsOf(to, true);
+  if (t1 <= t0) return xpOut("O fim precisa ser depois do início.", "err");
+
+  const btn = $("xp-go");
+  btn.disabled = true;
+  xpOut(`Gerando ${ccys.length} moeda(s) × ${tfs.length} TF(s)…`);
+  try {
+    const r = await api("/api/export/css", { from: t0, to: t1, ccys, tfs, shift: srvShift });
+    if (!r || r.detail) {
+      xpOut(`Falhou: ${(r && r.detail) || "resposta vazia"}`, "err");
+      return;
+    }
+    const rows = (r.tfs || []).map((t) =>
+      `<li><b>${t.tf}</b> ${t.bars} barras · ${xpIsoOf(t.from)} → ${xpIsoOf(t.to)}${t.clipped ? " <em class='warn'>recortado</em>" : ""}</li>`).join("");
+    const skip = (r.skipped || []).length
+      ? `<li class='warn'>não gerados: ${r.skipped.map((s) => s.tf).join(", ")}</li>`
+      : "";
+    xpOut(`<div class='xp-ok'><b>${r.files} PNGs</b> em <code>${r.folder}</code></div>` +
+      `<div class='xp-links'><a href='${location.origin}${r.url}' target='_blank' rel='noopener'>abrir galeria</a>` +
+      `<button class='mini' id='xp-copy' title='copiar o caminho da pasta'>copiar caminho</button></div>` +
+      `<ul class='xp-list'>${rows}${skip}</ul>`);
+    const cp = $("xp-copy");
+    if (cp) cp.onclick = () => {
+      navigator.clipboard?.writeText(r.path).then(
+        () => { cp.textContent = "copiado"; },
+        () => { cp.textContent = r.path; });
+    };
+  } catch (e) {
+    xpOut("Falhou: " + e, "err");
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 function initCssControls() {
   $("css-zoom-out").onclick = zoomOut;
   $("css-zoom-in").onclick = zoomIn;
@@ -977,6 +1168,27 @@ function initCssControls() {
   $("css-shift-inc").onclick = () => setCssShift(cssShiftPx + 40);
   $("css-fs").onclick = openCssFs;
   $("css-cursor").onclick = toggleCursor;
+  // export das linhas em PNG (pasta no servidor)
+  $("css-export").onclick = toggleCssExport;
+  $("xp-close").onclick = closeCssExport;
+  $("xp-go").onclick = runCssExport;
+  $("xp-all").onclick = xpRangeAll;
+  $("xp-d7").onclick = () => xpRangeDays(7);
+  $("xp-d30").onclick = () => xpRangeDays(30);
+  $("xp-from").onchange = xpHint;
+  $("xp-to").onchange = xpHint;
+  const xpToggle = (e) => {
+    const b = e.target.closest(".xp-chip");
+    if (!b || b.classList.contains("off")) return;
+    b.classList.toggle("on");
+    xpHint();
+  };
+  $("xp-ccys").onclick = xpToggle;
+  $("xp-tfs").onclick = xpToggle;
+  $("xp-ccys-all").onclick = () => xpSetAll("xp-ccys", true);
+  $("xp-ccys-none").onclick = () => xpSetAll("xp-ccys", false);
+  $("xp-tfs-all").onclick = () => xpSetAll("xp-tfs", true);
+  $("xp-tfs-none").onclick = () => xpSetAll("xp-tfs", false);
   $("fs-cursor").onclick = toggleCursor;
   // botões de zoom Y (Auto, ±1.0, ±2.0, ±3.0)
   document.querySelectorAll(".yzoom-btn").forEach((b) => {

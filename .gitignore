@@ -7,5 +7,7 @@ venv/
 .DS_Store
 .claude/settings.local.json
 backend/data/
+# PNGs gerados pelo export das linhas do CSS (artefato, não código)
+backend/exports/
 dist/
 backend/accounts.json

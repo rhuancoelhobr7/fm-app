@@ -496,6 +496,54 @@ async def api_diag(request: Request):
     }
 
 
+# ---- export: linhas do CSS em PNG (pasta em backend/exports/) ----
+
+@app.post("/api/export/css")
+async def api_export_css(request: Request):
+    """Gera os PNGs das linhas do CSS e devolve o manifesto da pasta.
+
+    Síncrono de propósito: são poucas imagens (um TF x uma moeda) e o app
+    mostra o resultado na hora. A importação do Pillow é preguiçosa para não
+    pesar o start do backend por causa de uma tela.
+    """
+    _check_token(_token_from(request))
+    acc = _acc_from(request)
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="corpo JSON inválido")
+
+    def _ts(name: str) -> float:
+        v = body.get(name)
+        if not isinstance(v, (int, float)) or v <= 0:
+            raise HTTPException(status_code=400, detail=f"{name} inválido")
+        return float(v)
+
+    t_from, t_to = _ts("from"), _ts("to")
+    if t_to <= t_from:
+        raise HTTPException(status_code=400, detail="o fim precisa ser depois do início")
+
+    try:
+        from .css_export import export_css, ExportError
+    except ImportError:
+        raise HTTPException(status_code=503,
+                            detail="Pillow não instalado no backend (pip install pillow)")
+
+    try:
+        # Pillow é CPU puro: fora do event loop, senão o WS congela enquanto
+        # as imagens são desenhadas (são ~70 PNGs, alguns segundos).
+        from starlette.concurrency import run_in_threadpool
+        return await run_in_threadpool(
+            export_css, acc.data if acc else None, t_from, t_to,
+            ccys=body.get("ccys") or None,
+            tfs=body.get("tfs") or None,
+            shift=int(body.get("shift") or 0),
+            account=acc.id if acc else "",
+        )
+    except ExportError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
 # ---- fase 3: execução (dry-run, kill switch, exposição, confirmação) ----
 
 @app.get("/api/exec/status")
@@ -662,5 +710,13 @@ async def _index_html():
         },
     )
 
+
+# PNGs do export do CSS. Estático e sem token: imagem não carrega header de
+# auth e a pasta fica no mesmo perímetro do app (Tailscale). O caminho carrega
+# o período no nome, então dá para abrir no celular e guardar.
+from .css_export import EXPORTS_DIR as _EXPORTS_DIR
+
+_EXPORTS_DIR.mkdir(parents=True, exist_ok=True)
+app.mount("/exports", StaticFiles(directory=str(_EXPORTS_DIR)), name="exports")
 
 app.mount("/", StaticFiles(directory=str(FRONTEND_DIR), html=True), name="frontend")

@@ -18,11 +18,11 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap">
-<link rel="manifest" href="manifest.webmanifest?v=89">
-<link rel="shortcut icon" href="favicon.ico?v=89">
-<link rel="icon" type="image/png" sizes="64x64" href="favicon.png?v=89">
-<link rel="apple-touch-icon" href="icon-192.png?v=89">
-<link rel="stylesheet" href="styles.css?v=89">
+<link rel="manifest" href="manifest.webmanifest?v=92">
+<link rel="shortcut icon" href="favicon.ico?v=92">
+<link rel="icon" type="image/png" sizes="64x64" href="favicon.png?v=92">
+<link rel="apple-touch-icon" href="icon-192.png?v=92">
+<link rel="stylesheet" href="styles.css?v=92">
 </head>
 <body>
 
@@ -32,7 +32,7 @@
     <div class="side-top">
       <div class="brand-wrap" title="FM App — Tactical Operations">
         <div class="brand-mark" aria-hidden="true">
-          <img src="icon-192.png?v=89" alt="FM App">
+          <img src="icon-192.png?v=92" alt="FM App">
         </div>
         <div class="brand-txt">FM<span>APP</span></div>
       </div>
@@ -348,6 +348,7 @@
                   </div>
                 </div>
                 <button class="mini fs" id="css-fs" title="tela cheia">⛶ tela cheia</button>
+                <button class="mini xp-btn" id="css-export" title="exportar as linhas em PNG, numa pasta">⤓ exportar</button>
               </div>
 
               <div class="css-replay" id="css-replay">
@@ -358,6 +359,44 @@
                 <button class="mini" id="rp-f" title="avançar 1 barra">›</button>
                 <button class="mini" id="rp-ff" title="avançar rápido">»</button>
                 <span class="rp-at" id="rp-at"></span>
+              </div>
+
+              <div class="css-export" id="css-export-panel" hidden>
+                <div class="xp-head">
+                  <span class="tlabel">exportar linhas em PNG</span>
+                  <span class="xp-tip">toque nos chips para marcar/desmarcar</span>
+                  <button class="mini" id="xp-close" title="fechar">✕</button>
+                </div>
+                <div class="xp-row">
+                  <label class="xp-field">De <input type="date" id="xp-from"></label>
+                  <label class="xp-field">Até <input type="date" id="xp-to"></label>
+                  <div class="xp-quick">
+                    <button class="mini" id="xp-d7" title="últimos 7 dias">7d</button>
+                    <button class="mini" id="xp-d30" title="últimos 30 dias">30d</button>
+                    <button class="mini" id="xp-all" title="tudo que a série tiver nos TFs marcados">tudo</button>
+                  </div>
+                </div>
+                <div class="xp-row">
+                  <span class="tlabel">moedas</span>
+                  <div class="xp-chips" id="xp-ccys"></div>
+                  <div class="xp-quick">
+                    <button class="mini" id="xp-ccys-all" title="marcar todas">todas</button>
+                    <button class="mini" id="xp-ccys-none" title="desmarcar todas">nenhuma</button>
+                  </div>
+                </div>
+                <div class="xp-row">
+                  <span class="tlabel">TFs</span>
+                  <div class="xp-chips" id="xp-tfs"></div>
+                  <div class="xp-quick">
+                    <button class="mini" id="xp-tfs-all" title="marcar todos">todos</button>
+                    <button class="mini" id="xp-tfs-none" title="desmarcar todos">nenhum</button>
+                  </div>
+                </div>
+                <div class="xp-foot">
+                  <span class="xp-hint" id="xp-hint"></span>
+                  <button class="mini xp-go" id="xp-go">gerar PNGs</button>
+                </div>
+                <div class="xp-out" id="xp-out"></div>
               </div>
 
               <div class="css-stage-wrap">
@@ -464,7 +503,7 @@
 <div class="gate" id="gate">
   <div class="gate-box">
     <div class="gate-brand">
-      <div class="brand-mark big"><img src="icon-192.png?v=89" alt="FM App"></div>
+      <div class="brand-mark big"><img src="icon-192.png?v=92" alt="FM App"></div>
       <div class="brand-txt big">FM<span>APP</span></div>
     </div>
     <p>Cole o token de acesso do backend para conectar ao terminal.</p>
@@ -588,12 +627,12 @@
 
 <div class="css-cursor-read" id="css-cursor-read" hidden></div>
 
-<script src="core.js?v=89"></script>
-<script src="charts.js?v=89"></script>
-<script src="live.js?v=89"></script>
-<script src="reports.js?v=89"></script>
-<script src="metas.js?v=89"></script>
-<script src="diario.js?v=89"></script>
-<script src="config.js?v=89"></script>
+<script src="core.js?v=92"></script>
+<script src="charts.js?v=92"></script>
+<script src="live.js?v=92"></script>
+<script src="reports.js?v=92"></script>
+<script src="metas.js?v=92"></script>
+<script src="diario.js?v=92"></script>
+<script src="config.js?v=92"></script>
 </body>
 </html>

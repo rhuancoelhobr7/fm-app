@@ -1,5 +1,8 @@
 fastapi>=0.115
 uvicorn[standard]>=0.30
 pydantic-settings>=2.4
+# Export das linhas do CSS em PNG (backend/app/css_export.py). Pillow em vez de
+# matplotlib de propósito: ~3 MB e desenho pixel a pixel com a cara do app.
+pillow>=10.1
 # Só no Windows, junto do terminal MT5:
 MetaTrader5>=5.0.45 ; sys_platform == 'win32'

@@ -83,6 +83,8 @@ deploy/update.sh + *-update.*      auto-deploy: puxa do GitHub a cada 2 min
 deploy/vps-setup.sh + fm-xvfb.*    VPS headless: MT5 em display virtual (docs/vps.md)
 backend/app/config.py              settings (.env) + contas (accounts.json; data_dir/trade_dir)
 backend/app/state_reader.py        lê/funde app_state/*.json (tolera parcial)
+backend/app/css_export.py          export das linhas do CSS em PNG (por período/TF/moeda)
+                                   -> backend/exports/ (gitignored), servido em /exports
 backend/app/mt5_client.py          conta+posições (read-only nesta fase)
 backend/app/day.py                 fase 2: fechados do dia, cestas, equity intraday
 backend/app/history.py             histórico: deals -> trades (bruto/custo/líquido) + conferência
